@@ -44,7 +44,7 @@ void main() {
     final dump = backend.dumpDiagnostics();
     expect(dump, contains('FFI Test PC'));
     expect(dump, contains('Version: 1.0.1'));
-    expect(dump, contains('mDNS Daemon Available:'));
+    expect(dump, contains('mDNS Backend:'));
 
     backend.close();
   });

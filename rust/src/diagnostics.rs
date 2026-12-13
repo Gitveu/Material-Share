@@ -238,7 +238,7 @@ pub fn generate_dump_report(
     signed_in_email: Option<&str>,
     cert_count: usize,
     binding_count: usize,
-    mdns_available: bool,
+    mdns_backend: &str,
 ) -> String {
     let now = Utc::now().format("%Y-%m-%d %H:%M:%S UTC");
     let de_line = detect_linux_desktop_environment()
@@ -261,7 +261,7 @@ pub fn generate_dump_report(
            Wi-Fi/LAN Enabled: {}\n\
            Local IPs: {:?}\n\
            TCP Listening Port: {}\n\
-           mDNS Daemon Available: {mdns_available}\n\
+           mDNS Backend: {mdns_backend}\n\
            Bluetooth Present: {}\n\
            Bluetooth Enabled: {}\n\
          Runtime:\n\
@@ -309,13 +309,13 @@ mod tests {
             Some("user@example.com"),
             2,
             1,
-            true,
+            "mdns-sd",
         );
         assert!(dump.contains(APP_VERSION));
         assert!(dump.contains("Account: Signed in"));
         assert!(!dump.contains("user@example.com"));
         assert!(dump.contains("TCP Listening Port: 12345"));
-        assert!(dump.contains("mDNS Daemon Available: true"));
+        assert!(dump.contains("mDNS Backend: mdns-sd"));
     }
 
     #[test]
