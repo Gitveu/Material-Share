@@ -1,0 +1,120 @@
+use std::net::IpAddr;
+
+use chrono::Utc;
+
+use crate::models::{AppSettings, RadioStatus, SystemHealth};
+
+pub const APP_VERSION: &str = "1.0.2757";
+
+pub fn get_local_lan_ips() -> Vec<String> {
+    let Ok(addrs) = if_addrs::get_if_addrs() else {
+        return vec![];
+    };
+    let mut ips = Vec::new();
+    for iface in addrs {
+        if iface.is_loopback() {
+            continue;
+        }
+        if let IpAddr::V4(v4) = iface.ip() {
+            if !v4.is_link_local() {
+                ips.push(v4.to_string());
+            }
+        }
+    }
+    ips
+}
+
+pub fn probe_radio_status(listening_port: u16) -> RadioStatus {
+    let local_ips = get_local_lan_ips();
+    let wifi_lan_enabled = !local_ips.is_empty();
+    let (bluetooth_present, bluetooth_enabled) = probe_bluetooth_hint();
+
+    RadioStatus {
+        bluetooth_present,
+        bluetooth_enabled,
+        wifi_lan_enabled,
+        ble_extended_advertising: bluetooth_enabled,
+        local_ips,
+        listening_port,
+    }
+}
+
+fn probe_bluetooth_hint() -> (bool, bool) {
+    #[cfg(target_os = "linux")]
+    {
+        let present = std::path::Path::new("/sys/class/bluetooth").exists()
+            && std::fs::read_dir("/sys/class/bluetooth")
+                .map(|mut d| d.next().is_some())
+                .unwrap_or(false);
+        return (present, present);
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        // On Windows/macOS assume adapter present unless OS query reports absent.
+        (true, true)
+    }
+}
+
+pub fn collect_system_health(listening_port: u16) -> SystemHealth {
+    let radio = probe_radio_status(listening_port);
+    SystemHealth {
+        bluetooth_present: radio.bluetooth_present,
+        bluetooth_disabled: !radio.bluetooth_enabled,
+        lan_disabled: !radio.wifi_lan_enabled,
+        firewall_warning: false,
+        notifications_disabled: false,
+        focus_assist_active: false,
+        admin_mode: false,
+        os_name: std::env::consts::OS.to_string(),
+        os_version: std::env::consts::ARCH.to_string(),
+        app_version: APP_VERSION.to_string(),
+    }
+}
+
+/// Generates a diagnostics dump matching `nearby_share_dump.%Y-%m-%d-%H-%M-%S.log`
+/// observed in `nearby_share.exe`.
+pub fn generate_dump_report(
+    settings: &AppSettings,
+    radio: &RadioStatus,
+    discovered_count: usize,
+    active_transfers: usize,
+    signed_in_email: Option<&str>,
+    cert_count: usize,
+    binding_count: usize,
+) -> String {
+    let now = Utc::now().format("%Y-%m-%d %H:%M:%S UTC");
+    format!(
+        "Nearby Share Diagnostic Dump\n\
+         Time: {now}\n\
+         NearbyShare version: {APP_VERSION}\n\
+         OS: {} ({})\n\
+         Device Name: {}\n\
+         Visibility: {:?}\n\
+         Save Path: {}\n\
+         Analytics Enabled: {}\n\
+         Account: {}\n\
+         Public Certificates Cached: {cert_count}\n\
+         Sync Bindings: {binding_count}\n\
+         Radio Status:\n\
+           Wi-Fi/LAN Enabled: {}\n\
+           Local IPs: {:?}\n\
+           TCP Listening Port: {}\n\
+           Bluetooth Present: {}\n\
+           Bluetooth Enabled: {}\n\
+         Runtime:\n\
+           Discovered ShareTargets: {discovered_count}\n\
+           Active Transfers: {active_transfers}\n",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        settings.device_name,
+        settings.visibility,
+        settings.custom_save_path,
+        settings.analytics_enabled,
+        signed_in_email.unwrap_or("Signed out"),
+        radio.wifi_lan_enabled,
+        radio.local_ips,
+        radio.listening_port,
+        radio.bluetooth_present,
+        radio.bluetooth_enabled,
+    )
+}

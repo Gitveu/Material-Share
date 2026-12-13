@@ -1,0 +1,38 @@
+# Исходный бинарник и базы IDA Pro (не отслеживаются в Git)
+nearby_share.exe
+nearby_share.exe.*
+*.i64
+*.id0
+*.id1
+*.id2
+*.nam
+*.til
+*.idb
+
+# Секреты и локальные конфиги
+.env
+.env.*
+*.key
+*.pem
+
+# Rust / Cargo
+/rust/target/
+**/target/
+Cargo.lock
+
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+**/build/
+*.iml
+*.ipr
+*.iws
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
