@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use http_body_util::BodyExt;
 use prost::Message;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 use thiserror::Error;
@@ -70,26 +71,43 @@ impl NearbyIdentityClient {
         let resp = self
             .http
             .post(&url)
-            .header(CONTENT_TYPE, "application/grpc+proto")
+            .header(CONTENT_TYPE, "application/grpc")
             .header("te", "trailers")
+            .header("grpc-accept-encoding", "identity")
             .header(AUTHORIZATION, format!("Bearer {access_token}"))
             .body(framed)
             .send()
             .await?;
 
         let status = resp.status();
-        let grpc_status = resp
+        let mut grpc_status = resp
             .headers()
             .get("grpc-status")
             .and_then(|v| v.to_str().ok())
             .map(str::to_string);
-        let grpc_message = resp
+        let mut grpc_message = resp
             .headers()
             .get("grpc-message")
             .and_then(|v| v.to_str().ok())
             .map(str::to_string);
 
-        let bytes = resp.bytes().await?;
+        let collected = reqwest::Body::from(resp).collect().await?;
+        if let Some(trailers) = collected.trailers() {
+            if grpc_status.is_none() {
+                grpc_status = trailers
+                    .get("grpc-status")
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_string);
+            }
+            if grpc_message.is_none() {
+                grpc_message = trailers
+                    .get("grpc-message")
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_string);
+            }
+        }
+        let bytes = collected.to_bytes();
+
         if !status.is_success() {
             return Err(RpcError::Grpc {
                 grpc_status,
