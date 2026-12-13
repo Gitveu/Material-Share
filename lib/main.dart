@@ -159,11 +159,27 @@ class _ControllerEffectsHostState extends State<_ControllerEffectsHost> {
     }
 
     final req = ctrl.currentIncomingRequest;
+    if (req == null && _shownDialogTargetId != null) {
+      final navState = widget.navigatorKey.currentState;
+      _shownDialogTargetId = null;
+      if (navState != null && navState.canPop()) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && navState.canPop()) {
+            navState.pop();
+          }
+        });
+      }
+      return;
+    }
     if (req != null && _shownDialogTargetId != req.target.id) {
       _shownDialogTargetId = req.target.id;
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         final navCtx = widget.navigatorKey.currentContext;
         if (!mounted || navCtx == null) return;
+        if (ctrl.currentIncomingRequest?.target.id != req.target.id) {
+          _shownDialogTargetId = null;
+          return;
+        }
         await showDialog<void>(
           context: navCtx,
           barrierDismissible: false,

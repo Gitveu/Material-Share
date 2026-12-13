@@ -661,11 +661,24 @@ pub async fn handle_incoming_session(
         medium: "WIFI_LAN".into(),
     };
 
+    let verified_trusted =
+        for_self_share || pk_qr_verified || pk_status == PairedKeyResultFrame::STATUS_SUCCESS;
+    let auto_accept = (for_self_share && config.auto_accept_self_share) || pk_qr_verified;
+
     let mut metadata = TransferMetadata {
         share_target_id: target_id,
-        status: TransferStatus::AwaitingLocalConfirmation,
+        status: if auto_accept {
+            TransferStatus::InProgress
+        } else {
+            TransferStatus::AwaitingLocalConfirmation
+        },
         progress: 0.0,
-        token: Some(ctx.pin_token.clone()),
+        // Android Quick Share never displays a PIN for verified own devices, contacts, or QR sessions.
+        token: if verified_trusted {
+            None
+        } else {
+            Some(ctx.pin_token.clone())
+        },
         is_original: true,
         is_final_status: false,
         is_self_share: for_self_share,
@@ -679,11 +692,17 @@ pub async fn handle_incoming_session(
         attachments: attachments.clone(),
     };
 
-    let auto_accept = (for_self_share && config.auto_accept_self_share) || pk_qr_verified;
-    let _ = event_tx.send(SessionEvent::IncomingRequest {
-        target: target.clone(),
-        metadata: metadata.clone(),
-    });
+    if auto_accept {
+        let _ = event_tx.send(SessionEvent::TransferUpdate {
+            target: target.clone(),
+            metadata: metadata.clone(),
+        });
+    } else {
+        let _ = event_tx.send(SessionEvent::IncomingRequest {
+            target: target.clone(),
+            metadata: metadata.clone(),
+        });
+    }
 
     // 7. Await local user decision (or auto-accept for self-share / QR),
     //    while continuing to ACK peer KEEP_ALIVE frames and handle remote cancel/disconnect.
@@ -1188,7 +1207,7 @@ pub async fn run_outgoing_session(
     )
     .await
     .map_err(|_| TransportError::Protocol("timeout waiting for remote PAIRED_KEY_ENCRYPTION".into()))??;
-    let (pk_status, _, _) = match remote_paired.paired_key_encryption {
+    let (pk_status, pk_self_share, pk_qr_verified) = match remote_paired.paired_key_encryption {
         Some(ref pk) => verify_paired_key_frame(
             pk,
             &ctx.auth_string,
@@ -1199,6 +1218,13 @@ pub async fn run_outgoing_session(
         ),
         None => (PairedKeyResultFrame::STATUS_UNABLE, false, false),
     };
+    if pk_self_share
+        || pk_qr_verified
+        || config.target.for_self_share
+        || pk_status == PairedKeyResultFrame::STATUS_SUCCESS
+    {
+        metadata.token = None;
+    }
 
     write_sharing_frame(
         &mut stream,

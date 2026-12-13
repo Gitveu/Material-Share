@@ -69,7 +69,9 @@ class TransferRequestDialog extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (meta.token != null && meta.token!.isNotEmpty) ...[
+            if (meta.token != null &&
+                meta.token!.isNotEmpty &&
+                !target.forSelfShare) ...[
               ExpressiveCard(
                 color: cs.primaryContainer.withValues(alpha: 0.45),
                 corner: ExpressiveShape.large,
