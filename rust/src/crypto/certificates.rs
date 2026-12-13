@@ -190,8 +190,14 @@ impl PrivateCertificate {
         Ok(sig.to_der().as_bytes().to_vec())
     }
 
+    /// Derives the 6-byte `secret_id_hash` placed in `PairedKeyEncryptionFrame`
+    /// (`HKDF-SHA256(salt=secret_key, ikm=auth_token, info="", len=6)`).
     pub fn hash_authentication_token(&self, auth_token: &[u8]) -> Result<Vec<u8>, CertError> {
-        hmac_sha256(&self.secret_key, auth_token)
+        let hk = Hkdf::<Sha256>::new(Some(&self.secret_key), auth_token);
+        let mut out = [0u8; 6];
+        hk.expand(&[], &mut out)
+            .map_err(|_| CertError::Crypto("hkdf auth token hash".into()))?;
+        Ok(out.to_vec())
     }
 
     pub fn is_valid_at(&self, now_ms: i64) -> bool {
@@ -242,9 +248,14 @@ impl PublicCertificate {
     }
 
     pub fn verify_secret_id_hash(&self, auth_token: &[u8], remote_hash: &[u8]) -> bool {
-        let Ok(expected) = hmac_sha256(&self.authenticity_key, auth_token) else {
+        if remote_hash.len() != 6 {
             return false;
-        };
+        }
+        let hk = Hkdf::<Sha256>::new(Some(&self.authenticity_key), auth_token);
+        let mut expected = [0u8; 6];
+        if hk.expand(&[], &mut expected).is_err() {
+            return false;
+        }
         expected.ct_eq(remote_hash).unwrap_u8() == 1
     }
 }

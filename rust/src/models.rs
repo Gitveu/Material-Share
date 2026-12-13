@@ -102,19 +102,19 @@ pub struct ShareTarget {
 pub enum TextType {
     #[default]
     Unknown = 0,
-    Url = 1,
-    Address = 2,
-    PhoneNumber = 3,
-    Text = 4,
+    Text = 1,
+    Url = 2,
+    Address = 3,
+    PhoneNumber = 4,
 }
 
 impl TextType {
     pub fn from_i32(v: i32) -> Self {
         match v {
-            1 => Self::Url,
-            2 => Self::Address,
-            3 => Self::PhoneNumber,
-            4 => Self::Text,
+            1 => Self::Text,
+            2 => Self::Url,
+            3 => Self::Address,
+            4 => Self::PhoneNumber,
             _ => Self::Unknown,
         }
     }

@@ -226,7 +226,11 @@ impl NearbyService {
                                     auto_accept_self_share: st.settings.auto_accept_self_share,
                                     private_certs: st.certs.private_certs.clone(),
                                     public_certs: st.certs.public_certs.clone(),
-                                    active_qr: st.active_qr.clone(),
+                                    active_qr: st
+                                        .active_qr
+                                        .as_ref()
+                                        .filter(|q| q.role == QrSessionRole::Receiver)
+                                        .cloned(),
                                 }
                             };
 
@@ -655,6 +659,15 @@ impl NearbyService {
                 },
             );
 
+            let active_qr = if target.medium == "QR_WIFI_LAN" {
+                st.active_qr
+                    .as_ref()
+                    .filter(|q| q.role == QrSessionRole::Sender)
+                    .cloned()
+            } else {
+                None
+            };
+
             OutgoingSessionConfig {
                 local_endpoint_id: st.local_endpoint_id.clone(),
                 local_device_name: st.settings.device_name.clone(),
@@ -663,7 +676,7 @@ impl NearbyService {
                 attachments,
                 private_certs: st.certs.private_certs.clone(),
                 public_certs: st.certs.public_certs.clone(),
-                active_qr: st.active_qr.clone(),
+                active_qr,
             }
         };
 

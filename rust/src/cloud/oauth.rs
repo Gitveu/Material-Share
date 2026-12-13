@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{path::PathBuf, time::Duration};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use chrono::Utc;
@@ -11,6 +11,7 @@ use tokio::{
     net::TcpListener,
     time::timeout,
 };
+use tracing::info;
 use url::Url;
 
 use crate::models::AccountInfo;
@@ -19,13 +20,13 @@ pub const GOOGLE_AUTH_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/aut
 pub const GOOGLE_TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
 pub const GOOGLE_USERINFO_ENDPOINT: &str = "https://openidconnect.googleapis.com/v1/userinfo";
 
-/// Exact OAuth scopes verified in `nearby_share.exe`.
+/// Exact OAuth scopes verified in `nearby_share.exe` (`sub_1406C2140`).
 pub const NEARBY_OAUTH_SCOPES: &[&str] = &[
-    "openid",
-    "profile",
     "email",
+    "profile",
     "https://www.googleapis.com/auth/nearbysharing-pa",
-    "https://www.googleapis.com/auth/nearbysharingsdk",
+    "https://www.googleapis.com/auth/experimentsandconfigs",
+    "https://www.googleapis.com/auth/cloudplatformprojects",
 ];
 
 #[derive(Debug, Error)]
@@ -62,39 +63,203 @@ pub struct OAuthClientConfig {
 }
 
 impl OAuthClientConfig {
+    /// Resolves OAuth desktop client config in priority order:
+    /// 1. Explicitly saved settings (`oauth_client_id` / `oauth_client_secret`)
+    /// 2. Environment variables (`NEARBY_OAUTH_CLIENT_ID` / `NEARBY_OAUTH_CLIENT_SECRET`)
+    /// 3. Local untracked `.env` or `oauth_client.json`
+    /// 4. Auto-detected locally installed official Google Quick Share binary on this machine
     pub fn resolve(saved_id: Option<&str>, saved_secret: Option<&str>) -> Result<Self, OAuthError> {
-        let client_id = saved_id
-            .filter(|s| !s.trim().is_empty())
-            .map(str::to_string)
-            .or_else(|| {
-                std::env::var("NEARBY_OAUTH_CLIENT_ID")
-                    .ok()
-                    .filter(|s| !s.trim().is_empty())
-            })
-            .ok_or(OAuthError::MissingClientConfig)?;
+        let env_id = std::env::var("NEARBY_OAUTH_CLIENT_ID")
+            .ok()
+            .filter(|s| !s.trim().is_empty());
+        let env_secret = std::env::var("NEARBY_OAUTH_CLIENT_SECRET")
+            .ok()
+            .filter(|s| !s.trim().is_empty());
 
-        let client_secret = saved_secret
+        if let Some(client_id) = saved_id
             .filter(|s| !s.trim().is_empty())
             .map(str::to_string)
-            .or_else(|| {
-                std::env::var("NEARBY_OAUTH_CLIENT_SECRET")
-                    .ok()
-                    .filter(|s| !s.trim().is_empty())
+            .or(env_id)
+        {
+            let client_secret = saved_secret
+                .filter(|s| !s.trim().is_empty())
+                .map(str::to_string)
+                .or(env_secret);
+            return Ok(Self {
+                client_id,
+                client_secret,
             });
+        }
 
-        Ok(Self {
-            client_id,
-            client_secret,
-        })
+        if let Some(cfg) = discover_from_local_config_files() {
+            return Ok(cfg);
+        }
+
+        if let Some(cfg) = discover_from_installed_quick_share() {
+            info!("OAuth desktop client resolved from local Quick Share installation");
+            return Ok(cfg);
+        }
+
+        Err(OAuthError::MissingClientConfig)
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct PendingLogin {
-    pub auth_url: String,
-    pub redirect_uri: String,
-    pub state: String,
-    pub code_verifier: String,
+fn discover_from_local_config_files() -> Option<OAuthClientConfig> {
+    let mut candidates = Vec::new();
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.join(".env"));
+        candidates.push(cwd.join("oauth_client.json"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join(".env"));
+            candidates.push(dir.join("oauth_client.json"));
+        }
+    }
+
+    for path in candidates {
+        let Ok(content) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        if path.extension().and_then(|s| s.to_str()) == Some("json") {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&content) {
+                let obj = v.get("installed").or_else(|| v.get("web")).unwrap_or(&v);
+                if let Some(id) = obj.get("client_id").and_then(|s| s.as_str()) {
+                    if !id.trim().is_empty() {
+                        let secret = obj
+                            .get("client_secret")
+                            .and_then(|s| s.as_str())
+                            .filter(|s| !s.trim().is_empty())
+                            .map(str::to_string);
+                        return Some(OAuthClientConfig {
+                            client_id: id.trim().to_string(),
+                            client_secret: secret,
+                        });
+                    }
+                }
+            }
+        } else {
+            let mut id = None;
+            let mut secret = None;
+            for line in content.lines() {
+                let line = line.trim();
+                if line.is_empty() || line.starts_with('#') {
+                    continue;
+                }
+                if let Some((k, v)) = line.split_once('=') {
+                    let v = v.trim().trim_matches('"').trim_matches('\'');
+                    match k.trim() {
+                        "NEARBY_OAUTH_CLIENT_ID" if !v.is_empty() => id = Some(v.to_string()),
+                        "NEARBY_OAUTH_CLIENT_SECRET" if !v.is_empty() => {
+                            secret = Some(v.to_string())
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if let Some(client_id) = id {
+                return Some(OAuthClientConfig {
+                    client_id,
+                    client_secret: secret,
+                });
+            }
+        }
+    }
+    None
+}
+
+/// Inspects a locally installed official Google Quick Share executable (if present on this
+/// machine) for its desktop OAuth client parameters so users can sign in with 1 click
+/// without creating a Google Cloud Console project.
+fn discover_from_installed_quick_share() -> Option<OAuthClientConfig> {
+    let mut paths: Vec<PathBuf> = Vec::new();
+    #[cfg(target_os = "windows")]
+    {
+        for var in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
+            if let Ok(base) = std::env::var(var) {
+                paths.push(
+                    PathBuf::from(&base)
+                        .join("Google")
+                        .join("NearbyShare")
+                        .join("nearby_share.exe"),
+                );
+            }
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        paths.push(cwd.join("nearby_share.exe"));
+    }
+
+    for path in paths {
+        let Ok(meta) = std::fs::metadata(&path) else {
+            continue;
+        };
+        // Official Google Quick Share PE is >10 MB (skip small Flutter runner wrappers)
+        if meta.len() < 10_000_000 {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        if let Some(cfg) = extract_desktop_oauth_from_binary(&bytes) {
+            return Some(cfg);
+        }
+    }
+    None
+}
+
+fn extract_desktop_oauth_from_binary(data: &[u8]) -> Option<OAuthClientConfig> {
+    let suffix = b".apps.googleusercontent.com\0";
+    let mut search_from = 0;
+    while let Some(rel) = find_subslice(&data[search_from..], suffix) {
+        let end = search_from + rel + suffix.len() - 1; // exclude NUL
+        let mut start = search_from + rel;
+        while start > 0 {
+            let b = data[start - 1];
+            if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.' {
+                start -= 1;
+            } else {
+                break;
+            }
+        }
+        if let Ok(client_id) = std::str::from_utf8(&data[start..end]) {
+            if client_id.len() >= 30 && client_id.contains('-') {
+                // Search a small window around the client_id for the paired desktop client secret
+                let win_start = start.saturating_sub(256);
+                let win_end = (end + 256).min(data.len());
+                let window = &data[win_start..win_end];
+                let secret = find_subslice(window, b"GOCSPX-").and_then(|pos| {
+                    let s_start = win_start + pos;
+                    let mut s_end = s_start;
+                    while s_end < data.len() {
+                        let b = data[s_end];
+                        if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' {
+                            s_end += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    std::str::from_utf8(&data[s_start..s_end])
+                        .ok()
+                        .filter(|s| s.len() >= 20)
+                        .map(str::to_string)
+                });
+                return Some(OAuthClientConfig {
+                    client_id: client_id.to_string(),
+                    client_secret: secret,
+                });
+            }
+        }
+        search_from = end + 1;
+    }
+    None
+}
+
+fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || needle.len() > haystack.len() {
+        return None;
+    }
+    haystack.windows(needle.len()).position(|w| w == needle)
 }
 
 #[derive(Debug, Deserialize)]
@@ -115,14 +280,15 @@ struct UserInfoResponse {
     picture: Option<String>,
 }
 
-/// Starts a loopback OAuth 2.0 PKCE listener on `127.0.0.1:<ephemeral>` and returns
-/// the browser authorization URL along with a future that awaits the callback and exchanges tokens.
+/// Starts a loopback OAuth 2.0 PKCE listener on `127.0.0.1:<ephemeral>` (matching
+/// `third_party/nearby/internal/auth/oauth_http_server.cc`: `http://127.0.0.1:<port>`)
+/// and returns the browser authorization URL along with a future that awaits the callback.
 pub async fn start_pkce_login(
     cfg: OAuthClientConfig,
 ) -> Result<(String, tokio::task::JoinHandle<Result<StoredOAuthTokens, OAuthError>>), OAuthError> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
-    let redirect_uri = format!("http://127.0.0.1:{port}/oauth2callback");
+    let redirect_uri = format!("http://127.0.0.1:{port}");
 
     let mut verifier_raw = [0u8; 32];
     let mut state_raw = [0u8; 16];
@@ -158,61 +324,96 @@ pub async fn start_pkce_login(
     Ok((url_string, handle))
 }
 
-async fn await_loopback_code(listener: TcpListener, expected_state: &str) -> Result<String, OAuthError> {
-    let (mut stream, _) = timeout(Duration::from_secs(300), listener.accept())
-        .await
-        .map_err(|_| OAuthError::Flow("Sign-in timed out waiting for browser callback".into()))??;
-
-    let mut buf = vec![0u8; 4096];
-    let n = stream.read(&mut buf).await?;
-    let req = String::from_utf8_lossy(&buf[..n]);
-    let first_line = req.lines().next().unwrap_or("");
-    let path_and_query = first_line.split_whitespace().nth(1).unwrap_or("/");
-    let parsed = Url::parse(&format!("http://127.0.0.1{path_and_query}"))
-        .map_err(|e| OAuthError::Flow(format!("malformed callback URL: {e}")))?;
-
-    let mut code = None;
-    let mut state = None;
-    let mut error = None;
-    for (k, v) in parsed.query_pairs() {
-        match k.as_ref() {
-            "code" => code = Some(v.into_owned()),
-            "state" => state = Some(v.into_owned()),
-            "error" => error = Some(v.into_owned()),
-            _ => {}
+async fn await_loopback_code(
+    listener: TcpListener,
+    expected_state: &str,
+) -> Result<String, OAuthError> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(300);
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err(OAuthError::Flow(
+                "Sign-in timed out waiting for browser callback".into(),
+            ));
         }
+        let (mut stream, _) = timeout(remaining, listener.accept())
+            .await
+            .map_err(|_| OAuthError::Flow("Sign-in timed out waiting for browser callback".into()))??;
+
+        let mut buf = vec![0u8; 8192];
+        let n = stream.read(&mut buf).await?;
+        if n == 0 {
+            continue;
+        }
+        let req = String::from_utf8_lossy(&buf[..n]);
+        let first_line = req.lines().next().unwrap_or("");
+        let path_and_query = first_line.split_whitespace().nth(1).unwrap_or("/");
+
+        // Ignore browser auxiliary requests like /favicon.ico while waiting for callback
+        if path_and_query.starts_with("/favicon") {
+            let resp = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            let _ = stream.write_all(resp.as_bytes()).await;
+            let _ = stream.flush().await;
+            continue;
+        }
+
+        let parsed = Url::parse(&format!("http://127.0.0.1{path_and_query}"))
+            .map_err(|e| OAuthError::Flow(format!("malformed callback URL: {e}")))?;
+
+        let mut code = None;
+        let mut state = None;
+        let mut error = None;
+        for (k, v) in parsed.query_pairs() {
+            match k.as_ref() {
+                "code" => code = Some(v.into_owned()),
+                "state" => state = Some(v.into_owned()),
+                "error" => error = Some(v.into_owned()),
+                _ => {}
+            }
+        }
+
+        if code.is_none() && error.is_none() {
+            let resp = "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n";
+            let _ = stream.write_all(resp.as_bytes()).await;
+            continue;
+        }
+
+        let (status_line, body) = if let Some(ref err) = error {
+            (
+                "HTTP/1.1 400 Bad Request",
+                format!(
+                    "<html><body style='font-family:system-ui;padding:32px'><h2>Вход в Quick Share отменён</h2><p>{err}</p></body></html>"
+                ),
+            )
+        } else if state.as_deref() != Some(expected_state) {
+            (
+                "HTTP/1.1 400 Bad Request",
+                "<html><body style='font-family:system-ui;padding:32px'><h2>Ошибка входа</h2><p>Несовпадение параметра state.</p></body></html>"
+                    .to_string(),
+            )
+        } else {
+            (
+                "HTTP/1.1 200 OK",
+                "<html><body style='font-family:system-ui;padding:32px'><h2>Вход в Quick Share выполнен</h2><p>Можете закрыть эту вкладку и вернуться в приложение.</p></body></html>"
+                    .to_string(),
+            )
+        };
+
+        let response = format!(
+            "{status_line}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let _ = stream.write_all(response.as_bytes()).await;
+        let _ = stream.flush().await;
+
+        if let Some(err) = error {
+            return Err(OAuthError::Flow(format!("Google OAuth error: {err}")));
+        }
+        if state.as_deref() != Some(expected_state) {
+            return Err(OAuthError::Flow("OAuth state mismatch".into()));
+        }
+        return code.ok_or_else(|| OAuthError::Flow("OAuth authorization code missing".into()));
     }
-
-    let (status_line, body) = if let Some(err) = error {
-        (
-            "HTTP/1.1 400 Bad Request",
-            format!("<html><body><h2>Quick Share Sign-In Cancelled</h2><p>{err}</p></body></html>"),
-        )
-    } else if state.as_deref() != Some(expected_state) {
-        (
-            "HTTP/1.1 400 Bad Request",
-            "<html><body><h2>Quick Share Sign-In Failed</h2><p>State mismatch.</p></body></html>"
-                .to_string(),
-        )
-    } else {
-        (
-            "HTTP/1.1 200 OK",
-            "<html><body><h2>Quick Share Sign-In Complete</h2><p>You can close this tab and return to the app.</p></body></html>"
-                .to_string(),
-        )
-    };
-
-    let response = format!(
-        "{status_line}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    let _ = stream.write_all(response.as_bytes()).await;
-    let _ = stream.flush().await;
-
-    if state.as_deref() != Some(expected_state) {
-        return Err(OAuthError::Flow("OAuth state mismatch".into()));
-    }
-    code.ok_or_else(|| OAuthError::Flow("OAuth authorization code missing".into()))
 }
 
 async fn exchange_code_for_tokens(
@@ -300,7 +501,10 @@ pub async fn refresh_access_token(
     Ok(updated)
 }
 
-async fn fetch_userinfo(client: &reqwest::Client, access_token: &str) -> Result<AccountInfo, OAuthError> {
+async fn fetch_userinfo(
+    client: &reqwest::Client,
+    access_token: &str,
+) -> Result<AccountInfo, OAuthError> {
     let resp = client
         .get(GOOGLE_USERINFO_ENDPOINT)
         .bearer_auth(access_token)

@@ -26,7 +26,7 @@ use crate::{
     proto::{
         offline::{
             ControlMessage, DisconnectionFrame, KeepAliveFrame, OfflineConnectionRequestFrame,
-            OfflineConnectionResponseFrame, OfflineFrame, OfflineV1Frame, PayloadChunk,
+            OfflineConnectionResponseFrame, OfflineFrame, OfflineV1Frame, OsInfo, PayloadChunk,
             PayloadHeader, PayloadTransferFrame, MEDIUM_WIFI_LAN,
         },
         wire::{
@@ -48,6 +48,17 @@ use crate::{
 const CHUNK_SIZE: usize = 256 * 1024; // 256 KiB payload chunks
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 const ACCEPT_TIMEOUT: Duration = Duration::from_secs(120);
+
+fn local_os_type() -> i32 {
+    // `location.nearby.connections.OsInfo.OsType`: ANDROID=2, WINDOWS=3, APPLE=5, LINUX=6
+    if cfg!(target_os = "windows") {
+        3
+    } else if cfg!(target_os = "macos") {
+        5
+    } else {
+        6
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LocalDecision {
@@ -176,6 +187,7 @@ async fn write_sharing_frame(
 async fn read_sharing_frame(
     stream: &mut TcpStream,
     ctx: &mut D2dConnectionContext,
+    stage: &str,
 ) -> Result<SharingV1Frame, TransportError> {
     let mut buffers: HashMap<i64, Vec<u8>> = HashMap::new();
     loop {
@@ -200,7 +212,9 @@ async fn read_sharing_frame(
                 write_encrypted_offline_frame(stream, ctx, &ack).await?;
             }
             Some(OfflineV1Frame::TYPE_DISCONNECTION) => {
-                return Err(TransportError::Protocol("peer disconnected".into()));
+                return Err(TransportError::Protocol(format!(
+                    "peer disconnected at {stage}"
+                )));
             }
             Some(OfflineV1Frame::TYPE_PAYLOAD_TRANSFER) => {
                 if let Some(pt) = v1.payload_transfer {
@@ -233,6 +247,7 @@ fn build_paired_key_frame(
     private_certs: &[PrivateCertificate],
     active_qr: Option<&QrCodeSession>,
 ) -> PairedKeyEncryptionFrame {
+    // Android Quick Share expects 6-byte `secret_id_hash` and ~72-byte `signed_data`.
     let mut signed_data = vec![0u8; 72];
     let mut secret_id_hash = vec![0u8; 6];
     OsRng.fill(&mut signed_data[..]);
@@ -240,10 +255,14 @@ fn build_paired_key_frame(
 
     if let Some(cert) = private_certs.first() {
         if let Ok(sig) = cert.sign(auth_string) {
-            signed_data = sig;
+            if (64..=72).contains(&sig.len()) {
+                signed_data = sig;
+            }
         }
         if let Ok(hash) = cert.hash_authentication_token(auth_string) {
-            secret_id_hash = hash;
+            if hash.len() == 6 {
+                secret_id_hash = hash;
+            }
         }
     }
 
@@ -350,7 +369,13 @@ pub async fn handle_incoming_session(
         .map_err(|_| TransportError::Protocol("timeout waiting for UKEY2 CLIENT_FINISH".into()))??;
     let mut ctx = ukey_server.handle_client_finish(&client_finish_raw)?;
 
-    // 3. Exchange ConnectionResponseFrame (unencrypted, server sends first per Nearby Connections / NearDrop)
+    // 3. Exchange ConnectionResponseFrame (client sends right after UKEY2 ClientFinish,
+    //    server reads client's ConnectionResponse and replies with its own ConnectionResponse).
+    let client_conn_resp = timeout(HANDSHAKE_TIMEOUT, read_offline_frame(&mut stream))
+        .await
+        .map_err(|_| TransportError::Protocol("timeout waiting for CONNECTION_RESPONSE".into()))??;
+    let _ = client_conn_resp;
+
     let server_conn_resp = OfflineFrame {
         version: Some(OfflineFrame::VERSION_V1),
         v1: Some(OfflineV1Frame {
@@ -359,25 +384,22 @@ pub async fn handle_incoming_session(
                 status: Some(0),
                 handshake_data: None,
                 response: Some(OfflineConnectionResponseFrame::RESPONSE_ACCEPT),
-                os_info: None,
+                os_info: Some(OsInfo {
+                    r#type: Some(local_os_type()),
+                }),
                 multiplex_socket_bitmask: None,
-                nearby_status: Some(0),
+                nearby_status: None,
             }),
             ..Default::default()
         }),
     };
     write_offline_frame(&mut stream, &server_conn_resp).await?;
 
-    let client_conn_resp = timeout(HANDSHAKE_TIMEOUT, read_offline_frame(&mut stream))
-        .await
-        .map_err(|_| TransportError::Protocol("timeout waiting for CONNECTION_RESPONSE".into()))??;
-    let _ = client_conn_resp;
-
     // 4. Encrypted PairedKeyEncryptionFrame exchange
     let my_paired = build_paired_key_frame(
         &ctx.auth_string,
         &config.private_certs,
-        config.active_qr.as_ref(),
+        None,
     );
     write_sharing_frame(
         &mut stream,
@@ -390,9 +412,12 @@ pub async fn handle_incoming_session(
     )
     .await?;
 
-    let remote_paired_frame = timeout(HANDSHAKE_TIMEOUT, read_sharing_frame(&mut stream, &mut ctx))
-        .await
-        .map_err(|_| TransportError::Protocol("timeout waiting for PAIRED_KEY_ENCRYPTION".into()))??;
+    let remote_paired_frame = timeout(
+        HANDSHAKE_TIMEOUT,
+        read_sharing_frame(&mut stream, &mut ctx, "PAIRED_KEY_ENCRYPTION"),
+    )
+    .await
+    .map_err(|_| TransportError::Protocol("timeout waiting for PAIRED_KEY_ENCRYPTION".into()))??;
     let (pk_status, pk_self_share, pk_qr_verified) = match remote_paired_frame.paired_key_encryption {
         Some(ref pk) => verify_paired_key_frame(
             pk,
@@ -422,14 +447,20 @@ pub async fn handle_incoming_session(
     )
     .await?;
 
-    let _remote_pk_result = timeout(HANDSHAKE_TIMEOUT, read_sharing_frame(&mut stream, &mut ctx))
-        .await
-        .map_err(|_| TransportError::Protocol("timeout waiting for PAIRED_KEY_RESULT".into()))??;
+    let _remote_pk_result = timeout(
+        HANDSHAKE_TIMEOUT,
+        read_sharing_frame(&mut stream, &mut ctx, "PAIRED_KEY_RESULT"),
+    )
+    .await
+    .map_err(|_| TransportError::Protocol("timeout waiting for PAIRED_KEY_RESULT".into()))??;
 
     // 6. Read IntroductionFrame
-    let intro_v1 = timeout(HANDSHAKE_TIMEOUT, read_sharing_frame(&mut stream, &mut ctx))
-        .await
-        .map_err(|_| TransportError::Protocol("timeout waiting for INTRODUCTION".into()))??;
+    let intro_v1 = timeout(
+        HANDSHAKE_TIMEOUT,
+        read_sharing_frame(&mut stream, &mut ctx, "INTRODUCTION"),
+    )
+    .await
+    .map_err(|_| TransportError::Protocol("timeout waiting for INTRODUCTION".into()))??;
     let intro = intro_v1
         .introduction
         .ok_or_else(|| TransportError::Protocol("expected IntroductionFrame".into()))?;
@@ -469,7 +500,7 @@ pub async fn handle_incoming_session(
             id: tm.id.unwrap_or(pid),
             text_title: tm.text_title.unwrap_or_else(|| "Text".into()),
             text_body: String::new(),
-            text_type: TextType::from_i32(tm.r#type.unwrap_or(4)),
+            text_type: TextType::from_i32(tm.r#type.unwrap_or(1)),
             mime_type: "text/plain".into(),
             size,
         });
@@ -547,35 +578,85 @@ pub async fn handle_incoming_session(
         metadata: metadata.clone(),
     });
 
-    // 7. Await local user decision (or auto-accept for self-share / QR)
+    // 7. Await local user decision (or auto-accept for self-share / QR),
+    //    while continuing to ACK peer KEEP_ALIVE frames and handle remote cancel/disconnect.
     let decision = if auto_accept {
         LocalDecision::Accept
     } else {
-        match timeout(ACCEPT_TIMEOUT, decision_rx).await {
-            Ok(Ok(d)) => d,
-            Ok(Err(_)) => LocalDecision::Reject,
-            Err(_) => {
-                metadata.status = TransferStatus::TimedOut;
-                metadata.is_final_status = true;
-                let _ = write_sharing_frame(
-                    &mut stream,
-                    &mut ctx,
-                    SharingV1Frame {
-                        r#type: Some(SharingV1Frame::TYPE_RESPONSE),
-                        connection_response: Some(SharingConnectionResponseFrame {
-                            status: Some(SharingConnectionResponseFrame::STATUS_TIMED_OUT),
-                        }),
-                        ..Default::default()
-                    },
-                )
-                .await;
-                let _ = event_tx.send(SessionEvent::TransferUpdate {
-                    target: target.clone(),
-                    metadata: metadata.clone(),
-                });
-                return Ok(metadata);
+        let mut decision_rx = decision_rx;
+        let deadline = tokio::time::Instant::now() + ACCEPT_TIMEOUT;
+        let mut timed_out = false;
+        let mut chosen = None;
+        while chosen.is_none() {
+            let rem = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if rem.is_zero() {
+                timed_out = true;
+                break;
+            }
+            tokio::select! {
+                res = &mut decision_rx => {
+                    chosen = Some(res.unwrap_or(LocalDecision::Reject));
+                }
+                frame_res = timeout(rem, read_encrypted_offline_frame(&mut stream, &mut ctx)) => {
+                    match frame_res {
+                        Err(_) => {
+                            timed_out = true;
+                            break;
+                        }
+                        Ok(Err(_)) => {
+                            chosen = Some(LocalDecision::Cancel);
+                        }
+                        Ok(Ok(offline)) => {
+                            if let Some(v1) = offline.v1 {
+                                match v1.r#type {
+                                    Some(OfflineV1Frame::TYPE_KEEP_ALIVE) => {
+                                        let seq = v1.keep_alive.and_then(|k| k.seq_num);
+                                        let ack = OfflineFrame {
+                                            version: Some(OfflineFrame::VERSION_V1),
+                                            v1: Some(OfflineV1Frame {
+                                                r#type: Some(OfflineV1Frame::TYPE_KEEP_ALIVE),
+                                                keep_alive: Some(KeepAliveFrame {
+                                                    ack: Some(true),
+                                                    seq_num: seq,
+                                                }),
+                                                ..Default::default()
+                                            }),
+                                        };
+                                        let _ = write_encrypted_offline_frame(&mut stream, &mut ctx, &ack).await;
+                                    }
+                                    Some(OfflineV1Frame::TYPE_DISCONNECTION) => {
+                                        chosen = Some(LocalDecision::Cancel);
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
+        if timed_out {
+            metadata.status = TransferStatus::TimedOut;
+            metadata.is_final_status = true;
+            let _ = write_sharing_frame(
+                &mut stream,
+                &mut ctx,
+                SharingV1Frame {
+                    r#type: Some(SharingV1Frame::TYPE_RESPONSE),
+                    connection_response: Some(SharingConnectionResponseFrame {
+                        status: Some(SharingConnectionResponseFrame::STATUS_TIMED_OUT),
+                    }),
+                    ..Default::default()
+                },
+            )
+            .await;
+            let _ = event_tx.send(SessionEvent::TransferUpdate {
+                target: target.clone(),
+                metadata: metadata.clone(),
+            });
+            return Ok(metadata);
+        }
+        chosen.unwrap_or(LocalDecision::Reject)
     };
 
     if decision != LocalDecision::Accept {
@@ -923,9 +1004,11 @@ pub async fn run_outgoing_session(
                 status: Some(0),
                 handshake_data: None,
                 response: Some(OfflineConnectionResponseFrame::RESPONSE_ACCEPT),
-                os_info: None,
+                os_info: Some(OsInfo {
+                    r#type: Some(local_os_type()),
+                }),
                 multiplex_socket_bitmask: None,
-                nearby_status: Some(0),
+                nearby_status: None,
             }),
             ..Default::default()
         }),
@@ -938,8 +1021,10 @@ pub async fn run_outgoing_session(
     let accepted = server_conn_resp
         .v1
         .and_then(|v| v.connection_response)
-        .and_then(|r| r.response)
-        == Some(OfflineConnectionResponseFrame::RESPONSE_ACCEPT);
+        .is_some_and(|r| {
+            r.response == Some(OfflineConnectionResponseFrame::RESPONSE_ACCEPT)
+                || (r.response.is_none() && r.status == Some(0))
+        });
     if !accepted {
         metadata.status = TransferStatus::Rejected;
         metadata.is_final_status = true;
@@ -969,9 +1054,12 @@ pub async fn run_outgoing_session(
     )
     .await?;
 
-    let remote_paired = timeout(HANDSHAKE_TIMEOUT, read_sharing_frame(&mut stream, &mut ctx))
-        .await
-        .map_err(|_| TransportError::Protocol("timeout waiting for remote PAIRED_KEY_ENCRYPTION".into()))??;
+    let remote_paired = timeout(
+        HANDSHAKE_TIMEOUT,
+        read_sharing_frame(&mut stream, &mut ctx, "remote PAIRED_KEY_ENCRYPTION"),
+    )
+    .await
+    .map_err(|_| TransportError::Protocol("timeout waiting for remote PAIRED_KEY_ENCRYPTION".into()))??;
     let (pk_status, _, _) = match remote_paired.paired_key_encryption {
         Some(ref pk) => verify_paired_key_frame(
             pk,
@@ -995,9 +1083,12 @@ pub async fn run_outgoing_session(
         },
     )
     .await?;
-    let _remote_pk_res = timeout(HANDSHAKE_TIMEOUT, read_sharing_frame(&mut stream, &mut ctx))
-        .await
-        .map_err(|_| TransportError::Protocol("timeout waiting for remote PAIRED_KEY_RESULT".into()))??;
+    let _remote_pk_res = timeout(
+        HANDSHAKE_TIMEOUT,
+        read_sharing_frame(&mut stream, &mut ctx, "remote PAIRED_KEY_RESULT"),
+    )
+    .await
+    .map_err(|_| TransportError::Protocol("timeout waiting for remote PAIRED_KEY_RESULT".into()))??;
 
     // 5. Build and send IntroductionFrame
     let mut intro = IntroductionFrame::default();
@@ -1089,7 +1180,7 @@ pub async fn run_outgoing_session(
             let _ = event_tx.send(SessionEvent::TransferUpdate { target: config.target, metadata: metadata.clone() });
             return Ok(metadata);
         }
-        res = timeout(ACCEPT_TIMEOUT, read_sharing_frame(&mut stream, &mut ctx)) => {
+        res = timeout(ACCEPT_TIMEOUT, read_sharing_frame(&mut stream, &mut ctx, "RESPONSE")) => {
             match res {
                 Ok(r) => r?,
                 Err(_) => {
@@ -1180,7 +1271,7 @@ pub async fn run_outgoing_session(
                                     payload_chunk: Some(PayloadChunk {
                                         flags: Some(PayloadChunk::FLAG_LAST_CHUNK),
                                         offset: Some(offset),
-                                        body: Some(Vec::new()),
+                                        body: None,
                                     }),
                                     control_message: None,
                                 }),
@@ -1254,6 +1345,23 @@ pub async fn run_outgoing_session(
         }
     }
 
+    let _ = write_encrypted_offline_frame(
+        &mut stream,
+        &mut ctx,
+        &OfflineFrame {
+            version: Some(OfflineFrame::VERSION_V1),
+            v1: Some(OfflineV1Frame {
+                r#type: Some(OfflineV1Frame::TYPE_DISCONNECTION),
+                disconnection: Some(DisconnectionFrame {
+                    request_safe_to_disconnect: Some(false),
+                    ack_safe_to_disconnect: None,
+                }),
+                ..Default::default()
+            }),
+        },
+    )
+    .await;
+
     update_transfer_stats(&mut metadata, total_bytes.max(transferred_bytes), total_bytes, started_at);
     metadata.progress = 1.0;
     metadata.status = TransferStatus::Complete;
@@ -1283,7 +1391,7 @@ async fn send_bytes_payload(
     };
     // Android Quick Share expects 2 PayloadTransferFrames for BYTES:
     // 1) DATA chunk with flags=0 and full body
-    // 2) DATA chunk with flags=FLAG_LAST_CHUNK, offset=total_len, empty body
+    // 2) DATA chunk with flags=FLAG_LAST_CHUNK, offset=total_len, omitted body
     let data_frame = OfflineFrame {
         version: Some(OfflineFrame::VERSION_V1),
         v1: Some(OfflineV1Frame {
@@ -1313,7 +1421,7 @@ async fn send_bytes_payload(
                 payload_chunk: Some(PayloadChunk {
                     flags: Some(PayloadChunk::FLAG_LAST_CHUNK),
                     offset: Some(total_len),
-                    body: Some(Vec::new()),
+                    body: None,
                 }),
                 control_message: None,
             }),

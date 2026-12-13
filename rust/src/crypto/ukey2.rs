@@ -119,12 +119,12 @@ pub fn derive_four_digit_token(auth_string: &[u8]) -> String {
     let mut hash: i32 = 0;
     let mut multiplier: i32 = 1;
     for &b in auth_string {
-        // Java/C++ signed byte arithmetic matching Nearby Sharing
+        // Signed C++/Java/Swift remainder matching Nearby Sharing `ToFourDigitString`
         let signed = b as i8 as i32;
-        hash = (hash + signed * multiplier).rem_euclid(9973);
+        hash = (hash + signed * multiplier) % 9973;
         multiplier = (multiplier * 31) % 9973;
     }
-    format!("{:04}", hash.abs() % 10000)
+    format!("{:04}", hash.abs())
 }
 
 /// Post-handshake encrypted channel (`D2DConnectionContextV1` over AES-256-CBC + HMAC-SHA256).
