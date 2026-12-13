@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
 import 'package:kequi/kequi.dart';
 
 import 'core/desktop_shell.dart';
+import 'core/models.dart';
 import 'core/nearby_controller.dart';
 import 'core/nearby_ffi.dart';
 import 'ui/pages/onboarding_page.dart';
@@ -10,14 +13,57 @@ import 'ui/pages/share_page.dart';
 import 'ui/theme.dart';
 import 'ui/widgets/transfer_request_dialog.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  final parsed = DesktopShell.parseLaunchArgs(args);
+
+  // If another instance is already running, forward CLI file args & focus it.
+  final forwarded = await DesktopShell.tryForwardToRunningInstance(
+    filePaths: parsed.paths,
+    showWindow: !parsed.minimized || parsed.paths.isNotEmpty,
+  );
+  if (forwarded) {
+    exit(0);
+  }
+
   await FloatingBar.load();
   LiquidToast.enabled = true;
-  await DesktopShell.initializeWindow();
+  await DesktopShell.initializeWindow(
+    startMinimized: parsed.minimized && parsed.paths.isEmpty,
+  );
 
   final controller = NearbyController();
   await controller.start();
+
+  if (parsed.paths.isNotEmpty) {
+    controller.addFiles(parsed.paths);
+  }
+
+  await DesktopShell.startSingleInstanceServer(
+    onMessage: (files, showWindow) {
+      if (files.isNotEmpty) {
+        controller.addFiles(files);
+      }
+      if (showWindow) {
+        DesktopShell.showAndFocus();
+      }
+    },
+  );
+
+  await DesktopShell.configureTray(
+    minimizeToTray: controller.settings.minimizeToTray,
+    visibility: controller.settings.visibility,
+    onShow: DesktopShell.showAndFocus,
+    onSetVisibility: (mode) => controller.setVisibility(mode),
+    onTempEveryone: () => controller.setVisibility(
+      VisibilityMode.everyone,
+      temporarySeconds: 600,
+    ),
+    onQuit: () async {
+      controller.dispose();
+      await DesktopShell.quitApp();
+    },
+  );
 
   runApp(NearbyApp(controller: controller));
 }
@@ -170,6 +216,7 @@ class _ControllerEffectsHostState extends State<_ControllerEffectsHost> {
     }
     if (req != null && _shownDialogTargetId != req.target.id) {
       _shownDialogTargetId = req.target.id;
+      DesktopShell.showAndFocus();
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         final navCtx = widget.navigatorKey.currentContext;
         if (!mounted || navCtx == null) return;

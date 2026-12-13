@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use rand::{rngs::OsRng, RngCore};
 use tracing::{debug, info, warn};
 
@@ -7,6 +9,26 @@ use crate::protocol::endpoint_info::EndpointInfo;
 pub const FAST_INIT_SERVICE_UUID: u16 = 0xFE2C;
 /// 16-bit BLE Service UUID for Google Nearby Connections (`0xFEF3`).
 pub const NEARBY_CONNECTIONS_BLE_UUID: u16 = 0xFEF3;
+
+/// Parses a BLE `0x16` Service Data section (`[uuid16_le:2][payload...]`) for Google Fast Initiation
+/// (`0xFE2C`, model ID `0xFC 0x12 0x8E`). Returns `Some(silent)` if it matches.
+pub fn parse_fast_initiation_service_data(section_bytes: &[u8]) -> Option<bool> {
+    if section_bytes.len() < 6 {
+        return None;
+    }
+    let uuid = u16::from_le_bytes([section_bytes[0], section_bytes[1]]);
+    if uuid != FAST_INIT_SERVICE_UUID {
+        return None;
+    }
+    // Google Fast Initiation model ID: 0xFC, 0x12, 0x8E
+    if section_bytes[2] != 0xFC || section_bytes[3] != 0x12 || section_bytes[4] != 0x8E {
+        return None;
+    }
+    // Metadata byte 0: [version:3][type:3 (0=Notify, 1=Silent)][uwb:1][sender_cert:1]
+    let meta = section_bytes[5];
+    let fast_init_type = (meta >> 2) & 0x07;
+    Some(fast_init_type == 1)
+}
 
 /// Builds the 24-byte Google Fast Initiation BLE Service Data payload (after the 2-byte `0xFE2C` UUID).
 /// Matches `third_party/nearby/sharing/internal/api/fast_init_ble_beacon.h` and `NearDrop/PROTOCOL.md`.
@@ -60,13 +82,22 @@ pub fn build_nearby_ble_v2_service_data(endpoint_info: &EndpointInfo) -> Vec<u8>
 
 #[cfg(target_os = "windows")]
 mod platform {
+    use std::{
+        sync::{Arc, Mutex},
+        time::{Duration, Instant},
+    };
+
     use windows::{
         Devices::Bluetooth::Advertisement::{
             BluetoothLEAdvertisement, BluetoothLEAdvertisementDataSection,
-            BluetoothLEAdvertisementPublisher,
+            BluetoothLEAdvertisementPublisher, BluetoothLEAdvertisementReceivedEventArgs,
+            BluetoothLEAdvertisementWatcher, BluetoothLEScanningMode,
         },
-        Storage::Streams::{ByteOrder, DataWriter},
+        Foundation::{EventRegistrationToken, TypedEventHandler},
+        Storage::Streams::{ByteOrder, DataReader, DataWriter},
     };
+
+    use super::parse_fast_initiation_service_data;
 
     const AD_TYPE_SERVICE_DATA_UUID16: u8 = 0x16;
 
@@ -133,10 +164,110 @@ mod platform {
             self.stop();
         }
     }
+
+    pub struct PlatformBleWatcher {
+        watcher: BluetoothLEAdvertisementWatcher,
+        token: EventRegistrationToken,
+    }
+
+    unsafe impl Send for PlatformBleWatcher {}
+    unsafe impl Sync for PlatformBleWatcher {}
+
+    impl PlatformBleWatcher {
+        pub fn start(on_fast_init: Arc<dyn Fn(bool, i16) + Send + Sync>) -> Result<Self, String> {
+            let watcher = BluetoothLEAdvertisementWatcher::new()
+                .map_err(|e| format!("Watcher::new: {e}"))?;
+            let _ = watcher.SetScanningMode(BluetoothLEScanningMode::Passive);
+
+            let last_fired = Arc::new(Mutex::new(Option::<Instant>::None));
+            let handler = TypedEventHandler::<
+                BluetoothLEAdvertisementWatcher,
+                BluetoothLEAdvertisementReceivedEventArgs,
+            >::new(move |_sender, args| {
+                let Some(args) = args.as_ref() else {
+                    return Ok(());
+                };
+                let rssi = args.RawSignalStrengthInDBm().unwrap_or(-127);
+                if rssi < -78 {
+                    return Ok(());
+                }
+                let Ok(adv) = args.Advertisement() else {
+                    return Ok(());
+                };
+                let Ok(sections) = adv.DataSections() else {
+                    return Ok(());
+                };
+                let count = sections.Size().unwrap_or(0);
+                for idx in 0..count {
+                    let Ok(sec) = sections.GetAt(idx) else {
+                        continue;
+                    };
+                    if sec.DataType().unwrap_or(0) != AD_TYPE_SERVICE_DATA_UUID16 {
+                        continue;
+                    }
+                    let Ok(buf) = sec.Data() else {
+                        continue;
+                    };
+                    let Ok(len) = buf.Length() else {
+                        continue;
+                    };
+                    if !(6..=64).contains(&len) {
+                        continue;
+                    }
+                    let Ok(reader) = DataReader::FromBuffer(&buf) else {
+                        continue;
+                    };
+                    let mut raw = vec![0u8; len as usize];
+                    if reader.ReadBytes(&mut raw).is_err() {
+                        continue;
+                    }
+                    if let Some(silent) = parse_fast_initiation_service_data(&raw) {
+                        // Only surface user-facing Fast Initiation (notify mode) or throttle
+                        // to at most once every 30 seconds to avoid notification spam.
+                        if !silent {
+                            let mut guard = last_fired.lock().unwrap();
+                            let should_fire = guard
+                                .map(|t| t.elapsed() >= Duration::from_secs(30))
+                                .unwrap_or(true);
+                            if should_fire {
+                                *guard = Some(Instant::now());
+                                drop(guard);
+                                on_fast_init(silent, rssi);
+                            }
+                        }
+                        break;
+                    }
+                }
+                Ok(())
+            });
+
+            let token = watcher
+                .Received(&handler)
+                .map_err(|e| format!("Watcher::Received: {e}"))?;
+            watcher
+                .Start()
+                .map_err(|e| format!("Watcher::Start: {e}"))?;
+
+            Ok(Self { watcher, token })
+        }
+
+        pub fn stop(&mut self) {
+            let _ = self.watcher.RemoveReceived(self.token);
+            let _ = self.watcher.Stop();
+        }
+    }
+
+    impl Drop for PlatformBleWatcher {
+        fn drop(&mut self) {
+            self.stop();
+        }
+    }
 }
 
 #[cfg(not(target_os = "windows"))]
 mod platform {
+    use std::sync::Arc;
+
     pub struct PlatformBlePublisher;
 
     impl PlatformBlePublisher {
@@ -150,14 +281,26 @@ mod platform {
 
         pub fn stop(&mut self) {}
     }
+
+    pub struct PlatformBleWatcher;
+
+    impl PlatformBleWatcher {
+        pub fn start(_on_fast_init: Arc<dyn Fn(bool, i16) + Send + Sync>) -> Result<Self, String> {
+            Err("BLE Fast Initiation scanning is not enabled on this OS".into())
+        }
+
+        pub fn stop(&mut self) {}
+    }
 }
 
-/// Cross-platform manager for Quick Share BLE advertising:
+/// Cross-platform manager for Quick Share BLE advertising and Fast Initiation scanning:
 /// 1. Nearby Connections BLE v2 (`0xFEF3`) when visible/receiving.
 /// 2. Fast Initiation (`0xFE2C`) silent wake-up beacon when discovering peers.
+/// 3. Passive BLE Fast Initiation (`0xFE2C`) watcher for nearby share notifications.
 pub struct BleManager {
     nearby_publisher: Option<platform::PlatformBlePublisher>,
     fast_init_publisher: Option<platform::PlatformBlePublisher>,
+    fast_init_watcher: Option<platform::PlatformBleWatcher>,
 }
 
 impl BleManager {
@@ -165,6 +308,7 @@ impl BleManager {
         Self {
             nearby_publisher: None,
             fast_init_publisher: None,
+            fast_init_watcher: None,
         }
     }
 
@@ -214,6 +358,31 @@ impl BleManager {
             debug!("BLE 0xFE2C Fast Initiation stopped");
         }
     }
+
+    pub fn start_fast_initiation_watcher(
+        &mut self,
+        on_detected: Arc<dyn Fn(bool, i16) + Send + Sync>,
+    ) {
+        if self.fast_init_watcher.is_some() {
+            return;
+        }
+        match platform::PlatformBleWatcher::start(on_detected) {
+            Ok(w) => {
+                info!("BLE 0xFE2C Fast Initiation passive watcher started");
+                self.fast_init_watcher = Some(w);
+            }
+            Err(e) => {
+                debug!("BLE 0xFE2C Fast Initiation watcher unavailable: {e}");
+            }
+        }
+    }
+
+    pub fn stop_fast_initiation_watcher(&mut self) {
+        if let Some(mut w) = self.fast_init_watcher.take() {
+            w.stop();
+            debug!("BLE 0xFE2C Fast Initiation watcher stopped");
+        }
+    }
 }
 
 impl Default for BleManager {
@@ -226,6 +395,7 @@ impl Drop for BleManager {
     fn drop(&mut self) {
         self.stop_nearby_advertising();
         self.stop_fast_initiation();
+        self.stop_fast_initiation_watcher();
     }
 }
 
@@ -247,6 +417,20 @@ mod tests {
 
         let notify = build_fast_init_service_data(false);
         assert_eq!(notify[3], 0x01);
+
+        let mut section_notify = vec![0x2C, 0xFE];
+        section_notify.extend_from_slice(&notify);
+        assert_eq!(parse_fast_initiation_service_data(&section_notify), Some(false));
+
+        let mut section_silent = vec![0x2C, 0xFE];
+        section_silent.extend_from_slice(&silent);
+        assert_eq!(parse_fast_initiation_service_data(&section_silent), Some(true));
+
+        // Wrong UUID should return None
+        assert_eq!(
+            parse_fast_initiation_service_data(&[0xF3, 0xFE, 0xFC, 0x12, 0x8E, 0x01]),
+            None
+        );
     }
 
     #[test]

@@ -281,6 +281,8 @@ impl NearbyService {
 
         // Start advertising if visibility != NoOne
         svc.refresh_advertising();
+        // Start passive BLE Fast Initiation (0xFE2C) watcher if enabled in settings
+        svc.refresh_fast_initiation_watcher();
         // Auto-sync certificates with nearby.googleapis.com when already signed in
         if svc.state.lock().unwrap().tokens.is_some() {
             svc.spawn_cloud_sync();
@@ -325,6 +327,7 @@ impl NearbyService {
             name_changed && st.tokens.is_some()
         };
         self.refresh_advertising();
+        self.refresh_fast_initiation_watcher();
         if should_sync {
             self.spawn_cloud_sync();
         }
@@ -940,41 +943,106 @@ impl NearbyService {
     }
 
     pub fn initiate_pairing(&self, target_id: i64) -> Result<SyncBinding, String> {
-        let mut st = self.state.lock().unwrap();
-        let target = st
-            .discovered_targets
-            .get(&target_id)
-            .cloned()
-            .ok_or_else(|| format!("Pairing target {target_id} not found"))?;
-        let binding_id = format!("bnd_{}", uuid::Uuid::new_v4().simple());
-        let binding = SyncBinding {
-            binding_id: binding_id.clone(),
-            remote_device_id: target
-                .device_id
-                .unwrap_or_else(|| target.endpoint_id.clone()),
-            remote_device_name: target.device_name,
-            remote_device_type: target.device_type,
-            save_path: st.backup.save_path.clone(),
-            created_at_ms: Utc::now().timestamp_millis(),
-            last_sync_ms: None,
+        let (binding, cloud_info) = {
+            let mut st = self.state.lock().unwrap();
+            let target = st
+                .discovered_targets
+                .get(&target_id)
+                .cloned()
+                .ok_or_else(|| format!("Pairing target {target_id} not found"))?;
+            let binding_id = format!("bnd_{}", uuid::Uuid::new_v4().simple());
+            let binding = SyncBinding {
+                binding_id: binding_id.clone(),
+                remote_device_id: target
+                    .device_id
+                    .unwrap_or_else(|| target.endpoint_id.clone()),
+                remote_device_name: target.device_name,
+                remote_device_type: target.device_type,
+                save_path: st.backup.save_path.clone(),
+                created_at_ms: Utc::now().timestamp_millis(),
+                last_sync_ms: None,
+            };
+            st.backup.bindings.push(binding.clone());
+            self.storage.save_backup_settings(&st.backup)?;
+            let bindings_snapshot = st.backup.bindings.clone();
+            st.events.push_back(CoreEvent::BindingsChanged {
+                bindings: bindings_snapshot,
+            });
+            let cloud_info = st.tokens.as_ref().and_then(|t| {
+                if t.scope.is_empty() || t.scope.contains("nearbysharing-pa") {
+                    Some((t.access_token.clone(), st.certs.device_id.clone()))
+                } else {
+                    None
+                }
+            });
+            (binding, cloud_info)
         };
-        st.backup.bindings.push(binding.clone());
-        self.storage.save_backup_settings(&st.backup)?;
-        let bindings_snapshot = st.backup.bindings.clone();
-        st.events.push_back(CoreEvent::BindingsChanged {
-            bindings: bindings_snapshot,
-        });
+
+        // Best-effort cloud binding registration (`InitiateBinding`) when signed in
+        if let Some((access_token, device_id)) = cloud_info {
+            let local_id = binding.binding_id.clone();
+            let state_clone = Arc::clone(&self.state);
+            let storage_clone = Arc::clone(&self.storage);
+            self.runtime.spawn(async move {
+                if let Ok(rpc) = NearbyIdentityClient::new() {
+                    match rpc.initiate_binding(&access_token, &device_id).await {
+                        Ok(resp) if !resp.binding_id.is_empty() => {
+                            let mut st = state_clone.lock().unwrap();
+                            if let Some(b) = st
+                                .backup
+                                .bindings
+                                .iter_mut()
+                                .find(|b| b.binding_id == local_id)
+                            {
+                                b.binding_id = resp.binding_id;
+                                let _ = storage_clone.save_backup_settings(&st.backup);
+                                let snapshot = st.backup.bindings.clone();
+                                st.events.push_back(CoreEvent::BindingsChanged {
+                                    bindings: snapshot,
+                                });
+                            }
+                        }
+                        Ok(_) => {}
+                        Err(e) => warn!("Cloud InitiateBinding failed (kept local): {e}"),
+                    }
+                }
+            });
+        }
+
         Ok(binding)
     }
 
     pub fn delete_backup_binding(&self, binding_id: &str) -> Result<(), String> {
-        let mut st = self.state.lock().unwrap();
-        st.backup.bindings.retain(|b| b.binding_id != binding_id);
-        self.storage.save_backup_settings(&st.backup)?;
-        let bindings_snapshot = st.backup.bindings.clone();
-        st.events.push_back(CoreEvent::BindingsChanged {
-            bindings: bindings_snapshot,
-        });
+        let cloud_info = {
+            let mut st = self.state.lock().unwrap();
+            st.backup.bindings.retain(|b| b.binding_id != binding_id);
+            self.storage.save_backup_settings(&st.backup)?;
+            let bindings_snapshot = st.backup.bindings.clone();
+            st.events.push_back(CoreEvent::BindingsChanged {
+                bindings: bindings_snapshot,
+            });
+            st.tokens.as_ref().and_then(|t| {
+                if t.scope.is_empty() || t.scope.contains("nearbysharing-pa") {
+                    Some((
+                        t.access_token.clone(),
+                        st.certs.device_id.clone(),
+                        binding_id.to_string(),
+                    ))
+                } else {
+                    None
+                }
+            })
+        };
+
+        if let Some((access_token, device_id, bid)) = cloud_info {
+            self.runtime.spawn(async move {
+                if let Ok(rpc) = NearbyIdentityClient::new() {
+                    if let Err(e) = rpc.delete_binding(&access_token, &device_id, &bid).await {
+                        warn!("Cloud DeleteBinding({bid}) failed: {e}");
+                    }
+                }
+            });
+        }
         Ok(())
     }
 
@@ -1047,13 +1115,31 @@ impl NearbyService {
             ble_guard.stop_nearby_advertising();
         }
     }
+
+    fn refresh_fast_initiation_watcher(&self) {
+        let enabled = self.state.lock().unwrap().settings.fast_initiation_notification;
+        let mut ble_guard = self.ble.lock().unwrap();
+        if enabled {
+            let state_clone = Arc::clone(&self.state);
+            ble_guard.start_fast_initiation_watcher(Arc::new(move |silent, rssi| {
+                let mut st = state_clone.lock().unwrap();
+                st.events
+                    .push_back(CoreEvent::FastInitiationDetected { silent, rssi });
+            }));
+        } else {
+            ble_guard.stop_fast_initiation_watcher();
+        }
+    }
 }
 
 impl Drop for NearbyService {
     fn drop(&mut self) {
         self.unregister_send_surface();
         self.mdns.lock().unwrap().stop_advertising();
-        self.ble.lock().unwrap().stop_nearby_advertising();
+        let mut ble = self.ble.lock().unwrap();
+        ble.stop_nearby_advertising();
+        ble.stop_fast_initiation_watcher();
+        drop(ble);
         if let Some(h) = self.server_task.lock().unwrap().take() {
             h.abort();
         }

@@ -15,6 +15,10 @@ nearby_share.exe.*
 *.key
 *.pem
 
+# Built release installers & packages
+dist/
+installer/windows/payload.zip
+
 # Rust / Cargo
 /rust/target/
 **/target/

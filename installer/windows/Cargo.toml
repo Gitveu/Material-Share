@@ -1,0 +1,19 @@
+[package]
+name = "quick_share_installer"
+version = "1.0.2757"
+edition = "2021"
+description = "Single-file Windows installer and uninstaller for Quick Share"
+
+[dependencies]
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

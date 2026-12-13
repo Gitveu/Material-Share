@@ -38,7 +38,25 @@ flutter run -d windows   # или linux / macos
 
 При сборке под Windows и Linux CMake автоматически копирует `nearby_core.dll` / `libnearby_core.so` из `rust/target/release/` рядом с исполняемым файлом.
 
-### 3. Настройка Google OAuth 2.0 (опционально)
+### 3. Сборка установщиков (`.exe` / `.dmg` / Linux)
+
+- **Windows (единый установщик `.exe` + portable `.zip`):**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts/build_windows_installer.ps1
+  ```
+  Собирает `rust/target/release/nearby_core.dll`, Flutter Release (`--no-tree-shake-icons`) и упаковывает всё в один файл `dist/QuickShare-Setup-Windows-x64.exe` (установка в `%LOCALAPPDATA%\QuickShare` без прав администратора, ярлыки, автозапуск в трей, пункт ПКМ в Проводнике и штатный деинсталлятор) и `dist/QuickShare-Portable-Windows-x64.zip`. Также доступен Inno Setup скрипт `windows/installer/quick_share.iss`.
+- **macOS (`.dmg`):**
+  ```bash
+  ./scripts/build_macos_dmg.sh
+  ```
+  Встраивает `libnearby_core.dylib` в `Quick Share.app/Contents/Frameworks/`, выполняет ad-hoc `codesign` и создаёт `dist/QuickShare-macOS.dmg`.
+- **Linux (`.tar.gz` + `.desktop`):**
+  ```bash
+  ./scripts/build_linux_bundle.sh
+  ```
+  Создаёт `dist/QuickShare-Linux-x64.tar.gz` с `libnearby_core.so`, иконкой и `install.sh`.
+
+### 4. Настройка Google OAuth 2.0 (опционально)
 
 Локальный обмен (файлы, папки, текст, Wi-Fi, QR, mDNS) работает сразу без аккаунта Google.
 Для входа в аккаунт Google и облачной синхронизации сертификатов/привязок укажите Desktop OAuth Client ID в разделе **Настройки → Аккаунт Google и облако → Настройки OAuth 2.0 Client** или через переменные окружения:

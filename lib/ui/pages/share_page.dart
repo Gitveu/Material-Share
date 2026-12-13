@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:desktop_drop/desktop_drop.dart';
@@ -243,6 +244,8 @@ class _SharePageState extends State<SharePage> {
 
     final showActiveWorkspace =
         ctrl.hasStagedPayload || ctrl.activeTransfers.isNotEmpty;
+    final completedTransfer =
+        !showActiveWorkspace ? ctrl.lastCompletedTransfer : null;
 
     return Scaffold(
       backgroundColor: cs.surface,
@@ -437,7 +440,13 @@ class _SharePageState extends State<SharePage> {
                       switchOutCurve: ExpressiveMotion.emphasized,
                       child: showActiveWorkspace
                           ? _buildActiveWorkspace(context, ctrl)
-                          : _buildIdleDropzone(context, ctrl),
+                          : completedTransfer != null
+                              ? _buildCompletedTransferCard(
+                                  context,
+                                  ctrl,
+                                  completedTransfer,
+                                )
+                              : _buildIdleDropzone(context, ctrl),
                     ),
                   ),
                 ),
@@ -665,22 +674,268 @@ class _SharePageState extends State<SharePage> {
     );
   }
 
+  String _stagedSummaryLabel(NearbyController ctrl) {
+    final parts = <String>[];
+    if (ctrl.stagedFiles.isNotEmpty) {
+      var totalBytes = 0;
+      for (final path in ctrl.stagedFiles) {
+        try {
+          final stat = FileStat.statSync(path);
+          if (stat.type == FileSystemEntityType.file) {
+            totalBytes += stat.size;
+          }
+        } catch (_) {}
+      }
+      final countLabel = '${ctrl.stagedFiles.length} влож.';
+      parts.add(
+        totalBytes > 0 ? '$countLabel · ${formatBytes(totalBytes)}' : countLabel,
+      );
+    }
+    if (ctrl.stagedTextBody != null) {
+      parts.add(ctrl.stagedTextType == TextType.url ? 'ссылка' : 'текст');
+    }
+    if (ctrl.stagedWifiSsid != null) {
+      parts.add('Wi-Fi');
+    }
+    return parts.join(' · ');
+  }
+
+  Widget _buildCompletedTransferCard(
+    BuildContext context,
+    NearbyController ctrl,
+    TransferHistoryItem item,
+  ) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final destDir = item.destinationDirectory;
+    final firstUrl = item.attachments
+        .where((a) =>
+            a.kind == 'text' &&
+            a.textType == TextType.url &&
+            (a.textBody?.isNotEmpty ?? false))
+        .map((a) => a.textBody!)
+        .firstOrNull;
+    final firstText = item.attachments
+        .where((a) =>
+            a.kind == 'text' &&
+            a.textType != TextType.url &&
+            (a.textBody?.isNotEmpty ?? false))
+        .map((a) => a.textBody!)
+        .firstOrNull;
+    final firstWifiPass = item.attachments
+        .where((a) =>
+            a.kind == 'wifi_credentials' && (a.password?.isNotEmpty ?? false))
+        .map((a) => a.password!)
+        .firstOrNull;
+
+    final visibleAttachments = item.attachments.take(4).toList();
+    final remainingCount = item.attachments.length - visibleAttachments.length;
+
+    return Center(
+      key: ValueKey('completed_${item.id}'),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 500),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 68,
+                  height: 68,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: cs.primaryContainer,
+                  ),
+                  child: Icon(
+                    Icons.check_rounded,
+                    size: 36,
+                    color: cs.onPrimaryContainer,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                item.isIncoming
+                    ? 'Получено от ${item.peerName}'
+                    : 'Отправлено на ${item.peerName}',
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '${item.attachments.length} влож. · ${formatBytes(item.totalBytes)}',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: cs.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+                textAlign: TextAlign.center,
+              ),
+              if (visibleAttachments.isNotEmpty) ...[
+                const SizedBox(height: 18),
+                ExpressiveGroup(
+                  outerCorner: 16,
+                  innerCorner: 4,
+                  spacing: 2,
+                  children: [
+                    for (final att in visibleAttachments)
+                      ExpressiveGroupTile(
+                        color: cs.surfaceContainerHigh,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              switch (att.kind) {
+                                'text' => att.textType == TextType.url
+                                    ? Icons.link_rounded
+                                    : Icons.notes_rounded,
+                                'wifi_credentials' => Icons.wifi_rounded,
+                                _ => Icons.insert_drive_file_outlined,
+                              },
+                              size: 18,
+                              color: cs.primary,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                att.displayName,
+                                style: theme.textTheme.bodyMedium,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (att.size > 0) ...[
+                              const SizedBox(width: 8),
+                              Text(
+                                formatBytes(att.size),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: cs.onSurfaceVariant,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    if (remainingCount > 0)
+                      ExpressiveGroupTile(
+                        color: cs.surfaceContainerHigh,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        child: Text(
+                          'И ещё $remainingCount…',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 20),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  if (item.isIncoming &&
+                      destDir != null &&
+                      destDir.isNotEmpty)
+                    FilledButton.icon(
+                      onPressed: () =>
+                          DesktopShell.openPathInFileManager(destDir),
+                      icon: const Icon(Icons.folder_open_rounded, size: 18),
+                      label: const Text('Открыть папку'),
+                    ),
+                  if (item.isIncoming && firstUrl != null)
+                    FilledButton.tonalIcon(
+                      onPressed: () => DesktopShell.openUrl(firstUrl),
+                      icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                      label: const Text('Открыть ссылку'),
+                    ),
+                  if (item.isIncoming && firstText != null)
+                    FilledButton.tonalIcon(
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: firstText));
+                        LiquidToast.show(
+                          const LiquidToast(
+                            icon: Icons.copy_rounded,
+                            message: Text('Текст скопирован'),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.copy_rounded, size: 18),
+                      label: const Text('Скопировать текст'),
+                    ),
+                  if (item.isIncoming && firstWifiPass != null)
+                    FilledButton.tonalIcon(
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: firstWifiPass));
+                        LiquidToast.show(
+                          const LiquidToast(
+                            icon: Icons.wifi_password_rounded,
+                            message: Text('Пароль Wi-Fi скопирован'),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.wifi_password_rounded, size: 18),
+                      label: const Text('Скопировать пароль Wi-Fi'),
+                    ),
+                  OutlinedButton(
+                    onPressed: ctrl.clearLastCompletedTransfer,
+                    child: const Text('Готово'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildStagedColumn(BuildContext context, NearbyController ctrl) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final summary = _stagedSummaryLabel(ctrl);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
-            Text(
-              'Готово к отправке',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w600,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Готово к отправке',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (summary.isNotEmpty)
+                    Text(
+                      summary,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                ],
               ),
             ),
-            const Spacer(),
             TextButton(
               onPressed: ctrl.clearAllStaged,
               child: const Text('Очистить'),
@@ -788,6 +1043,87 @@ class _SharePageState extends State<SharePage> {
     );
   }
 
+  static const _imageExtensions = {
+    '.png',
+    '.jpg',
+    '.jpeg',
+    '.webp',
+    '.gif',
+    '.bmp',
+  };
+
+  Widget _buildFileLeadingPreview(BuildContext context, String path) {
+    final cs = Theme.of(context).colorScheme;
+    final ext = p.extension(path).toLowerCase();
+    FileStat? stat;
+    try {
+      stat = FileStat.statSync(path);
+    } catch (_) {}
+
+    if (stat?.type == FileSystemEntityType.directory) {
+      return Container(
+        width: 34,
+        height: 34,
+        decoration: BoxDecoration(
+          color: cs.secondaryContainer,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Icon(
+          Icons.folder_outlined,
+          size: 18,
+          color: cs.onSecondaryContainer,
+        ),
+      );
+    }
+
+    if (stat?.type == FileSystemEntityType.file &&
+        _imageExtensions.contains(ext)) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: Image.file(
+          File(path),
+          width: 34,
+          height: 34,
+          cacheWidth: 96,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => Container(
+            width: 34,
+            height: 34,
+            color: cs.primaryContainer,
+            child: Icon(
+              Icons.image_outlined,
+              size: 18,
+              color: cs.onPrimaryContainer,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      width: 34,
+      height: 34,
+      decoration: BoxDecoration(
+        color: cs.primaryContainer.withValues(alpha: 0.65),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Icon(
+        Icons.insert_drive_file_outlined,
+        size: 18,
+        color: cs.onPrimaryContainer,
+      ),
+    );
+  }
+
+  String? _fileSubtitle(String path) {
+    try {
+      final stat = FileStat.statSync(path);
+      if (stat.type == FileSystemEntityType.directory) return 'Папка';
+      if (stat.type == FileSystemEntityType.file) return formatBytes(stat.size);
+    } catch (_) {}
+    return null;
+  }
+
   Widget _buildStagedItemsList(BuildContext context, NearbyController ctrl) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
@@ -800,21 +1136,30 @@ class _SharePageState extends State<SharePage> {
         for (final path in ctrl.stagedFiles)
           ExpressiveGroupTile(
             color: cs.surfaceContainerHigh,
-            padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+            padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
             child: Row(
               children: [
-                Icon(
-                  Icons.insert_drive_file_outlined,
-                  size: 20,
-                  color: cs.primary,
-                ),
+                _buildFileLeadingPreview(context, path),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    p.basename(path),
-                    style: theme.textTheme.bodyMedium,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        p.basename(path),
+                        style: theme.textTheme.bodyMedium,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (_fileSubtitle(path) case final sub?)
+                        Text(
+                          sub,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                    ],
                   ),
                 ),
                 IconButton(

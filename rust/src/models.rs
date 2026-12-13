@@ -461,6 +461,10 @@ pub enum CoreEvent {
     HistoryUpdated {
         item: TransferHistoryItem,
     },
+    FastInitiationDetected {
+        silent: bool,
+        rssi: i16,
+    },
 }
 
 /// Request payload for sending attachments from Flutter.

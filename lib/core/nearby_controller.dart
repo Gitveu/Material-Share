@@ -61,6 +61,7 @@ class NearbyController extends ChangeNotifier {
   bool _stagedWifiHidden = false;
 
   bool _pairingScanning = false;
+  TransferHistoryItem? _lastCompletedTransfer;
   String? _lastError;
   String? _lastInfo;
 
@@ -95,8 +96,15 @@ class NearbyController extends ChangeNotifier {
       (_stagedWifiSsid != null && _stagedWifiSsid!.isNotEmpty);
 
   bool get pairingScanning => _pairingScanning;
+  TransferHistoryItem? get lastCompletedTransfer => _lastCompletedTransfer;
   String? get lastError => _lastError;
   String? get lastInfo => _lastInfo;
+
+  void clearLastCompletedTransfer() {
+    if (_lastCompletedTransfer == null) return;
+    _lastCompletedTransfer = null;
+    notifyListeners();
+  }
 
   Duration? get highVisibilityRemaining {
     final exp = _settings.highVisibilityExpirationMs;
@@ -185,6 +193,7 @@ class NearbyController extends ChangeNotifier {
                 body: m.token != null
                     ? 'PIN: ${m.token} · ${m.attachments.length} влож.'
                     : '${m.attachments.length} влож.',
+                onClick: DesktopShell.showAndFocus,
               );
             }
           case 'transfer_update':
@@ -202,17 +211,60 @@ class NearbyController extends ChangeNotifier {
                 _lastInfo = t.isIncoming
                     ? 'Получено от ${t.deviceName}'
                     : 'Отправлено на ${t.deviceName}';
+                _lastCompletedTransfer = TransferHistoryItem(
+                  id: '${DateTime.now().millisecondsSinceEpoch}_${t.id}',
+                  timestampMs: DateTime.now().millisecondsSinceEpoch,
+                  isIncoming: t.isIncoming,
+                  peerName: t.deviceName,
+                  peerDeviceType: t.deviceType,
+                  status: m.status,
+                  totalBytes: m.totalBytes,
+                  destinationDirectory: m.destinationDirectory,
+                  attachments: m.attachments,
+                );
+                if (!t.isIncoming) {
+                  _stagedFiles.clear();
+                  _stagedTextTitle = null;
+                  _stagedTextBody = null;
+                  _stagedWifiSsid = null;
+                  _stagedWifiPassword = null;
+                }
+                final destDir = m.destinationDirectory;
+                final firstUrl = m.attachments
+                    .where((a) =>
+                        a.kind == 'text' &&
+                        a.textType == TextType.url &&
+                        (a.textBody?.isNotEmpty ?? false))
+                    .map((a) => a.textBody!)
+                    .firstOrNull;
                 DesktopShell.notify(
                   title: _lastInfo!,
                   body: m.attachments.isNotEmpty
                       ? m.attachments.first.displayName
                       : formatBytes(m.totalBytes),
+                  onClick: () {
+                    if (t.isIncoming && destDir != null && destDir.isNotEmpty) {
+                      DesktopShell.openPathInFileManager(destDir);
+                    } else if (t.isIncoming && firstUrl != null) {
+                      DesktopShell.openUrl(firstUrl);
+                    } else {
+                      DesktopShell.showAndFocus();
+                    }
+                  },
                 );
               } else if (m.errorMessage != null) {
                 _lastError = m.errorMessage;
               }
             } else {
               _activeTransfers[t.id] = m;
+            }
+          case 'fast_initiation_detected':
+            if (_settings.fastInitiationNotification) {
+              DesktopShell.notify(
+                title: 'Устройство рядом хочет поделиться',
+                body: 'Нажмите, чтобы открыть Quick Share и стать видимым',
+                onClick: DesktopShell.showAndFocus,
+              );
             }
           case 'high_visibility_changed':
             final exp = (ev.raw['expiration_ms'] as num?)?.toInt();
@@ -242,6 +294,8 @@ class NearbyController extends ChangeNotifier {
             _settings = AppSettings.fromJson(
               ev.raw['settings'] as Map<String, dynamic>,
             );
+            DesktopShell.updateTrayMenu(_settings.visibility);
+            DesktopShell.setMinimizeToTray(_settings.minimizeToTray);
           case 'history_updated':
             final item = TransferHistoryItem.fromJson(
               ev.raw['item'] as Map<String, dynamic>,
@@ -266,10 +320,15 @@ class NearbyController extends ChangeNotifier {
   // ---- Staging payloads to send ----
 
   void addFiles(Iterable<String> paths) {
+    var added = false;
     for (final path in paths) {
       if (path.isNotEmpty && !_stagedFiles.contains(path)) {
         _stagedFiles.add(path);
+        added = true;
       }
+    }
+    if (added) {
+      _lastCompletedTransfer = null;
     }
     notifyListeners();
   }
@@ -287,6 +346,7 @@ class NearbyController extends ChangeNotifier {
     _stagedTextTitle = title;
     _stagedTextBody = body;
     _stagedTextType = type;
+    _lastCompletedTransfer = null;
     notifyListeners();
   }
 
@@ -306,6 +366,7 @@ class NearbyController extends ChangeNotifier {
     _stagedWifiPassword = password;
     _stagedWifiSecurity = security;
     _stagedWifiHidden = hidden;
+    _lastCompletedTransfer = null;
     notifyListeners();
   }
 
@@ -411,6 +472,7 @@ class NearbyController extends ChangeNotifier {
   void setVisibility(VisibilityMode mode, {int temporarySeconds = 0}) {
     try {
       _settings = _backend.setVisibility(mode, temporarySeconds: temporarySeconds);
+      DesktopShell.updateTrayMenu(_settings.visibility);
       notifyListeners();
     } catch (e) {
       _setError(e.toString());
@@ -436,8 +498,20 @@ class NearbyController extends ChangeNotifier {
   }
 
   void updateSettings(AppSettings updated) {
+    final prevStartup = _settings.launchOnStartup;
+    final prevTray = _settings.minimizeToTray;
+    final prevVis = _settings.visibility;
     try {
       _settings = _backend.updateSettings(updated);
+      if (_settings.launchOnStartup != prevStartup) {
+        DesktopShell.applyLaunchOnStartup(_settings.launchOnStartup);
+      }
+      if (_settings.minimizeToTray != prevTray) {
+        DesktopShell.setMinimizeToTray(_settings.minimizeToTray);
+      }
+      if (_settings.visibility != prevVis) {
+        DesktopShell.updateTrayMenu(_settings.visibility);
+      }
       notifyListeners();
     } catch (e) {
       _setError(e.toString());

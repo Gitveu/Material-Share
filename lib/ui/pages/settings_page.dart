@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:kequi/kequi.dart';
@@ -24,6 +26,27 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   bool _aboutExpanded = false;
+  bool _contextMenuEnabled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (Platform.isWindows) {
+      DesktopShell.isWindowsContextMenuEnabled().then((enabled) {
+        if (mounted) {
+          setState(() => _contextMenuEnabled = enabled);
+        }
+      });
+    }
+  }
+
+  Future<void> _toggleContextMenu(bool enabled) async {
+    final ok = await DesktopShell.setWindowsContextMenu(enabled);
+    if (!mounted) return;
+    if (ok) {
+      setState(() => _contextMenuEnabled = enabled);
+    }
+  }
 
   Future<void> _editDeviceName(BuildContext context) async {
     final ctrl = TextEditingController(
@@ -321,6 +344,18 @@ class _SettingsPageState extends State<SettingsPage> {
                                     ),
                                   ),
                                 ),
+                                if (Platform.isWindows)
+                                  _CleanSettingsTile(
+                                    title: 'Контекстное меню Проводника',
+                                    subtitle:
+                                        'Добавляет «Отправить через Quick Share» в меню ПКМ для файлов и папок',
+                                    trailing: Switch(
+                                      value: _contextMenuEnabled,
+                                      onChanged: _toggleContextMenu,
+                                    ),
+                                    onTap: () =>
+                                        _toggleContextMenu(!_contextMenuEnabled),
+                                  ),
                               ],
                             ),
                             const SizedBox(height: 16),
