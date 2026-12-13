@@ -28,6 +28,8 @@ class NearbyController extends ChangeNotifier {
   final NearbyCoreBackend _backend;
 
   bool _started = false;
+  bool _windowVisible = true;
+  Duration _pollInterval = const Duration(milliseconds: 120);
   Timer? _pollTimer;
   Timer? _countdownTimer;
 
@@ -125,16 +127,30 @@ class NearbyController extends ChangeNotifier {
       _lastError = e.toString();
     }
 
-    _pollTimer = Timer.periodic(
-      const Duration(milliseconds: 120),
-      (_) => _pollEvents(),
-    );
+    _reschedulePollTimer();
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_settings.highVisibilityExpirationMs != null) {
+      if (_settings.highVisibilityExpirationMs != null && _windowVisible) {
         notifyListeners();
       }
     });
     notifyListeners();
+  }
+
+  void setWindowVisible(bool visible) {
+    if (_windowVisible == visible) return;
+    _windowVisible = visible;
+    _reschedulePollTimer();
+  }
+
+  void _reschedulePollTimer() {
+    if (!_started) return;
+    final desired = (_windowVisible || _activeTransfers.isNotEmpty)
+        ? const Duration(milliseconds: 120)
+        : const Duration(milliseconds: 650);
+    if (_pollTimer != null && _pollInterval == desired) return;
+    _pollInterval = desired;
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(desired, (_) => _pollEvents());
   }
 
   void _refreshAll() {
@@ -302,6 +318,7 @@ class NearbyController extends ChangeNotifier {
             _history = [item, ..._history.take(199)];
         }
       }
+      _reschedulePollTimer();
       notifyListeners();
     } catch (_) {}
   }
@@ -500,6 +517,7 @@ class NearbyController extends ChangeNotifier {
     final prevStartup = _settings.launchOnStartup;
     final prevTray = _settings.minimizeToTray;
     final prevVis = _settings.visibility;
+    final prevTheme = _settings.themeMode;
     try {
       _settings = _backend.updateSettings(updated);
       if (_settings.launchOnStartup != prevStartup) {
@@ -510,6 +528,9 @@ class NearbyController extends ChangeNotifier {
       }
       if (_settings.visibility != prevVis) {
         DesktopShell.updateTrayMenu(_settings.visibility);
+      }
+      if (_settings.themeMode != prevTheme) {
+        DesktopShell.syncThemeMode(_settings.themeMode);
       }
       notifyListeners();
     } catch (e) {

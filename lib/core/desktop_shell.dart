@@ -2,9 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
+import 'package:flutter/services.dart';
 import 'package:local_notifier/local_notifier.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -25,10 +26,15 @@ class DesktopShell with WindowListener, TrayListener {
 
   static final DesktopShell instance = DesktopShell._();
 
+  static const _windowsChannel = MethodChannel(
+    'dev.materialshare/windows_shell',
+  );
+
   static bool _windowInitialized = false;
   static bool _trayInitialized = false;
   static bool _minimizeToTray = true;
   static bool _quitting = false;
+  static VisibilityMode _currentVisibility = VisibilityMode.everyone;
 
   static ServerSocket? _ipcServer;
   static File? _ipcLockFile;
@@ -37,6 +43,7 @@ class DesktopShell with WindowListener, TrayListener {
   static ValueChanged<VisibilityMode>? _onSetVisibility;
   static VoidCallback? _onTempEveryone;
   static VoidCallback? _onQuit;
+  static ValueChanged<bool>? _onWindowVisibilityChanged;
 
   static bool get _isDesktop =>
       !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
@@ -182,6 +189,28 @@ class DesktopShell with WindowListener, TrayListener {
     } catch (_) {}
   }
 
+  static Future<void> syncThemeMode(String themeMode) async {
+    if (!_windowInitialized || !Platform.isWindows) return;
+    try {
+      await _windowsChannel.invokeMethod<void>('setThemeMode', {
+        'mode': themeMode,
+      });
+    } catch (_) {}
+  }
+
+  static Future<void> trimMemory() async {
+    if (!_windowInitialized) return;
+    try {
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    } catch (_) {}
+    if (Platform.isWindows) {
+      try {
+        await _windowsChannel.invokeMethod<void>('trimMemory');
+      } catch (_) {}
+    }
+  }
+
   static Future<void> configureTray({
     required bool minimizeToTray,
     required VisibilityMode visibility,
@@ -189,21 +218,22 @@ class DesktopShell with WindowListener, TrayListener {
     required ValueChanged<VisibilityMode> onSetVisibility,
     required VoidCallback onTempEveryone,
     required VoidCallback onQuit,
+    ValueChanged<bool>? onWindowVisibilityChanged,
   }) async {
     if (!_isDesktop) return;
     _onShow = onShow;
     _onSetVisibility = onSetVisibility;
     _onTempEveryone = onTempEveryone;
     _onQuit = onQuit;
+    _onWindowVisibilityChanged = onWindowVisibilityChanged;
+    _currentVisibility = visibility;
     await setMinimizeToTray(minimizeToTray);
 
     try {
       if (!_trayInitialized) {
         _trayInitialized = true;
         trayManager.addListener(instance);
-        final iconPath = Platform.isWindows
-            ? 'assets/icons/app_icon.ico'
-            : 'assets/icons/app_icon.png';
+        final iconPath = _resolveTrayIconPath();
         await trayManager.setIcon(iconPath);
       }
       await updateTrayMenu(visibility);
@@ -212,42 +242,110 @@ class DesktopShell with WindowListener, TrayListener {
     }
   }
 
+  static String _resolveTrayIconPath() {
+    if (Platform.isWindows) {
+      final abs = p.join(
+        p.dirname(Platform.resolvedExecutable),
+        'data',
+        'flutter_assets',
+        'assets',
+        'icons',
+        'app_icon.ico',
+      );
+      if (File(abs).existsSync()) return abs;
+      return 'assets/icons/app_icon.ico';
+    }
+    return 'assets/icons/app_icon.png';
+  }
+
   static Future<void> updateTrayMenu(VisibilityMode visibility) async {
+    _currentVisibility = visibility;
     if (!_isDesktop || !_trayInitialized) return;
     try {
       await trayManager.setToolTip('Material Share · ${visibility.label}');
-      final menu = Menu(
-        items: [
-          MenuItem(key: 'show', label: 'Открыть Material Share'),
-          MenuItem.separator(),
-          MenuItem.checkbox(
-            key: 'vis_everyone',
-            label: 'Все рядом',
-            checked: visibility == VisibilityMode.everyone,
-          ),
-          MenuItem.checkbox(
-            key: 'vis_contacts',
-            label: 'Все контакты',
-            checked: visibility == VisibilityMode.allContacts,
-          ),
-          MenuItem.checkbox(
-            key: 'vis_your_devices',
-            label: 'Ваши устройства',
-            checked: visibility == VisibilityMode.yourDevices,
-          ),
-          MenuItem.checkbox(
-            key: 'vis_no_one',
-            label: 'Скрыто',
-            checked: visibility == VisibilityMode.noOne,
-          ),
-          MenuItem.separator(),
-          MenuItem(key: 'vis_temp_10', label: 'Всем на 10 минут'),
-          MenuItem.separator(),
-          MenuItem(key: 'quit', label: 'Выход'),
-        ],
-      );
-      await trayManager.setContextMenu(menu);
+      // On Windows we render our own themed auto-dismiss native menu via Win32
+      // (`_popupNativeWindowsTrayMenu`), so only Linux/macOS need tray_manager's menu.
+      if (!Platform.isWindows) {
+        final menu = Menu(
+          items: [
+            MenuItem(key: 'show', label: 'Открыть Material Share'),
+            MenuItem.separator(),
+            MenuItem.checkbox(
+              key: 'vis_everyone',
+              label: 'Все рядом',
+              checked: visibility == VisibilityMode.everyone,
+            ),
+            MenuItem.checkbox(
+              key: 'vis_contacts',
+              label: 'Все контакты',
+              checked: visibility == VisibilityMode.allContacts,
+            ),
+            MenuItem.checkbox(
+              key: 'vis_your_devices',
+              label: 'Ваши устройства',
+              checked: visibility == VisibilityMode.yourDevices,
+            ),
+            MenuItem.checkbox(
+              key: 'vis_no_one',
+              label: 'Скрыто',
+              checked: visibility == VisibilityMode.noOne,
+            ),
+            MenuItem.separator(),
+            MenuItem(key: 'vis_temp_10', label: 'Всем на 10 минут'),
+            MenuItem.separator(),
+            MenuItem(key: 'quit', label: 'Выход'),
+          ],
+        );
+        await trayManager.setContextMenu(menu);
+      }
     } catch (_) {}
+  }
+
+  static Future<void> _popupNativeWindowsTrayMenu() async {
+    final v = _currentVisibility;
+    final items = <Map<String, Object>>[
+      {'type': 'normal', 'key': 'show', 'label': 'Открыть Material Share'},
+      {'type': 'separator'},
+      {
+        'type': 'checkbox',
+        'key': 'vis_everyone',
+        'label': 'Все рядом',
+        'checked': v == VisibilityMode.everyone,
+      },
+      {
+        'type': 'checkbox',
+        'key': 'vis_contacts',
+        'label': 'Все контакты',
+        'checked': v == VisibilityMode.allContacts,
+      },
+      {
+        'type': 'checkbox',
+        'key': 'vis_your_devices',
+        'label': 'Ваши устройства',
+        'checked': v == VisibilityMode.yourDevices,
+      },
+      {
+        'type': 'checkbox',
+        'key': 'vis_no_one',
+        'label': 'Скрыто',
+        'checked': v == VisibilityMode.noOne,
+      },
+      {'type': 'separator'},
+      {'type': 'normal', 'key': 'vis_temp_10', 'label': 'Всем на 10 минут'},
+      {'type': 'separator'},
+      {'type': 'normal', 'key': 'quit', 'label': 'Выход'},
+    ];
+    try {
+      final chosen = await _windowsChannel.invokeMethod<String>(
+        'popupTrayMenu',
+        items,
+      );
+      if (chosen != null && chosen.isNotEmpty) {
+        _handleTrayAction(chosen);
+      }
+    } catch (_) {
+      await trayManager.popUpContextMenu();
+    }
   }
 
   static Future<void> setMinimizeToTray(bool enabled) async {
@@ -266,6 +364,7 @@ class DesktopShell with WindowListener, TrayListener {
       }
       await windowManager.show();
       await windowManager.focus();
+      _onWindowVisibilityChanged?.call(true);
     } catch (_) {}
   }
 
@@ -297,6 +396,10 @@ class DesktopShell with WindowListener, TrayListener {
     }
     try {
       await windowManager.hide();
+      _onWindowVisibilityChanged?.call(false);
+      Timer(const Duration(milliseconds: 250), () {
+        unawaited(trimMemory());
+      });
     } catch (_) {}
   }
 
@@ -307,12 +410,23 @@ class DesktopShell with WindowListener, TrayListener {
 
   @override
   void onTrayIconRightMouseDown() {
-    trayManager.popUpContextMenu();
+    if (Platform.isWindows) {
+      unawaited(_popupNativeWindowsTrayMenu());
+    } else {
+      trayManager.popUpContextMenu();
+    }
   }
 
   @override
   void onTrayMenuItemClick(MenuItem menuItem) {
-    switch (menuItem.key) {
+    final key = menuItem.key;
+    if (key != null) {
+      _handleTrayAction(key);
+    }
+  }
+
+  static void _handleTrayAction(String key) {
+    switch (key) {
       case 'show':
         _onShow?.call();
       case 'vis_everyone':

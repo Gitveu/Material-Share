@@ -37,9 +37,15 @@ Future<void> main(List<String> args) async {
 
   final controller = NearbyController();
   await controller.start();
+  await DesktopShell.syncThemeMode(controller.settings.themeMode);
 
   if (parsed.paths.isNotEmpty) {
     controller.addFiles(parsed.paths);
+  }
+  final startedHidden = parsed.minimized && parsed.paths.isEmpty;
+  if (startedHidden) {
+    controller.setWindowVisible(false);
+    unawaited(DesktopShell.trimMemory());
   }
 
   await DesktopShell.startSingleInstanceServer(
@@ -66,6 +72,7 @@ Future<void> main(List<String> args) async {
       controller.dispose();
       await DesktopShell.quitApp();
     },
+    onWindowVisibilityChanged: controller.setWindowVisible,
   );
 
   runApp(NearbyApp(controller: controller));

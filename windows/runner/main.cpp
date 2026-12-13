@@ -2,11 +2,48 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include <string>
+#include <vector>
+
 #include "flutter_window.h"
 #include "utils.h"
 
+namespace {
+
+// Ensure cwd is always the executable's directory (important when launched via
+// HKCU\...\Run autostart or Windows Explorer context menu).
+void SetWorkingDirectoryToExecutableDir() {
+  wchar_t path[MAX_PATH];
+  const DWORD len = ::GetModuleFileNameW(nullptr, path, MAX_PATH);
+  if (len == 0 || len >= MAX_PATH) return;
+  for (DWORD i = len; i > 0; --i) {
+    if (path[i - 1] == L'\\' || path[i - 1] == L'/') {
+      path[i - 1] = L'\0';
+      ::SetCurrentDirectoryW(path);
+      break;
+    }
+  }
+}
+
+bool ShouldStartMinimized(const std::vector<std::string>& args) {
+  bool minimized = false;
+  bool has_files = false;
+  for (const auto& arg : args) {
+    if (arg == "--minimized" || arg == "-m" || arg == "/minimized") {
+      minimized = true;
+    } else if (!arg.empty() && arg[0] != '-') {
+      has_files = true;
+    }
+  }
+  return minimized && !has_files;
+}
+
+}  // namespace
+
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
-                      _In_ wchar_t *command_line, _In_ int show_command) {
+                      _In_ wchar_t* command_line, _In_ int show_command) {
+  SetWorkingDirectoryToExecutableDir();
+
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
@@ -19,14 +56,15 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   flutter::DartProject project(L"data");
 
-  std::vector<std::string> command_line_arguments =
-      GetCommandLineArguments();
+  std::vector<std::string> command_line_arguments = GetCommandLineArguments();
+  const bool start_minimized = ShouldStartMinimized(command_line_arguments);
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
   FlutterWindow window(project);
+  window.SetStartMinimized(start_minimized);
   Win32Window::Point origin(10, 10);
-  Win32Window::Size size(1280, 720);
+  Win32Window::Size size(1020, 700);
   if (!window.Create(L"Material Share", origin, size)) {
     return EXIT_FAILURE;
   }

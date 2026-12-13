@@ -1,8 +1,83 @@
 #include "flutter_window.h"
 
+#include <dwmapi.h>
+#include <flutter/standard_method_codec.h>
+#include <psapi.h>
+
+#include <cwchar>
 #include <optional>
+#include <string>
+#include <vector>
 
 #include "flutter/generated_plugin_registrant.h"
+
+namespace {
+
+#ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
+#define DWMWA_USE_IMMERSIVE_DARK_MODE 20
+#endif
+
+// Windows 10 1903+ / Windows 11 uxtheme.dll ordinals for dark Win32 popup menus.
+enum PreferredAppMode : int {
+  kAppModeDefault = 0,
+  kAppModeAllowDark = 1,
+  kAppModeForceDark = 2,
+  kAppModeForceLight = 3,
+};
+
+using SetPreferredAppModeFn = int(WINAPI*)(int);
+using FlushMenuThemesFn = void(WINAPI*)();
+
+void ApplyUxThemeAppMode(PreferredAppMode mode) {
+  HMODULE uxtheme = ::LoadLibraryExW(L"uxtheme.dll", nullptr,
+                                     LOAD_LIBRARY_SEARCH_SYSTEM32);
+  if (!uxtheme) return;
+
+  auto set_mode = reinterpret_cast<SetPreferredAppModeFn>(
+      ::GetProcAddress(uxtheme, MAKEINTRESOURCEA(135)));
+  auto flush_menus = reinterpret_cast<FlushMenuThemesFn>(
+      ::GetProcAddress(uxtheme, MAKEINTRESOURCEA(136)));
+
+  if (set_mode) {
+    set_mode(static_cast<int>(mode));
+  }
+  if (flush_menus) {
+    flush_menus();
+  }
+  ::FreeLibrary(uxtheme);
+}
+
+bool IsSystemDarkTheme() {
+  DWORD value = 1;
+  DWORD size = sizeof(value);
+  LSTATUS status = ::RegGetValueW(
+      HKEY_CURRENT_USER,
+      L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+      L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &value, &size);
+  if (status == ERROR_SUCCESS) {
+    return value == 0;
+  }
+  return false;
+}
+
+std::wstring Utf8ToWide(const std::string& utf8) {
+  if (utf8.empty()) return {};
+  int needed = ::MultiByteToWideChar(CP_UTF8, 0, utf8.data(),
+                                     static_cast<int>(utf8.size()), nullptr, 0);
+  if (needed <= 0) return {};
+  std::wstring out(static_cast<size_t>(needed), L'\0');
+  ::MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()),
+                        out.data(), needed);
+  return out;
+}
+
+constexpr const wchar_t kMenuOwnerClassName[] = L"MATERIAL_SHARE_TRAY_MENU_OWNER";
+
+LRESULT CALLBACK MenuOwnerWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+  return ::DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -16,30 +91,36 @@ bool FlutterWindow::OnCreate() {
 
   RECT frame = GetClientArea();
 
-  // The size here must match the window dimensions to avoid unnecessary surface
-  // creation / destruction in the startup path.
   flutter_controller_ = std::make_unique<flutter::FlutterViewController>(
       frame.right - frame.left, frame.bottom - frame.top, project_);
-  // Ensure that basic setup of the controller was successful.
   if (!flutter_controller_->engine() || !flutter_controller_->view()) {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
+  SetupShellChannel();
+  ApplyThemeMode(theme_mode_);
+
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+    if (!start_minimized_) {
+      this->Show();
+    } else {
+      TrimProcessMemory();
+    }
   });
 
-  // Flutter can complete the first frame before the "show window" callback is
-  // registered. The following call ensures a frame is pending to ensure the
-  // window is shown. It is a no-op if the first frame hasn't completed yet.
   flutter_controller_->ForceRedraw();
 
   return true;
 }
 
 void FlutterWindow::OnDestroy() {
+  shell_channel_.reset();
+  if (menu_owner_hwnd_ != nullptr) {
+    ::DestroyWindow(menu_owner_hwnd_);
+    menu_owner_hwnd_ = nullptr;
+  }
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -47,11 +128,214 @@ void FlutterWindow::OnDestroy() {
   Win32Window::OnDestroy();
 }
 
+void FlutterWindow::SetupShellChannel() {
+  shell_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(),
+          "dev.materialshare/windows_shell",
+          &flutter::StandardMethodCodec::GetInstance());
+
+  shell_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        if (call.method_name() == "setThemeMode") {
+          std::string mode = "system";
+          if (const auto* map =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = map->find(flutter::EncodableValue("mode"));
+            if (it != map->end()) {
+              if (const auto* str = std::get_if<std::string>(&it->second)) {
+                mode = *str;
+              }
+            }
+          }
+          ApplyThemeMode(mode);
+          result->Success(flutter::EncodableValue(true));
+        } else if (call.method_name() == "popupTrayMenu") {
+          if (const auto* items =
+                  std::get_if<flutter::EncodableList>(call.arguments())) {
+            const std::string chosen = ShowNativeTrayMenu(*items);
+            if (chosen.empty()) {
+              result->Success(flutter::EncodableValue());
+            } else {
+              result->Success(flutter::EncodableValue(chosen));
+            }
+          } else {
+            result->Success(flutter::EncodableValue());
+          }
+        } else if (call.method_name() == "trimMemory") {
+          TrimProcessMemory();
+          result->Success(flutter::EncodableValue(true));
+        } else {
+          result->NotImplemented();
+        }
+      });
+}
+
+void FlutterWindow::ApplyThemeMode(const std::string& mode) {
+  theme_mode_ = mode;
+  PreferredAppMode ux_mode = kAppModeAllowDark;
+  BOOL dark_title = FALSE;
+
+  if (mode == "dark") {
+    ux_mode = kAppModeForceDark;
+    dark_title = TRUE;
+  } else if (mode == "light") {
+    ux_mode = kAppModeForceLight;
+    dark_title = FALSE;
+  } else {
+    ux_mode = kAppModeAllowDark;
+    dark_title = IsSystemDarkTheme() ? TRUE : FALSE;
+  }
+
+  ApplyUxThemeAppMode(ux_mode);
+  HWND hwnd = GetHandle();
+  if (hwnd != nullptr) {
+    ::DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark_title,
+                            sizeof(dark_title));
+  }
+}
+
+HWND FlutterWindow::EnsureMenuOwnerWindow() {
+  if (menu_owner_hwnd_ != nullptr && ::IsWindow(menu_owner_hwnd_)) {
+    return menu_owner_hwnd_;
+  }
+  HINSTANCE hinst = ::GetModuleHandleW(nullptr);
+  WNDCLASSEXW wc{};
+  wc.cbSize = sizeof(wc);
+  wc.lpfnWndProc = MenuOwnerWndProc;
+  wc.hInstance = hinst;
+  wc.lpszClassName = kMenuOwnerClassName;
+  ::RegisterClassExW(&wc);
+
+  menu_owner_hwnd_ = ::CreateWindowExW(
+      WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kMenuOwnerClassName, L"", WS_POPUP,
+      0, 0, 0, 0, nullptr, nullptr, hinst, nullptr);
+  return menu_owner_hwnd_;
+}
+
+std::string FlutterWindow::ShowNativeTrayMenu(
+    const flutter::EncodableList& items) {
+  // Refresh uxtheme menu palette right before showing so light/dark switches apply immediately.
+  ApplyThemeMode(theme_mode_);
+
+  HMENU menu = ::CreatePopupMenu();
+  if (menu == nullptr) return {};
+
+  std::vector<std::string> id_to_key;
+  constexpr UINT kMenuIdBase = 1024;
+
+  for (const auto& entry : items) {
+    const auto* map = std::get_if<flutter::EncodableMap>(&entry);
+    if (!map) continue;
+
+    std::string type = "normal";
+    std::string key;
+    std::string label;
+    bool checked = false;
+
+    if (auto it = map->find(flutter::EncodableValue("type"));
+        it != map->end()) {
+      if (const auto* s = std::get_if<std::string>(&it->second)) type = *s;
+    }
+    if (auto it = map->find(flutter::EncodableValue("key")); it != map->end()) {
+      if (const auto* s = std::get_if<std::string>(&it->second)) key = *s;
+    }
+    if (auto it = map->find(flutter::EncodableValue("label"));
+        it != map->end()) {
+      if (const auto* s = std::get_if<std::string>(&it->second)) label = *s;
+    }
+    if (auto it = map->find(flutter::EncodableValue("checked"));
+        it != map->end()) {
+      if (const auto* b = std::get_if<bool>(&it->second)) checked = *b;
+    }
+
+    if (type == "separator") {
+      ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+      continue;
+    }
+
+    const UINT item_id = kMenuIdBase + static_cast<UINT>(id_to_key.size());
+    id_to_key.push_back(key);
+
+    UINT flags = MF_STRING;
+    if (type == "checkbox") {
+      flags |= checked ? MF_CHECKED : MF_UNCHECKED;
+    }
+    const std::wstring wide_label = Utf8ToWide(label);
+    ::AppendMenuW(menu, flags, item_id, wide_label.c_str());
+  }
+
+  HWND owner = EnsureMenuOwnerWindow();
+  if (owner == nullptr) {
+    owner = GetHandle();
+  }
+
+  POINT cursor{};
+  ::GetCursorPos(&cursor);
+
+  MONITORINFO monitor{};
+  monitor.cbSize = sizeof(monitor);
+  HMONITOR screen = ::MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
+  if (screen == nullptr || !::GetMonitorInfoW(screen, &monitor)) {
+    monitor.rcWork = {0, 0, ::GetSystemMetrics(SM_CXSCREEN),
+                      ::GetSystemMetrics(SM_CYSCREEN)};
+  }
+  const RECT work = monitor.rcWork;
+
+  UINT tpm_flags =
+      TPM_RIGHTBUTTON | TPM_VERTICAL | TPM_RETURNCMD | TPM_NONOTIFY;
+  int x = cursor.x;
+  int y = cursor.y;
+
+  if (cursor.y >= work.bottom) {
+    tpm_flags |= TPM_BOTTOMALIGN;
+    y = work.bottom;
+    tpm_flags |=
+        (cursor.x >= (work.left + work.right) / 2) ? TPM_RIGHTALIGN : TPM_LEFTALIGN;
+  } else if (cursor.y <= work.top) {
+    tpm_flags |= TPM_TOPALIGN;
+    y = work.top;
+    tpm_flags |=
+        (cursor.x >= (work.left + work.right) / 2) ? TPM_RIGHTALIGN : TPM_LEFTALIGN;
+  } else {
+    tpm_flags |= TPM_LEFTALIGN | TPM_BOTTOMALIGN;
+  }
+
+  // MSDN requirement for TrackPopupMenuEx: owner must be foreground so clicking outside
+  // dismisses the popup immediately; invisible tool owner avoids surfacing the main app window.
+  if (!::SetForegroundWindow(owner)) {
+    ::ShowWindow(owner, SW_SHOWNA);
+    ::SetForegroundWindow(owner);
+  }
+
+  const UINT chosen_id = static_cast<UINT>(
+      ::TrackPopupMenuEx(menu, tpm_flags, x, y, owner, nullptr));
+  ::PostMessageW(owner, WM_NULL, 0, 0);
+  ::ShowWindow(owner, SW_HIDE);
+  ::DestroyMenu(menu);
+
+  if (chosen_id >= kMenuIdBase) {
+    const size_t idx = static_cast<size_t>(chosen_id - kMenuIdBase);
+    if (idx < id_to_key.size()) {
+      return id_to_key[idx];
+    }
+  }
+  return {};
+}
+
+void FlutterWindow::TrimProcessMemory() {
+  HANDLE proc = ::GetCurrentProcess();
+  ::SetProcessWorkingSetSizeEx(proc, static_cast<SIZE_T>(-1),
+                               static_cast<SIZE_T>(-1), 0);
+  ::EmptyWorkingSet(proc);
+}
+
 LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
-  // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =
         flutter_controller_->HandleTopLevelWindowProc(hwnd, message, wparam,
@@ -62,6 +346,13 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case WM_SETTINGCHANGE:
+      if (theme_mode_ == "system" && lparam != 0 &&
+          std::wcscmp(reinterpret_cast<LPCWSTR>(lparam), L"ImmersiveColorSet") ==
+              0) {
+        ApplyThemeMode("system");
+      }
+      break;
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;
