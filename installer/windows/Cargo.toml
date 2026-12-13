@@ -2,15 +2,7 @@
 name = "quick_share_installer"
 version = "1.0.2757"
 edition = "2021"
-description = "Single-file Windows portable launcher and installer for Quick Share"
-
-[[bin]]
-name = "quick_share_installer"
-path = "src/main.rs"
-
-[[bin]]
-name = "quick_share_portable"
-path = "src/portable.rs"
+description = "Single-file Windows installer and uninstaller for Quick Share"
 
 [dependencies]
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
