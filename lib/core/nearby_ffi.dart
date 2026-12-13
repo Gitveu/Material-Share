@@ -544,7 +544,8 @@ class MockNearbyCoreBackend implements NearbyCoreBackend {
   void cancel(int targetId) {}
 
   @override
-  String getQrCodeUrl() => 'https://near.by/qrcode?key=DEMO_OFFLINE_KEY&eid=DEMO';
+  String getQrCodeUrl() =>
+      'https://quickshare.google/qrcode#key=AAACDEMO_OFFLINE_KEY_PLACEHOLDER_35B';
 
   @override
   int sendToQrUrl(String qrUrl, SendRequestPayload request) => 1;
@@ -553,8 +554,9 @@ class MockNearbyCoreBackend implements NearbyCoreBackend {
   AccountInfo? getAccount() => null;
 
   @override
-  String startLogin() =>
-      throw StateError('Сначала соберите Rust-ядро (cargo build --release)');
+  String startLogin() => throw StateError(
+        'OAuth client_id is not configured. Set NEARBY_OAUTH_CLIENT_ID or configure it in Account settings.',
+      );
 
   @override
   void logout() {}

@@ -12,10 +12,16 @@ pub const NEARBY_SHARING_SERVICE_ID: &str = "NearbySharing";
 pub const MDNS_SERVICE_TYPE: &str = "_FC9F5ED42C8A._tcp.local.";
 pub const MDNS_AWARE_SERVICE_TYPE: &str = "_qs-aware._tcp.local.";
 
-const PCP_P2P_CLUSTER: u8 = 2;
-const ENDPOINT_INFO_VERSION: u8 = 0;
+/// Nearby Connections `WifiLanServiceInfo` header:
+/// `version = 1` (upper 3 bits: `0x20`) | `PCP = P2P_POINT_TO_POINT (3)` (lower 5 bits: `0x03`) = `0x23`.
+/// Verified against `sub_140F2F290` (`wifi_lan_service_info.cc`) and live `nearby_share.exe` logs (`IzNRSlH8n14AAA`).
+const WIFI_LAN_SERVICE_INFO_VERSION: u8 = 1;
+const PCP_P2P_POINT_TO_POINT: u8 = 3;
 
-/// Compute the 3-byte service_id_hash for Nearby Connections EndpointInfo.
+const TLV_TYPE_QR_CODE: u8 = 1;
+const TLV_TYPE_VENDOR_ID: u8 = 2;
+
+/// Compute the 3-byte service_id_hash for Nearby Connections EndpointInfo (`FC 9F 5E`).
 pub fn service_id_hash(service_id: &str) -> [u8; 3] {
     let digest = Sha256::digest(service_id.as_bytes());
     [digest[0], digest[1], digest[2]]
@@ -31,7 +37,7 @@ pub fn generate_endpoint_id() -> String {
         .to_uppercase()
 }
 
-/// Nearby Sharing Advertisement carried inside Nearby Connections `EndpointInfo`.
+/// Nearby Sharing Advertisement carried inside Nearby Connections `EndpointInfo` (`n` TXT record).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SharingAdvertisement {
     pub version: u8,
@@ -40,15 +46,17 @@ pub struct SharingAdvertisement {
     pub salt: [u8; SALT_LEN],
     pub encrypted_metadata_key: [u8; METADATA_ENCRYPTION_KEY_LEN],
     pub device_name: Option<String>,
+    pub qr_code_data: Option<Vec<u8>>,
     pub vendor_id: u8,
 }
 
 impl SharingAdvertisement {
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(1 + SALT_LEN + METADATA_ENCRYPTION_KEY_LEN + 32);
-        // Byte 0: [version:3][has_device_name:1][device_type:3][reserved:1]
+        let mut out = Vec::with_capacity(1 + SALT_LEN + METADATA_ENCRYPTION_KEY_LEN + 48);
+        // Byte 0: [version:3][visibility/no_name:1][device_type:3][reserved:1]
+        // Verified against `sub_1404EDD70` (`Advertisement::ToEndpointInfo`):
+        // bit 4 (0x10) == 0 when device_name IS present, 1 when hidden/contacts-only.
         let has_name_bit: u8 = if self.device_name.is_some() { 0 } else { 1 };
-        // Note: in Google Nearby Sharing wire spec, bit 4 (0x10) is `has_device_name == 0` (0 means device name IS present, 1 means hidden/contacts-only).
         let header = ((self.version & 0x07) << 5)
             | ((has_name_bit & 0x01) << 4)
             | ((self.device_type.as_u8() & 0x07) << 1);
@@ -61,9 +69,17 @@ impl SharingAdvertisement {
             out.push(truncated_len as u8);
             out.extend_from_slice(&name_bytes[..truncated_len]);
         }
-        // Optional vendor_id TLV (type=1, len=1, value=vendor_id) when non-zero
+        // Optional QR code TLV (type=1, len, value)
+        if let Some(ref qr) = self.qr_code_data {
+            if !qr.is_empty() && qr.len() <= 255 {
+                out.push(TLV_TYPE_QR_CODE);
+                out.push(qr.len() as u8);
+                out.extend_from_slice(qr);
+            }
+        }
+        // Optional vendor_id TLV (type=2, len=1, value=vendor_id) when non-zero
         if self.vendor_id != 0 {
-            out.push(0x01);
+            out.push(TLV_TYPE_VENDOR_ID);
             out.push(0x01);
             out.push(self.vendor_id);
         }
@@ -96,15 +112,32 @@ impl SharingAdvertisement {
                 cursor += name_len;
                 Some(s)
             } else {
-                None
+                return None;
             }
         } else {
             None
         };
 
+        let mut qr_code_data = None;
         let mut vendor_id = 0u8;
-        if cursor + 3 <= bytes.len() && bytes[cursor] == 0x01 && bytes[cursor + 1] == 0x01 {
-            vendor_id = bytes[cursor + 2];
+        while cursor + 2 <= bytes.len() {
+            let tlv_type = bytes[cursor];
+            let tlv_len = bytes[cursor + 1] as usize;
+            cursor += 2;
+            if cursor + tlv_len > bytes.len() {
+                break;
+            }
+            let val = &bytes[cursor..cursor + tlv_len];
+            match tlv_type {
+                TLV_TYPE_QR_CODE => {
+                    qr_code_data = Some(val.to_vec());
+                }
+                TLV_TYPE_VENDOR_ID if tlv_len >= 1 => {
+                    vendor_id = val[0];
+                }
+                _ => {}
+            }
+            cursor += tlv_len;
         }
 
         Some(Self {
@@ -114,12 +147,13 @@ impl SharingAdvertisement {
             salt,
             encrypted_metadata_key,
             device_name,
+            qr_code_data,
             vendor_id,
         })
     }
 }
 
-/// Complete Nearby Connections mDNS `EndpointInfo` payload (`n` TXT record + instance name).
+/// Complete Nearby Connections mDNS `WifiLanServiceInfo` (`n` TXT record + instance name).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EndpointInfo {
     pub endpoint_id: String,
@@ -136,10 +170,10 @@ impl EndpointInfo {
         }
     }
 
-    /// Encode the mDNS instance name prefix (base64url of `[ver|pcp][endpoint_id:4][service_hash:3][0,0]`).
+    /// Encode the mDNS instance name (base64url of `[0x23][endpoint_id:4][service_hash:3][0,0]`).
     pub fn encode_instance_name(&self) -> String {
         let mut raw = Vec::with_capacity(10);
-        raw.push(((ENDPOINT_INFO_VERSION & 0x07) << 5) | (PCP_P2P_CLUSTER & 0x1F));
+        raw.push(((WIFI_LAN_SERVICE_INFO_VERSION & 0x07) << 5) | (PCP_P2P_POINT_TO_POINT & 0x1F));
         let mut eid = self.endpoint_id.as_bytes().to_vec();
         eid.resize(4, b'0');
         raw.extend_from_slice(&eid[..4]);
@@ -158,6 +192,11 @@ impl EndpointInfo {
     pub fn decode_from_mdns(instance_name: &str, txt_n: &str) -> Option<Self> {
         let inst_raw = URL_SAFE_NO_PAD.decode(instance_name).ok()?;
         if inst_raw.len() < 8 {
+            return None;
+        }
+        let version = (inst_raw[0] >> 5) & 0x07;
+        let pcp = inst_raw[0] & 0x1F;
+        if version != WIFI_LAN_SERVICE_INFO_VERSION || !(1..=3).contains(&pcp) {
             return None;
         }
         let endpoint_id = String::from_utf8_lossy(&inst_raw[1..5]).to_string();
@@ -184,15 +223,34 @@ mod tests {
     }
 
     #[test]
-    fn endpoint_info_mdns_roundtrip() {
+    fn instance_name_matches_real_google_quick_share_log() {
+        // Real Google Quick Share 1.0.2757 log:
+        // `generated WifiLanServiceInfo IzNRSlH8n14AAA with service_id=NearbySharing`, endpoint_id=3QJQ
+        let adv = SharingAdvertisement {
+            version: 0,
+            has_device_name: true,
+            device_type: DeviceType::Laptop,
+            salt: [0x0e, 0x1b],
+            encrypted_metadata_key: [0x13; METADATA_ENCRYPTION_KEY_LEN],
+            device_name: Some("Test PC".to_string()),
+            qr_code_data: None,
+            vendor_id: 0,
+        };
+        let ep = EndpointInfo::new("3QJQ".to_string(), adv);
+        assert_eq!(ep.encode_instance_name(), "IzNRSlH8n14AAA");
+    }
+
+    #[test]
+    fn endpoint_info_mdns_and_tlv_roundtrip() {
         let adv = SharingAdvertisement {
             version: 0,
             has_device_name: true,
             device_type: DeviceType::Laptop,
             salt: [0x12, 0x34],
             encrypted_metadata_key: [0xAB; METADATA_ENCRYPTION_KEY_LEN],
-            device_name: Some("Matveu PC".to_string()),
-            vendor_id: 0,
+            device_name: Some("Desktop PC".to_string()),
+            qr_code_data: Some(vec![1, 2, 3, 4, 5, 6, 7, 8]),
+            vendor_id: 1,
         };
         let ep = EndpointInfo::new("ABCD".to_string(), adv.clone());
         let inst = ep.encode_instance_name();
@@ -200,8 +258,13 @@ mod tests {
 
         let decoded = EndpointInfo::decode_from_mdns(&inst, &txt_n).unwrap();
         assert_eq!(decoded.endpoint_id, "ABCD");
-        assert_eq!(decoded.advertisement.device_name.as_deref(), Some("Matveu PC"));
+        assert_eq!(decoded.advertisement.device_name.as_deref(), Some("Desktop PC"));
         assert_eq!(decoded.advertisement.device_type, DeviceType::Laptop);
         assert_eq!(decoded.advertisement.salt, [0x12, 0x34]);
+        assert_eq!(
+            decoded.advertisement.qr_code_data.as_deref(),
+            Some(&[1, 2, 3, 4, 5, 6, 7, 8][..])
+        );
+        assert_eq!(decoded.advertisement.vendor_id, 1);
     }
 }

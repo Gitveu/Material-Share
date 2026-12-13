@@ -1,4 +1,4 @@
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 
 use chrono::Utc;
 
@@ -6,22 +6,113 @@ use crate::models::{AppSettings, RadioStatus, SystemHealth};
 
 pub const APP_VERSION: &str = "1.0.2757";
 
-pub fn get_local_lan_ips() -> Vec<String> {
+const VIRTUAL_IFACE_PATTERNS: &[&str] = &[
+    "vmware",
+    "vmnet",
+    "virtualbox",
+    "vbox",
+    "vethernet",
+    "hyper-v",
+    "wsl",
+    "docker",
+    "tailscale",
+    "zerotier",
+    "hamachi",
+    "wireguard",
+    "wg",
+    "utun",
+    "tun",
+    "tap",
+    "radmin",
+    "nordlynx",
+    "npcap",
+    "loopback",
+];
+
+fn is_virtual_interface_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    VIRTUAL_IFACE_PATTERNS.iter().any(|p| lower.contains(p))
+}
+
+/// Discovers the OS default-route local IPv4 address without sending any packets.
+pub fn detect_default_route_ipv4() -> Option<Ipv4Addr> {
+    let sock = UdpSocket::bind("0.0.0.0:0").ok()?;
+    sock.connect("1.1.1.1:80").ok()?;
+    match sock.local_addr().ok()?.ip() {
+        IpAddr::V4(v4) if !v4.is_loopback() && !v4.is_link_local() && !v4.is_unspecified() => {
+            Some(v4)
+        }
+        _ => None,
+    }
+}
+
+/// Returns physical LAN IPv4 addresses prioritized with the OS default-route address first,
+/// filtering out VMware/VirtualBox/Hyper-V/WSL/VPN virtual interfaces whenever physical NICs exist.
+pub fn get_local_lan_ipv4s() -> Vec<Ipv4Addr> {
     let Ok(addrs) = if_addrs::get_if_addrs() else {
-        return vec![];
+        return detect_default_route_ipv4().into_iter().collect();
     };
-    let mut ips = Vec::new();
+
+    let default_ip = detect_default_route_ipv4();
+    let mut physical = Vec::new();
+    let mut fallback = Vec::new();
+
     for iface in addrs {
         if iface.is_loopback() {
             continue;
         }
         if let IpAddr::V4(v4) = iface.ip() {
-            if !v4.is_link_local() {
-                ips.push(v4.to_string());
+            if v4.is_link_local() || v4.is_unspecified() {
+                continue;
+            }
+            if is_virtual_interface_name(&iface.name) {
+                fallback.push(v4);
+            } else if !physical.contains(&v4) {
+                physical.push(v4);
             }
         }
     }
-    ips
+
+    let mut result = if !physical.is_empty() {
+        physical
+    } else {
+        fallback
+    };
+
+    if let Some(def) = default_ip {
+        result.retain(|ip| *ip != def);
+        result.insert(0, def);
+    }
+
+    result
+}
+
+/// Returns IPv4 addresses belonging to virtual/VPN adapters so mDNS can exclude them.
+pub fn get_virtual_interface_ips() -> Vec<IpAddr> {
+    let Ok(addrs) = if_addrs::get_if_addrs() else {
+        return vec![];
+    };
+    let default_ip = detect_default_route_ipv4();
+    let mut out = Vec::new();
+    for iface in addrs {
+        if iface.is_loopback() {
+            continue;
+        }
+        if is_virtual_interface_name(&iface.name) {
+            let ip = iface.ip();
+            if default_ip.map(IpAddr::V4) != Some(ip) && !out.contains(&ip) {
+                out.push(ip);
+            }
+        }
+    }
+    out
+}
+
+pub fn get_local_lan_ips() -> Vec<String> {
+    get_local_lan_ipv4s()
+        .into_iter()
+        .map(|ip| ip.to_string())
+        .collect()
 }
 
 pub fn probe_radio_status(listening_port: u16) -> RadioStatus {
@@ -50,7 +141,6 @@ fn probe_bluetooth_hint() -> (bool, bool) {
     }
     #[cfg(not(target_os = "linux"))]
     {
-        // On Windows/macOS assume adapter present unless OS query reports absent.
         (true, true)
     }
 }

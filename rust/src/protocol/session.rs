@@ -159,43 +159,25 @@ pub async fn unique_destination_path(base_dir: &Path, relative: &Path) -> Result
     Ok(parent.join(format!("{stem}_{}{ext}", uuid::Uuid::new_v4())))
 }
 
-fn wrap_sharing_frame(v1: SharingV1Frame) -> OfflineFrame {
+async fn write_sharing_frame(
+    stream: &mut TcpStream,
+    ctx: &mut D2dConnectionContext,
+    v1: SharingV1Frame,
+) -> Result<(), TransportError> {
     let sharing = SharingFrame {
         version: Some(SharingFrame::VERSION_V1),
         v1: Some(v1),
     };
     let bytes = sharing.encode_to_vec();
     let payload_id: i64 = OsRng.gen_range(1..i64::MAX);
-    OfflineFrame {
-        version: Some(OfflineFrame::VERSION_V1),
-        v1: Some(OfflineV1Frame {
-            r#type: Some(OfflineV1Frame::TYPE_PAYLOAD_TRANSFER),
-            payload_transfer: Some(PayloadTransferFrame {
-                packet_type: Some(PayloadTransferFrame::PACKET_TYPE_DATA),
-                payload_header: Some(PayloadHeader {
-                    id: Some(payload_id),
-                    r#type: Some(PayloadHeader::TYPE_BYTES),
-                    total_size: Some(bytes.len() as i64),
-                    is_sensitive: Some(false),
-                    file_name: None,
-                    parent_folder: None,
-                }),
-                payload_chunk: Some(PayloadChunk {
-                    flags: Some(PayloadChunk::FLAG_LAST_CHUNK),
-                    offset: Some(0),
-                    body: Some(bytes),
-                }),
-                control_message: None,
-            }),
-            ..Default::default()
-        }),
-    }
+    send_bytes_payload(stream, ctx, payload_id, bytes).await
 }
 
 async fn read_sharing_frame(
     stream: &mut TcpStream,
     ctx: &mut D2dConnectionContext,
 ) -> Result<SharingV1Frame, TransportError> {
+    let mut buffers: HashMap<i64, Vec<u8>> = HashMap::new();
     loop {
         let offline = read_encrypted_offline_frame(stream, ctx).await?;
         let Some(v1) = offline.v1 else {
@@ -222,12 +204,20 @@ async fn read_sharing_frame(
             }
             Some(OfflineV1Frame::TYPE_PAYLOAD_TRANSFER) => {
                 if let Some(pt) = v1.payload_transfer {
+                    let pid = pt.payload_header.as_ref().and_then(|h| h.id).unwrap_or(0);
                     if let Some(chunk) = pt.payload_chunk {
                         let body = chunk.body.unwrap_or_default();
-                        if !body.is_empty() {
-                            let sf = SharingFrame::decode(body.as_slice())?;
-                            if let Some(sv1) = sf.v1 {
-                                return Ok(sv1);
+                        let is_last =
+                            (chunk.flags.unwrap_or(0) & PayloadChunk::FLAG_LAST_CHUNK) != 0;
+                        let buf = buffers.entry(pid).or_default();
+                        buf.extend_from_slice(&body);
+                        if is_last {
+                            let full = buffers.remove(&pid).unwrap_or_default();
+                            if !full.is_empty() {
+                                let sf = SharingFrame::decode(full.as_slice())?;
+                                if let Some(sv1) = sf.v1 {
+                                    return Ok(sv1);
+                                }
                             }
                         }
                     }
@@ -257,7 +247,7 @@ fn build_paired_key_frame(
         }
     }
 
-    let qr_code_handshake_data = active_qr.map(|qr| qr.compute_handshake_tag(auth_string));
+    let qr_code_handshake_data = active_qr.and_then(|qr| qr.sign_handshake_auth(auth_string));
 
     PairedKeyEncryptionFrame {
         signed_data: Some(signed_data),
@@ -273,9 +263,9 @@ fn verify_paired_key_frame(
     public_certs: &[PublicCertificate],
     active_qr: Option<&QrCodeSession>,
 ) -> (i32, bool, bool) {
-    // Check QR handshake first
-    if let (Some(qr), Some(remote_tag)) = (active_qr, remote.qr_code_handshake_data.as_deref()) {
-        if qr.verify_handshake_tag(auth_string, remote_tag) {
+    // Check QR ECDSA-P256 handshake signature first
+    if let (Some(qr), Some(remote_sig)) = (active_qr, remote.qr_code_handshake_data.as_deref()) {
+        if qr.verify_handshake_auth(auth_string, remote_sig) {
             return (PairedKeyResultFrame::STATUS_SUCCESS, false, true);
         }
     }
@@ -360,12 +350,7 @@ pub async fn handle_incoming_session(
         .map_err(|_| TransportError::Protocol("timeout waiting for UKEY2 CLIENT_FINISH".into()))??;
     let mut ctx = ukey_server.handle_client_finish(&client_finish_raw)?;
 
-    // 3. Exchange ConnectionResponseFrame (unencrypted, matching Nearby Connections)
-    let client_conn_resp = timeout(HANDSHAKE_TIMEOUT, read_offline_frame(&mut stream))
-        .await
-        .map_err(|_| TransportError::Protocol("timeout waiting for CONNECTION_RESPONSE".into()))??;
-    let _ = client_conn_resp;
-
+    // 3. Exchange ConnectionResponseFrame (unencrypted, server sends first per Nearby Connections / NearDrop)
     let server_conn_resp = OfflineFrame {
         version: Some(OfflineFrame::VERSION_V1),
         v1: Some(OfflineV1Frame {
@@ -383,20 +368,25 @@ pub async fn handle_incoming_session(
     };
     write_offline_frame(&mut stream, &server_conn_resp).await?;
 
+    let client_conn_resp = timeout(HANDSHAKE_TIMEOUT, read_offline_frame(&mut stream))
+        .await
+        .map_err(|_| TransportError::Protocol("timeout waiting for CONNECTION_RESPONSE".into()))??;
+    let _ = client_conn_resp;
+
     // 4. Encrypted PairedKeyEncryptionFrame exchange
     let my_paired = build_paired_key_frame(
         &ctx.auth_string,
         &config.private_certs,
         config.active_qr.as_ref(),
     );
-    write_encrypted_offline_frame(
+    write_sharing_frame(
         &mut stream,
         &mut ctx,
-        &wrap_sharing_frame(SharingV1Frame {
+        SharingV1Frame {
             r#type: Some(SharingV1Frame::TYPE_PAIRED_KEY_ENCRYPTION),
             paired_key_encryption: Some(my_paired),
             ..Default::default()
-        }),
+        },
     )
     .await?;
 
@@ -418,17 +408,17 @@ pub async fn handle_incoming_session(
     }
 
     // 5. Exchange PairedKeyResultFrame
-    write_encrypted_offline_frame(
+    write_sharing_frame(
         &mut stream,
         &mut ctx,
-        &wrap_sharing_frame(SharingV1Frame {
+        SharingV1Frame {
             r#type: Some(SharingV1Frame::TYPE_PAIRED_KEY_RESULT),
             paired_key_result: Some(PairedKeyResultFrame {
                 status: Some(pk_status),
                 os_type: None,
             }),
             ..Default::default()
-        }),
+        },
     )
     .await?;
 
@@ -500,16 +490,16 @@ pub async fn handle_incoming_session(
     }
 
     if attachments.is_empty() {
-        let _ = write_encrypted_offline_frame(
+        let _ = write_sharing_frame(
             &mut stream,
             &mut ctx,
-            &wrap_sharing_frame(SharingV1Frame {
+            SharingV1Frame {
                 r#type: Some(SharingV1Frame::TYPE_RESPONSE),
                 connection_response: Some(SharingConnectionResponseFrame {
                     status: Some(SharingConnectionResponseFrame::STATUS_UNSUPPORTED_ATTACHMENT_TYPE),
                 }),
                 ..Default::default()
-            }),
+            },
         )
         .await;
         return Err(TransportError::Protocol("no supported attachments".into()));
@@ -567,16 +557,16 @@ pub async fn handle_incoming_session(
             Err(_) => {
                 metadata.status = TransferStatus::TimedOut;
                 metadata.is_final_status = true;
-                let _ = write_encrypted_offline_frame(
+                let _ = write_sharing_frame(
                     &mut stream,
                     &mut ctx,
-                    &wrap_sharing_frame(SharingV1Frame {
+                    SharingV1Frame {
                         r#type: Some(SharingV1Frame::TYPE_RESPONSE),
                         connection_response: Some(SharingConnectionResponseFrame {
                             status: Some(SharingConnectionResponseFrame::STATUS_TIMED_OUT),
                         }),
                         ..Default::default()
-                    }),
+                    },
                 )
                 .await;
                 let _ = event_tx.send(SessionEvent::TransferUpdate {
@@ -597,16 +587,16 @@ pub async fn handle_incoming_session(
             SharingConnectionResponseFrame::STATUS_REJECT
         };
         metadata.is_final_status = true;
-        let _ = write_encrypted_offline_frame(
+        let _ = write_sharing_frame(
             &mut stream,
             &mut ctx,
-            &wrap_sharing_frame(SharingV1Frame {
+            SharingV1Frame {
                 r#type: Some(SharingV1Frame::TYPE_RESPONSE),
                 connection_response: Some(SharingConnectionResponseFrame {
                     status: Some(resp_status),
                 }),
                 ..Default::default()
-            }),
+            },
         )
         .await;
         let _ = event_tx.send(SessionEvent::TransferUpdate {
@@ -617,16 +607,16 @@ pub async fn handle_incoming_session(
     }
 
     // 8. Send ACCEPT response
-    write_encrypted_offline_frame(
+    write_sharing_frame(
         &mut stream,
         &mut ctx,
-        &wrap_sharing_frame(SharingV1Frame {
+        SharingV1Frame {
             r#type: Some(SharingV1Frame::TYPE_RESPONSE),
             connection_response: Some(SharingConnectionResponseFrame {
                 status: Some(SharingConnectionResponseFrame::STATUS_ACCEPT),
             }),
             ..Default::default()
-        }),
+        },
     )
     .await?;
 
@@ -648,13 +638,13 @@ pub async fn handle_incoming_session(
     while completed_payloads < expected_payloads {
         let offline = tokio::select! {
             _ = &mut cancel_rx => {
-                let _ = write_encrypted_offline_frame(
+                let _ = write_sharing_frame(
                     &mut stream,
                     &mut ctx,
-                    &wrap_sharing_frame(SharingV1Frame {
+                    SharingV1Frame {
                         r#type: Some(SharingV1Frame::TYPE_CANCEL),
                         ..Default::default()
-                    }),
+                    },
                 ).await;
                 metadata.status = TransferStatus::Cancelled;
                 metadata.is_final_status = true;
@@ -891,6 +881,7 @@ pub async fn run_outgoing_session(
         salt,
         encrypted_metadata_key: enc_key,
         device_name: Some(config.local_device_name.clone()),
+        qr_code_data: None,
         vendor_id: 0,
     };
 
@@ -967,14 +958,14 @@ pub async fn run_outgoing_session(
         &config.private_certs,
         config.active_qr.as_ref(),
     );
-    write_encrypted_offline_frame(
+    write_sharing_frame(
         &mut stream,
         &mut ctx,
-        &wrap_sharing_frame(SharingV1Frame {
+        SharingV1Frame {
             r#type: Some(SharingV1Frame::TYPE_PAIRED_KEY_ENCRYPTION),
             paired_key_encryption: Some(my_paired),
             ..Default::default()
-        }),
+        },
     )
     .await?;
 
@@ -991,17 +982,17 @@ pub async fn run_outgoing_session(
         None => (PairedKeyResultFrame::STATUS_UNABLE, false, false),
     };
 
-    write_encrypted_offline_frame(
+    write_sharing_frame(
         &mut stream,
         &mut ctx,
-        &wrap_sharing_frame(SharingV1Frame {
+        SharingV1Frame {
             r#type: Some(SharingV1Frame::TYPE_PAIRED_KEY_RESULT),
             paired_key_result: Some(PairedKeyResultFrame {
                 status: Some(pk_status),
                 os_type: None,
             }),
             ..Default::default()
-        }),
+        },
     )
     .await?;
     let _remote_pk_res = timeout(HANDSHAKE_TIMEOUT, read_sharing_frame(&mut stream, &mut ctx))
@@ -1065,14 +1056,14 @@ pub async fn run_outgoing_session(
         }
     }
 
-    write_encrypted_offline_frame(
+    write_sharing_frame(
         &mut stream,
         &mut ctx,
-        &wrap_sharing_frame(SharingV1Frame {
+        SharingV1Frame {
             r#type: Some(SharingV1Frame::TYPE_INTRODUCTION),
             introduction: Some(intro),
             ..Default::default()
-        }),
+        },
     )
     .await?;
 
@@ -1085,13 +1076,13 @@ pub async fn run_outgoing_session(
     // 6. Wait for remote ACCEPT / REJECT (or local cancel)
     let resp_v1 = tokio::select! {
         _ = &mut cancel_rx => {
-            let _ = write_encrypted_offline_frame(
+            let _ = write_sharing_frame(
                 &mut stream,
                 &mut ctx,
-                &wrap_sharing_frame(SharingV1Frame {
+                SharingV1Frame {
                     r#type: Some(SharingV1Frame::TYPE_CANCEL),
                     ..Default::default()
-                }),
+                },
             ).await;
             metadata.status = TransferStatus::Cancelled;
             metadata.is_final_status = true;
@@ -1171,7 +1162,39 @@ pub async fn run_outgoing_session(
                         return Ok(metadata);
                     }
                     let n = file.read(&mut buf).await?;
-                    let is_eof = n == 0 || (offset as u64 + n as u64) >= *size;
+                    if n == 0 {
+                        let end_frame = OfflineFrame {
+                            version: Some(OfflineFrame::VERSION_V1),
+                            v1: Some(OfflineV1Frame {
+                                r#type: Some(OfflineV1Frame::TYPE_PAYLOAD_TRANSFER),
+                                payload_transfer: Some(PayloadTransferFrame {
+                                    packet_type: Some(PayloadTransferFrame::PACKET_TYPE_DATA),
+                                    payload_header: Some(PayloadHeader {
+                                        id: Some(pid),
+                                        r#type: Some(PayloadHeader::TYPE_FILE),
+                                        total_size: Some(*size as i64),
+                                        is_sensitive: Some(false),
+                                        file_name: Some(file_name.clone()),
+                                        parent_folder: parent_folder.clone(),
+                                    }),
+                                    payload_chunk: Some(PayloadChunk {
+                                        flags: Some(PayloadChunk::FLAG_LAST_CHUNK),
+                                        offset: Some(offset),
+                                        body: Some(Vec::new()),
+                                    }),
+                                    control_message: None,
+                                }),
+                                ..Default::default()
+                            }),
+                        };
+                        write_encrypted_offline_frame(&mut stream, &mut ctx, &end_frame).await?;
+                        update_transfer_stats(&mut metadata, transferred_bytes, total_bytes, started_at);
+                        let _ = event_tx.send(SessionEvent::TransferUpdate {
+                            target: config.target.clone(),
+                            metadata: metadata.clone(),
+                        });
+                        break;
+                    }
                     let chunk_frame = OfflineFrame {
                         version: Some(OfflineFrame::VERSION_V1),
                         v1: Some(OfflineV1Frame {
@@ -1187,11 +1210,7 @@ pub async fn run_outgoing_session(
                                     parent_folder: parent_folder.clone(),
                                 }),
                                 payload_chunk: Some(PayloadChunk {
-                                    flags: Some(if is_eof {
-                                        PayloadChunk::FLAG_LAST_CHUNK
-                                    } else {
-                                        0
-                                    }),
+                                    flags: Some(0),
                                     offset: Some(offset),
                                     body: Some(buf[..n].to_vec()),
                                 }),
@@ -1204,16 +1223,13 @@ pub async fn run_outgoing_session(
                     offset += n as i64;
                     transferred_bytes = transferred_bytes.saturating_add(n as u64);
 
-                    if is_eof || last_emit.elapsed() >= Duration::from_millis(120) {
+                    if last_emit.elapsed() >= Duration::from_millis(120) {
                         update_transfer_stats(&mut metadata, transferred_bytes, total_bytes, started_at);
                         let _ = event_tx.send(SessionEvent::TransferUpdate {
                             target: config.target.clone(),
                             metadata: metadata.clone(),
                         });
                         last_emit = Instant::now();
-                    }
-                    if is_eof {
-                        break;
                     }
                 }
             }
@@ -1256,22 +1272,27 @@ async fn send_bytes_payload(
     pid: i64,
     bytes: Vec<u8>,
 ) -> Result<(), TransportError> {
-    let frame = OfflineFrame {
+    let total_len = bytes.len() as i64;
+    let header = PayloadHeader {
+        id: Some(pid),
+        r#type: Some(PayloadHeader::TYPE_BYTES),
+        total_size: Some(total_len),
+        is_sensitive: Some(false),
+        file_name: None,
+        parent_folder: None,
+    };
+    // Android Quick Share expects 2 PayloadTransferFrames for BYTES:
+    // 1) DATA chunk with flags=0 and full body
+    // 2) DATA chunk with flags=FLAG_LAST_CHUNK, offset=total_len, empty body
+    let data_frame = OfflineFrame {
         version: Some(OfflineFrame::VERSION_V1),
         v1: Some(OfflineV1Frame {
             r#type: Some(OfflineV1Frame::TYPE_PAYLOAD_TRANSFER),
             payload_transfer: Some(PayloadTransferFrame {
                 packet_type: Some(PayloadTransferFrame::PACKET_TYPE_DATA),
-                payload_header: Some(PayloadHeader {
-                    id: Some(pid),
-                    r#type: Some(PayloadHeader::TYPE_BYTES),
-                    total_size: Some(bytes.len() as i64),
-                    is_sensitive: Some(false),
-                    file_name: None,
-                    parent_folder: None,
-                }),
+                payload_header: Some(header.clone()),
                 payload_chunk: Some(PayloadChunk {
-                    flags: Some(PayloadChunk::FLAG_LAST_CHUNK),
+                    flags: Some(0),
                     offset: Some(0),
                     body: Some(bytes),
                 }),
@@ -1280,7 +1301,26 @@ async fn send_bytes_payload(
             ..Default::default()
         }),
     };
-    write_encrypted_offline_frame(stream, ctx, &frame).await
+    write_encrypted_offline_frame(stream, ctx, &data_frame).await?;
+
+    let end_frame = OfflineFrame {
+        version: Some(OfflineFrame::VERSION_V1),
+        v1: Some(OfflineV1Frame {
+            r#type: Some(OfflineV1Frame::TYPE_PAYLOAD_TRANSFER),
+            payload_transfer: Some(PayloadTransferFrame {
+                packet_type: Some(PayloadTransferFrame::PACKET_TYPE_DATA),
+                payload_header: Some(header),
+                payload_chunk: Some(PayloadChunk {
+                    flags: Some(PayloadChunk::FLAG_LAST_CHUNK),
+                    offset: Some(total_len),
+                    body: Some(Vec::new()),
+                }),
+                control_message: None,
+            }),
+            ..Default::default()
+        }),
+    };
+    write_encrypted_offline_frame(stream, ctx, &end_frame).await
 }
 
 async fn send_cancel_control(

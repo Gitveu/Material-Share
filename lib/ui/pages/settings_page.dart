@@ -5,6 +5,7 @@ import 'package:kequi/kequi.dart';
 
 import '../../core/desktop_shell.dart';
 import '../../core/nearby_controller.dart';
+import '../widgets/oauth_setup_dialog.dart';
 
 /// 1:1 equivalent of Quick Share's `/settings_page_v2`, `/account_menu`,
 /// `/device_name_dialog`, `/visibility_dialog`, and `/about_setting`
@@ -54,69 +55,22 @@ class SettingsPage extends StatelessWidget {
   }
 
   Future<void> _editOAuthConfig(BuildContext context) async {
-    final idCtrl = TextEditingController(
-      text: controller.settings.oauthClientId ?? '',
-    );
-    final secretCtrl = TextEditingController(
-      text: controller.settings.oauthClientSecret ?? '',
-    );
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Конфигурация Google OAuth 2.0'),
-        content: SizedBox(
-          width: 440,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const ExpressiveNotice(
-                color: Color(0xFF1A73E8),
-                icon: Icons.security_rounded,
-                text:
-                    'Для входа в аккаунт Google и облачных RPC nearby.googleapis.com укажите Desktop OAuth Client ID (или задайте переменные NEARBY_OAUTH_CLIENT_ID / NEARBY_OAUTH_CLIENT_SECRET).',
-              ),
-              const SizedBox(height: ExpressiveSpacing.medium),
-              TextField(
-                controller: idCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'OAuth Client ID',
-                  hintText: 'xxxx.apps.googleusercontent.com',
-                ),
-              ),
-              const SizedBox(height: ExpressiveSpacing.medium),
-              TextField(
-                controller: secretCtrl,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'OAuth Client Secret (необязательно для PKCE)',
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Отмена'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Сохранить'),
-          ),
-        ],
-      ),
-    );
-    if (saved == true) {
-      controller.updateSettings(
-        controller.settings.copyWith(
-          oauthClientId: idCtrl.text.trim().isEmpty ? null : idCtrl.text.trim(),
-          oauthClientSecret:
-              secretCtrl.text.trim().isEmpty ? null : secretCtrl.text.trim(),
-        ),
+    await OAuthSetupDialog.show(context, controller);
+  }
+
+  Future<void> _signInWithGoogle(BuildContext context) async {
+    final result = await controller.signInWithGoogle();
+    if (!context.mounted) return;
+    if (result == SignInTriggerResult.needsOAuthConfig) {
+      final saved = await OAuthSetupDialog.show(
+        context,
+        controller,
+        proceedToSignIn: true,
       );
+      if (saved && context.mounted) {
+        await controller.signInWithGoogle();
+      }
     }
-    idCtrl.dispose();
-    secretCtrl.dispose();
   }
 
   Future<void> _showDiagnosticsDump(BuildContext context) async {
@@ -199,7 +153,7 @@ class SettingsPage extends StatelessWidget {
                       subtitle:
                           'OAuth 2.0 PKCE + сертификаты контактов и «Ваших устройств»',
                       accent: ExpressiveAccent.primary,
-                      onTap: () => controller.signInWithGoogle(),
+                      onTap: () => _signInWithGoogle(context),
                     )
                   else ...[
                     ExpressiveGroupTile(

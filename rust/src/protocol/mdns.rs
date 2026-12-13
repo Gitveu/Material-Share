@@ -1,10 +1,13 @@
 use std::{collections::HashMap, net::IpAddr};
 
-use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
+use mdns_sd::{IfKind, ServiceDaemon, ServiceEvent, ServiceInfo};
 use tokio::sync::mpsc;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
-use crate::protocol::endpoint_info::{EndpointInfo, MDNS_SERVICE_TYPE};
+use crate::{
+    diagnostics::{get_local_lan_ipv4s, get_virtual_interface_ips},
+    protocol::endpoint_info::{EndpointInfo, MDNS_SERVICE_TYPE},
+};
 
 #[derive(Debug, Clone)]
 pub enum MdnsDiscoveryEvent {
@@ -28,7 +31,16 @@ pub struct MdnsManager {
 impl MdnsManager {
     pub fn new(local_endpoint_id: String) -> Self {
         let daemon = match ServiceDaemon::new() {
-            Ok(d) => Some(d),
+            Ok(d) => {
+                // Exclude virtual adapters (VMware/VirtualBox/Hyper-V/WSL/VPN) so mDNS
+                // broadcasts go over the real LAN/Wi-Fi NIC and advertise reachable IPs.
+                for vip in get_virtual_interface_ips() {
+                    if let Err(e) = d.disable_interface(IfKind::Addr(vip)) {
+                        debug!("could not disable virtual mDNS interface {vip}: {e}");
+                    }
+                }
+                Some(d)
+            }
             Err(e) => {
                 warn!("mDNS daemon failed to initialize: {e}");
                 None
@@ -77,23 +89,43 @@ impl MdnsManager {
         let mut properties = HashMap::new();
         properties.insert("n".to_string(), txt_n);
 
-        let service_info = ServiceInfo::new(
-            MDNS_SERVICE_TYPE,
-            &instance_name,
-            &host_name,
-            "",
-            port,
-            Some(properties),
-        )
-        .map_err(|e| format!("failed to build mDNS ServiceInfo: {e}"))?
-        .enable_addr_auto();
+        let lan_ips: Vec<IpAddr> = get_local_lan_ipv4s()
+            .into_iter()
+            .map(IpAddr::V4)
+            .collect();
+
+        let service_info = if lan_ips.is_empty() {
+            ServiceInfo::new(
+                MDNS_SERVICE_TYPE,
+                &instance_name,
+                &host_name,
+                "",
+                port,
+                Some(properties),
+            )
+            .map_err(|e| format!("failed to build mDNS ServiceInfo: {e}"))?
+            .enable_addr_auto()
+        } else {
+            ServiceInfo::new(
+                MDNS_SERVICE_TYPE,
+                &instance_name,
+                &host_name,
+                lan_ips.as_slice(),
+                port,
+                Some(properties),
+            )
+            .map_err(|e| format!("failed to build mDNS ServiceInfo: {e}"))?
+        };
 
         let fullname = service_info.get_fullname().to_string();
         daemon
             .register(service_info)
             .map_err(|e| format!("failed to register mDNS service: {e}"))?;
 
-        debug!("mDNS advertising registered: {fullname} on port {port}");
+        info!(
+            "mDNS advertising registered: {fullname} on port {port} (IPs: {:?})",
+            lan_ips
+        );
         self.advertised_fullname = Some(fullname);
         Ok(())
     }

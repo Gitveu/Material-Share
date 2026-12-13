@@ -172,8 +172,9 @@ class TransferRequestDialog extends StatelessWidget {
   }
 }
 
-/// Shows this device's Quick Share QR code (`https://near.by/qrcode?...`)
-/// or lets the user paste a peer's QR URL to connect and send directly.
+/// Shows this device's Quick Share QR code (`https://quickshare.google/qrcode#key=...`)
+/// for Android phones to scan, or lets the user paste an Android sender's QR URL
+/// to advertise TLV type 1 (`kQrCode`) and receive automatically without PIN.
 class QrShareDialog extends StatefulWidget {
   const QrShareDialog({
     super.key,
@@ -190,28 +191,51 @@ class _QrShareDialogState extends State<QrShareDialog> {
   String? _qrUrl;
   final _remoteQrCtrl = TextEditingController();
   int _tab = 0;
+  bool _autoSent = false;
 
   @override
   void initState() {
     super.initState();
     _qrUrl = widget.controller.generateQrCodeUrl();
+    widget.controller.addListener(_onControllerUpdate);
   }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerUpdate);
     _remoteQrCtrl.dispose();
     super.dispose();
+  }
+
+  ShareTarget? get _matchedQrPeer {
+    for (final t in widget.controller.discoveredTargets) {
+      if (t.medium == 'QR_WIFI_LAN') return t;
+    }
+    return null;
+  }
+
+  void _onControllerUpdate() {
+    if (!mounted || _tab != 0) return;
+    final peer = _matchedQrPeer;
+    if (peer != null && widget.controller.hasStagedPayload && !_autoSent) {
+      _autoSent = true;
+      widget.controller.sendToTarget(peer.id);
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final qrPeer = _matchedQrPeer;
 
     return AlertDialog(
       title: const Text('Обмен по QR-коду'),
       content: SizedBox(
-        width: 420,
+        width: 440,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -222,12 +246,12 @@ class _QrShareDialogState extends State<QrShareDialog> {
               segments: const [
                 ExpressiveSegment(
                   value: 0,
-                  label: 'Мой QR (приём)',
+                  label: 'Показать QR',
                   icon: Icons.qr_code_2_rounded,
                 ),
                 ExpressiveSegment(
                   value: 1,
-                  label: 'Отправить по QR',
+                  label: 'Принять по QR',
                   icon: Icons.qr_code_scanner_rounded,
                 ),
               ],
@@ -244,24 +268,38 @@ class _QrShareDialogState extends State<QrShareDialog> {
                   ),
                   child: _qrUrl == null
                       ? const SizedBox.square(
-                          dimension: 200,
+                          dimension: 208,
                           child: Center(child: ShapeLoadingIndicator()),
                         )
                       : QrImageView(
                           data: _qrUrl!,
-                          size: 208,
+                          size: 216,
+                          errorCorrectionLevel: QrErrorCorrectLevel.M,
                           backgroundColor: Colors.white,
                         ),
                 ),
               ),
               const SizedBox(height: ExpressiveSpacing.medium),
-              Text(
-                'Отсканируйте код на другом устройстве Quick Share — соединение установится с автоматическим подтверждением без PIN.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: cs.onSurfaceVariant,
+              if (qrPeer != null) ...[
+                ExpressiveNotice(
+                  color: AppTheme.green(context),
+                  icon: Icons.check_circle_rounded,
+                  text:
+                      'Телефон «${qrPeer.deviceName}» отсканировал QR-код и готов к приёму! '
+                      '${widget.controller.hasStagedPayload ? 'Начинаем отправку…' : 'Выберите файлы на главном экране и нажмите на него.'}',
                 ),
-                textAlign: TextAlign.center,
-              ),
+                const SizedBox(height: ExpressiveSpacing.small),
+              ] else ...[
+                Text(
+                  widget.controller.hasStagedPayload
+                      ? 'Отсканируйте код камерой Android — Quick Share откроется автоматически и сразу примет выбранные файлы без PIN.'
+                      : 'Отсканируйте код камерой Android — телефон появится в списке «Устройства рядом» для быстрой отправки файлов без PIN.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ],
               if (_qrUrl != null) ...[
                 const SizedBox(height: ExpressiveSpacing.small),
                 ExpressiveActionTile(
@@ -283,8 +321,8 @@ class _QrShareDialogState extends State<QrShareDialog> {
               TextField(
                 controller: _remoteQrCtrl,
                 decoration: const InputDecoration(
-                  labelText: 'Ссылка QR (https://near.by/qrcode?...)',
-                  hintText: 'Вставьте ссылку, считанную с другого устройства',
+                  labelText: 'Ссылка QR (https://quickshare.google/qrcode#key=...)',
+                  hintText: 'Вставьте ссылку из QR-кода, показанного на Android',
                   prefixIcon: Icon(Icons.link_rounded),
                 ),
               ),
@@ -292,9 +330,9 @@ class _QrShareDialogState extends State<QrShareDialog> {
               ExpressiveNotice(
                 color: cs.primary,
                 icon: Icons.info_outline_rounded,
-                text: widget.controller.hasStagedPayload
-                    ? 'Будут отправлены все выбранные файлы/вложения напрямую по адресу из QR.'
-                    : 'Сначала добавьте файлы, текст или Wi-Fi на главном экране.',
+                text:
+                    'Если на телефоне включена отправка через QR-код, вставьте его ссылку сюда — '
+                    'ПК начнёт рекламу с QR-токеном, и телефон отправит файлы автоматически без PIN.',
               ),
             ],
           ],
@@ -303,9 +341,10 @@ class _QrShareDialogState extends State<QrShareDialog> {
       actions: [
         if (_tab == 0)
           TextButton.icon(
-            onPressed: () => setState(
-              () => _qrUrl = widget.controller.generateQrCodeUrl(),
-            ),
+            onPressed: () => setState(() {
+              _autoSent = false;
+              _qrUrl = widget.controller.generateQrCodeUrl();
+            }),
             icon: const Icon(Icons.refresh_rounded, size: 18),
             label: const Text('Обновить код'),
           ),
@@ -315,16 +354,14 @@ class _QrShareDialogState extends State<QrShareDialog> {
         ),
         if (_tab == 1)
           FilledButton.icon(
-            onPressed: widget.controller.hasStagedPayload
-                ? () {
-                    final ok = widget.controller.sendViaQrUrl(_remoteQrCtrl.text);
-                    if (ok && context.mounted) {
-                      Navigator.of(context).pop();
-                    }
-                  }
-                : null,
-            icon: const Icon(Icons.send_rounded, size: 18),
-            label: const Text('Отправить'),
+            onPressed: () {
+              final ok = widget.controller.sendViaQrUrl(_remoteQrCtrl.text);
+              if (ok && context.mounted) {
+                Navigator.of(context).pop();
+              }
+            },
+            icon: const Icon(Icons.download_rounded, size: 18),
+            label: const Text('Активировать приём'),
           ),
       ],
     );

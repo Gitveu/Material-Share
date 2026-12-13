@@ -129,8 +129,10 @@ pub fn derive_four_digit_token(auth_string: &[u8]) -> String {
 
 /// Post-handshake encrypted channel (`D2DConnectionContextV1` over AES-256-CBC + HMAC-SHA256).
 pub struct D2dConnectionContext {
-    encode_key: [u8; 32],
-    decode_key: [u8; 32],
+    encode_enc_key: [u8; 32],
+    encode_sig_key: [u8; 32],
+    decode_enc_key: [u8; 32],
+    decode_sig_key: [u8; 32],
     encode_seq: i32,
     decode_seq: i32,
     pub auth_string: Vec<u8>,
@@ -166,26 +168,51 @@ impl D2dConnectionContext {
         // 3. Directional D2D keys: HKDF-SHA256(salt=SHA256("D2D"), ikm=next_secret, info="client"/"server")
         let d2d_salt = Sha256::digest(b"D2D");
         let hk_d2d = Hkdf::<Sha256>::new(Some(&d2d_salt), &next_secret);
-        let mut client_key = [0u8; 32];
-        let mut server_key = [0u8; 32];
+        let mut d2d_client_key = [0u8; 32];
+        let mut d2d_server_key = [0u8; 32];
         hk_d2d
-            .expand(b"client", &mut client_key)
+            .expand(b"client", &mut d2d_client_key)
             .map_err(|_| Ukey2Error::HkdfError)?;
         hk_d2d
-            .expand(b"server", &mut server_key)
+            .expand(b"server", &mut d2d_server_key)
             .map_err(|_| Ukey2Error::HkdfError)?;
 
-        let (encode_key, decode_key) = if is_server {
-            (server_key, client_key)
+        // 4. SecureMessage AES/HMAC keys:
+        //    HKDF-SHA256(salt=SHA256("SecureMessage"), ikm=d2d_*_key, info="ENC:2"/"SIG:1")
+        let sm_salt = Sha256::digest(b"SecureMessage");
+        let hk_client = Hkdf::<Sha256>::new(Some(&sm_salt), &d2d_client_key);
+        let mut client_enc = [0u8; 32];
+        let mut client_sig = [0u8; 32];
+        hk_client
+            .expand(b"ENC:2", &mut client_enc)
+            .map_err(|_| Ukey2Error::HkdfError)?;
+        hk_client
+            .expand(b"SIG:1", &mut client_sig)
+            .map_err(|_| Ukey2Error::HkdfError)?;
+
+        let hk_server = Hkdf::<Sha256>::new(Some(&sm_salt), &d2d_server_key);
+        let mut server_enc = [0u8; 32];
+        let mut server_sig = [0u8; 32];
+        hk_server
+            .expand(b"ENC:2", &mut server_enc)
+            .map_err(|_| Ukey2Error::HkdfError)?;
+        hk_server
+            .expand(b"SIG:1", &mut server_sig)
+            .map_err(|_| Ukey2Error::HkdfError)?;
+
+        let (encode_enc_key, encode_sig_key, decode_enc_key, decode_sig_key) = if is_server {
+            (server_enc, server_sig, client_enc, client_sig)
         } else {
-            (client_key, server_key)
+            (client_enc, client_sig, server_enc, server_sig)
         };
 
         let pin_token = derive_four_digit_token(&auth_string);
 
         Ok(Self {
-            encode_key,
-            decode_key,
+            encode_enc_key,
+            encode_sig_key,
+            decode_enc_key,
+            decode_sig_key,
             encode_seq: 0,
             decode_seq: 0,
             auth_string,
@@ -204,8 +231,8 @@ impl D2dConnectionContext {
         let mut iv = [0u8; 16];
         OsRng.fill_bytes(&mut iv);
 
-        let ciphertext =
-            Aes256CbcEnc::new(&self.encode_key.into(), &iv.into()).encrypt_padded_vec_mut::<Pkcs7>(&d2d_bytes);
+        let ciphertext = Aes256CbcEnc::new(&self.encode_enc_key.into(), &iv.into())
+            .encrypt_padded_vec_mut::<Pkcs7>(&d2d_bytes);
 
         let gcm_meta = GcmMetadata {
             r#type: GCM_TYPE_DEVICE_TO_DEVICE_MESSAGE,
@@ -229,7 +256,8 @@ impl D2dConnectionContext {
         }
         .encode_to_vec();
 
-        let mut mac = HmacSha256::new_from_slice(&self.encode_key).map_err(|_| Ukey2Error::HkdfError)?;
+        let mut mac =
+            HmacSha256::new_from_slice(&self.encode_sig_key).map_err(|_| Ukey2Error::HkdfError)?;
         mac.update(&hab);
         let signature = mac.finalize().into_bytes().to_vec();
 
@@ -243,7 +271,8 @@ impl D2dConnectionContext {
     pub fn decrypt(&mut self, wire_bytes: &[u8]) -> Result<Vec<u8>, Ukey2Error> {
         let msg = SecureMessage::decode(wire_bytes)?;
 
-        let mut mac = HmacSha256::new_from_slice(&self.decode_key).map_err(|_| Ukey2Error::HkdfError)?;
+        let mut mac =
+            HmacSha256::new_from_slice(&self.decode_sig_key).map_err(|_| Ukey2Error::HkdfError)?;
         mac.update(&msg.header_and_body);
         let expected_sig = mac.finalize().into_bytes();
         if msg.signature.ct_eq(expected_sig.as_slice()).unwrap_u8() != 1 {
@@ -258,7 +287,7 @@ impl D2dConnectionContext {
         let mut iv = [0u8; 16];
         iv.copy_from_slice(&iv_vec);
 
-        let plaintext = Aes256CbcDec::new(&self.decode_key.into(), &iv.into())
+        let plaintext = Aes256CbcDec::new(&self.decode_enc_key.into(), &iv.into())
             .decrypt_padded_vec_mut::<Pkcs7>(&hab.body)
             .map_err(|_| Ukey2Error::DecryptFailed)?;
 

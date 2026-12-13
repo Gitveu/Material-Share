@@ -32,9 +32,10 @@ use crate::{
     },
     proto::identity::SharedCredential,
     protocol::{
+        ble::BleManager,
         endpoint_info::{generate_endpoint_id, EndpointInfo, SharingAdvertisement},
         mdns::{MdnsDiscoveryEvent, MdnsManager},
-        qr::QrCodeSession,
+        qr::{QrCodeSession, QrSessionRole},
         session::{
             handle_incoming_session, run_outgoing_session, IncomingSessionConfig, LocalDecision,
             OutgoingSessionConfig, SessionEvent,
@@ -73,6 +74,7 @@ pub struct NearbyService {
     storage: Arc<AppStorage>,
     state: Arc<Mutex<CoreState>>,
     mdns: Arc<Mutex<MdnsManager>>,
+    ble: Arc<Mutex<BleManager>>,
     next_target_id: Arc<AtomicI64>,
     server_task: Mutex<Option<JoinHandle<()>>>,
     browser_task: Mutex<Option<JoinHandle<()>>>,
@@ -143,6 +145,7 @@ impl NearbyService {
         }));
 
         let mdns = Arc::new(Mutex::new(MdnsManager::new(local_endpoint_id)));
+        let ble = Arc::new(Mutex::new(BleManager::new()));
         let next_target_id = Arc::new(AtomicI64::new(1000));
         let (event_bridge_tx, mut event_bridge_rx) = mpsc::unbounded_channel::<SessionEvent>();
 
@@ -261,6 +264,7 @@ impl NearbyService {
             storage,
             state,
             mdns,
+            ble,
             next_target_id,
             server_task: Mutex::new(Some(server_task)),
             browser_task: Mutex::new(None),
@@ -389,6 +393,7 @@ impl NearbyService {
                 let state_clone = Arc::clone(&self.state);
                 let storage_clone = Arc::clone(&self.storage);
                 let mdns_clone = Arc::clone(&self.mdns);
+                let ble_clone = Arc::clone(&self.ble);
                 self.runtime.spawn(async move {
                     tokio::select! {
                         _ = cancel_rx => {}
@@ -409,10 +414,13 @@ impl NearbyService {
                                 (build_local_endpoint_info(&st), st.listening_port, st.settings.visibility.is_advertising())
                             };
                             let mut mdns_guard = mdns_clone.lock().unwrap();
+                            let mut ble_guard = ble_clone.lock().unwrap();
                             if should_adv {
                                 let _ = mdns_guard.start_advertising(&ep_info, port);
+                                ble_guard.start_nearby_advertising(&ep_info);
                             } else {
                                 mdns_guard.stop_advertising();
+                                ble_guard.stop_nearby_advertising();
                             }
                         }
                     }
@@ -458,6 +466,9 @@ impl NearbyService {
         }
 
         let rx = self.mdns.lock().unwrap().start_browsing()?;
+        // Broadcast silent BLE Fast Initiation (0xFE2C) so nearby Android phones wake up
+        // Quick Share mDNS discovery automatically.
+        self.ble.lock().unwrap().start_fast_initiation(true);
         let state_clone = Arc::clone(&self.state);
         let next_id = Arc::clone(&self.next_target_id);
 
@@ -473,12 +484,27 @@ impl NearbyService {
                     } => {
                         let mut st = state_clone.lock().unwrap();
                         let (
-                            device_name,
+                            mut device_name,
                             full_name,
                             image_url,
-                            is_known,
+                            mut is_known,
                             for_self_share,
                         ) = resolve_target_identity(&endpoint_info, &st.certs.public_certs);
+
+                        let mut medium = "WIFI_LAN".to_string();
+                        // Match QR code TLV type 1 when a remote receiver scanned our QR code
+                        if let (Some(qr_tlv), Some(active_qr)) = (
+                            endpoint_info.advertisement.qr_code_data.as_deref(),
+                            st.active_qr.as_ref().filter(|q| q.role == QrSessionRole::Sender),
+                        ) {
+                            if let Some(decrypted_name_opt) = active_qr.match_peer_qr_tlv(qr_tlv) {
+                                if let Some(decrypted_name) = decrypted_name_opt {
+                                    device_name = decrypted_name;
+                                }
+                                is_known = true;
+                                medium = "QR_WIFI_LAN".to_string();
+                            }
+                        }
 
                         let is_update;
                         let target_id = if let Some(&existing_id) =
@@ -508,7 +534,7 @@ impl NearbyService {
                             endpoint_id: endpoint_info.endpoint_id,
                             ip_address: Some(ip.to_string()),
                             port: Some(port),
-                            medium: "WIFI_LAN".into(),
+                            medium,
                         };
 
                         st.discovered_targets.insert(target_id, target.clone());
@@ -554,6 +580,7 @@ impl NearbyService {
             st.fullname_to_target_id.clear();
         }
         self.mdns.lock().unwrap().stop_browsing();
+        self.ble.lock().unwrap().stop_fast_initiation();
         if let Some(h) = self.browser_task.lock().unwrap().take() {
             h.abort();
         }
@@ -570,66 +597,39 @@ impl NearbyService {
     }
 
     pub fn get_qr_code_url(&self) -> String {
-        let mut st = self.state.lock().unwrap();
-        let radio = probe_radio_status(st.listening_port);
-        let primary_ip = radio.local_ips.first().map(String::as_str);
-        let qr = QrCodeSession::generate(&st.local_endpoint_id, primary_ip, Some(st.listening_port));
+        let qr = QrCodeSession::generate_sender();
         let url = qr.url.clone();
-        st.active_qr = Some(qr);
-        drop(st);
+        {
+            let mut st = self.state.lock().unwrap();
+            st.active_qr = Some(qr);
+        }
+        // Ensure mDNS browser is active so when Android scans our QR code and starts
+        // advertising TLV type 1 (`kQrCode`), we discover it immediately.
+        let _ = self.register_send_surface();
         self.refresh_advertising();
         url
     }
 
+    /// Joins a remote sender's Quick Share QR session (`https://quickshare.google/qrcode#key=...`).
+    /// Starts advertising our mDNS/BLE service with TLV type 1 (`kQrCode`) derived from the QR key
+    /// so the Android sender discovers this PC and initiates the transfer automatically without PIN.
     pub fn send_to_qr_url(
         &self,
         qr_url: &str,
-        file_paths: Vec<String>,
-        text: Option<crate::models::SendTextPayload>,
-        wifi: Option<crate::models::SendWifiPayload>,
+        _file_paths: Vec<String>,
+        _text: Option<crate::models::SendTextPayload>,
+        _wifi: Option<crate::models::SendWifiPayload>,
     ) -> Result<i64, String> {
-        let qr = QrCodeSession::parse_url(qr_url)
-            .ok_or_else(|| "Invalid Quick Share QR URL (expected https://near.by/qrcode?key=...)".to_string())?;
-        let ip = qr
-            .ip
-            .clone()
-            .ok_or_else(|| "QR code does not contain a LAN address".to_string())?;
-        let port = qr
-            .port
-            .ok_or_else(|| "QR code does not contain a TCP port".to_string())?;
-
-        let target_id = self.next_target_id.fetch_add(1, Ordering::Relaxed);
-        let target = ShareTarget {
-            id: target_id,
-            device_name: format!("QR Peer ({})", qr.endpoint_id),
-            full_name: None,
-            image_url: None,
-            device_id: Some(qr.endpoint_id.clone()),
-            device_type: DeviceType::Unknown,
-            is_known: true,
-            is_incoming: false,
-            for_self_share: false,
-            vendor_id: 0,
-            receive_disabled: false,
-            endpoint_id: qr.endpoint_id.clone(),
-            ip_address: Some(ip),
-            port: Some(port),
-            medium: "QR_WIFI_LAN".into(),
-        };
-
+        let qr = QrCodeSession::parse_url(qr_url).ok_or_else(|| {
+            "Неверная ссылка Quick Share QR (ожидается https://quickshare.google/qrcode#key=...)"
+                .to_string()
+        })?;
         {
             let mut st = self.state.lock().unwrap();
-            st.discovered_targets.insert(target_id, target);
             st.active_qr = Some(qr);
         }
-
-        self.send_attachments(SendRequest {
-            target_id,
-            file_paths,
-            text,
-            wifi,
-        })?;
-        Ok(target_id)
+        self.refresh_advertising();
+        Ok(0)
     }
 
     pub fn send_attachments(&self, req: SendRequest) -> Result<(), String> {
@@ -1028,17 +1028,23 @@ impl NearbyService {
     fn refresh_advertising(&self) {
         let (ep_info, port, should_adv) = {
             let st = self.state.lock().unwrap();
-            let should_adv =
-                st.settings.visibility.is_advertising() || st.active_qr.is_some();
+            let should_adv = st.settings.visibility.is_advertising()
+                || st
+                    .active_qr
+                    .as_ref()
+                    .is_some_and(|q| q.role == QrSessionRole::Receiver);
             (build_local_endpoint_info(&st), st.listening_port, should_adv)
         };
         let mut mdns_guard = self.mdns.lock().unwrap();
+        let mut ble_guard = self.ble.lock().unwrap();
         if should_adv {
             if let Err(e) = mdns_guard.start_advertising(&ep_info, port) {
                 warn!("mDNS advertising update failed: {e}");
             }
+            ble_guard.start_nearby_advertising(&ep_info);
         } else {
             mdns_guard.stop_advertising();
+            ble_guard.stop_nearby_advertising();
         }
     }
 }
@@ -1047,6 +1053,7 @@ impl Drop for NearbyService {
     fn drop(&mut self) {
         self.unregister_send_surface();
         self.mdns.lock().unwrap().stop_advertising();
+        self.ble.lock().unwrap().stop_nearby_advertising();
         if let Some(h) = self.server_task.lock().unwrap().take() {
             h.abort();
         }
@@ -1054,7 +1061,11 @@ impl Drop for NearbyService {
 }
 
 fn build_local_endpoint_info(st: &CoreState) -> EndpointInfo {
-    let include_name = st.settings.visibility.includes_device_name() || st.active_qr.is_some();
+    let qr_receiver = st
+        .active_qr
+        .as_ref()
+        .filter(|q| q.role == QrSessionRole::Receiver);
+    let include_name = st.settings.visibility.includes_device_name();
     let (salt, enc_key) = if let Some(cert) = st
         .certs
         .private_certs
@@ -1071,6 +1082,14 @@ fn build_local_endpoint_info(st: &CoreState) -> EndpointInfo {
         (s, k)
     };
 
+    let qr_code_data = qr_receiver.and_then(|qr| {
+        if include_name {
+            qr.build_receiver_qr_tlv(None)
+        } else {
+            qr.build_receiver_qr_tlv(Some(&st.settings.device_name))
+        }
+    });
+
     let adv = SharingAdvertisement {
         version: 0,
         has_device_name: include_name,
@@ -1082,6 +1101,7 @@ fn build_local_endpoint_info(st: &CoreState) -> EndpointInfo {
         } else {
             None
         },
+        qr_code_data,
         vendor_id: 0,
     };
     EndpointInfo::new(st.local_endpoint_id.clone(), adv)

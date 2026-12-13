@@ -36,7 +36,7 @@ void main() {
     expect(vis.highVisibilityExpirationMs, isNotNull);
 
     final qrUrl = backend.getQrCodeUrl();
-    expect(qrUrl, startsWith('https://near.by/qrcode?'));
+    expect(qrUrl, startsWith('https://quickshare.google/qrcode#key='));
 
     final radio = backend.getRadioStatus();
     expect(radio.listeningPort, greaterThan(0));

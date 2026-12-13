@@ -53,7 +53,27 @@ abstract final class DesktopShell {
   static Future<bool> openUrl(String url) async {
     final uri = Uri.tryParse(url);
     if (uri == null) return false;
-    return launchUrl(uri, mode: LaunchMode.externalApplication);
+    try {
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (ok) return true;
+    } catch (_) {}
+    if (Platform.isWindows) {
+      try {
+        await Process.start('rundll32', ['url.dll,FileProtocolHandler', url]);
+        return true;
+      } catch (_) {}
+    } else if (Platform.isMacOS) {
+      try {
+        await Process.start('open', [url]);
+        return true;
+      } catch (_) {}
+    } else if (Platform.isLinux) {
+      try {
+        await Process.start('xdg-open', [url]);
+        return true;
+      } catch (_) {}
+    }
+    return false;
   }
 
   static Future<void> openPathInFileManager(String path) async {

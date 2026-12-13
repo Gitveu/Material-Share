@@ -6,6 +6,12 @@ import 'desktop_shell.dart';
 import 'models.dart';
 import 'nearby_ffi.dart';
 
+enum SignInTriggerResult {
+  openedBrowser,
+  needsOAuthConfig,
+  failed,
+}
+
 class PendingIncomingRequest {
   const PendingIncomingRequest({
     required this.target,
@@ -353,12 +359,14 @@ class NearbyController extends ChangeNotifier {
   }
 
   bool sendViaQrUrl(String qrUrl) {
-    if (!hasStagedPayload) {
-      _setError('Сначала добавьте файлы или текст для отправки по QR');
+    final trimmed = qrUrl.trim();
+    if (trimmed.isEmpty) {
+      _setError('Вставьте ссылку QR-кода (https://quickshare.google/qrcode#key=...)');
       return false;
     }
     try {
-      _backend.sendToQrUrl(qrUrl.trim(), _buildSendPayload(0));
+      _backend.sendToQrUrl(trimmed, _buildSendPayload(0));
+      _lastInfo = 'Режим приёма по QR активирован — телефон подключится автоматически';
       notifyListeners();
       return true;
     } catch (e) {
@@ -442,14 +450,24 @@ class NearbyController extends ChangeNotifier {
 
   // ---- Google Account & Cloud RPC ----
 
-  Future<void> signInWithGoogle() async {
+  Future<SignInTriggerResult> signInWithGoogle() async {
     try {
       final url = _backend.startLogin();
-      await DesktopShell.openUrl(url);
+      final launched = await DesktopShell.openUrl(url);
+      if (!launched) {
+        _setError('Не удалось открыть браузер для входа в Google');
+        return SignInTriggerResult.failed;
+      }
       _lastInfo = 'Открыт браузер для входа в аккаунт Google';
       notifyListeners();
+      return SignInTriggerResult.openedBrowser;
     } catch (e) {
-      _setError(e.toString());
+      final msg = e.toString();
+      if (msg.contains('OAuth client_id is not configured')) {
+        return SignInTriggerResult.needsOAuthConfig;
+      }
+      _setError(msg);
+      return SignInTriggerResult.failed;
     }
   }
 

@@ -44,6 +44,8 @@ class NearbyApp extends StatefulWidget {
 }
 
 class _NearbyAppState extends State<NearbyApp> {
+  final _navigatorKey = GlobalKey<NavigatorState>();
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -71,6 +73,7 @@ class _NearbyAppState extends State<NearbyApp> {
             );
 
             return MaterialApp(
+              navigatorKey: _navigatorKey,
               title: 'Quick Share',
               debugShowCheckedModeBanner: false,
               themeMode: mode,
@@ -78,7 +81,13 @@ class _NearbyAppState extends State<NearbyApp> {
               darkTheme: darkTheme,
               builder: (context, child) => FloatingBarScope(
                 style: LiquidBarStyle.mainland,
-                child: LiquidToastHost(child: child ?? const SizedBox.shrink()),
+                child: LiquidToastHost(
+                  child: _ControllerEffectsHost(
+                    controller: widget.controller,
+                    navigatorKey: _navigatorKey,
+                    child: child ?? const SizedBox.shrink(),
+                  ),
+                ),
               ),
               home: s.onboardingCompleted
                   ? _MainShell(controller: widget.controller)
@@ -91,17 +100,24 @@ class _NearbyAppState extends State<NearbyApp> {
   }
 }
 
-class _MainShell extends StatefulWidget {
-  const _MainShell({required this.controller});
+/// Global listener mounted inside `MaterialApp` + `LiquidToastHost` so toasts
+/// and incoming transfer dialogs work on both `OnboardingPage` and `_MainShell`.
+class _ControllerEffectsHost extends StatefulWidget {
+  const _ControllerEffectsHost({
+    required this.controller,
+    required this.navigatorKey,
+    required this.child,
+  });
 
   final NearbyController controller;
+  final GlobalKey<NavigatorState> navigatorKey;
+  final Widget child;
 
   @override
-  State<_MainShell> createState() => _MainShellState();
+  State<_ControllerEffectsHost> createState() => _ControllerEffectsHostState();
 }
 
-class _MainShellState extends State<_MainShell> {
-  int _tabIndex = 0;
+class _ControllerEffectsHostState extends State<_ControllerEffectsHost> {
   int? _shownDialogTargetId;
 
   @override
@@ -146,9 +162,10 @@ class _MainShellState extends State<_MainShell> {
     if (req != null && _shownDialogTargetId != req.target.id) {
       _shownDialogTargetId = req.target.id;
       WidgetsBinding.instance.addPostFrameCallback((_) async {
-        if (!mounted) return;
+        final navCtx = widget.navigatorKey.currentContext;
+        if (!mounted || navCtx == null) return;
         await showDialog<void>(
-          context: context,
+          context: navCtx,
           barrierDismissible: false,
           builder: (ctx) => TransferRequestDialog(
             request: req,
@@ -168,6 +185,22 @@ class _MainShellState extends State<_MainShell> {
       });
     }
   }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+class _MainShell extends StatefulWidget {
+  const _MainShell({required this.controller});
+
+  final NearbyController controller;
+
+  @override
+  State<_MainShell> createState() => _MainShellState();
+}
+
+class _MainShellState extends State<_MainShell> {
+  int _tabIndex = 0;
 
   @override
   Widget build(BuildContext context) {

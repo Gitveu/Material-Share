@@ -61,27 +61,27 @@ pub struct FileMetadata {
 
 #[derive(Clone, PartialEq, Message)]
 pub struct TextMetadata {
-    #[prost(string, optional, tag = "1")]
+    #[prost(string, optional, tag = "2")]
     pub text_title: Option<String>,
-    #[prost(int32, optional, tag = "2")]
+    #[prost(int32, optional, tag = "3")]
     pub r#type: Option<i32>,
-    #[prost(int64, optional, tag = "3")]
-    pub payload_id: Option<i64>,
     #[prost(int64, optional, tag = "4")]
-    pub size: Option<i64>,
+    pub payload_id: Option<i64>,
     #[prost(int64, optional, tag = "5")]
+    pub size: Option<i64>,
+    #[prost(int64, optional, tag = "6")]
     pub id: Option<i64>,
 }
 
 #[derive(Clone, PartialEq, Message)]
 pub struct WifiCredentialsMetadata {
-    #[prost(string, optional, tag = "1")]
+    #[prost(string, optional, tag = "2")]
     pub ssid: Option<String>,
-    #[prost(int32, optional, tag = "2")]
+    #[prost(int32, optional, tag = "3")]
     pub security_type: Option<i32>,
-    #[prost(int64, optional, tag = "3")]
-    pub payload_id: Option<i64>,
     #[prost(int64, optional, tag = "4")]
+    pub payload_id: Option<i64>,
+    #[prost(int64, optional, tag = "5")]
     pub id: Option<i64>,
 }
 
