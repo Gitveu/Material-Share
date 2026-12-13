@@ -184,6 +184,32 @@ jobs:
           path: release-assets
           merge-multiple: true
 
+      - name: Generate SHA256SUMS and sign with Ed25519
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          cd release-assets
+          sha256sum \
+            MaterialShare-Setup-Windows-x64.exe \
+            MaterialShare-Portable-Windows-x64.zip \
+            MaterialShare-macOS.dmg \
+            MaterialShare-Linux-x64.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+          if [ -n "$RELEASE_SIGNING_KEY" ]; then
+            python3 -c "import cryptography" 2>/dev/null || python3 -m pip install --quiet --break-system-packages cryptography
+            python3 - <<'PY'
+          import base64, os, pathlib
+          from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+          seed = base64.b64decode(os.environ["RELEASE_SIGNING_KEY"].strip())
+          priv = Ed25519PrivateKey.from_private_bytes(seed)
+          sig = priv.sign(pathlib.Path("SHA256SUMS").read_bytes())
+          pathlib.Path("SHA256SUMS.sig").write_text(base64.b64encode(sig).decode("ascii") + "\n", encoding="ascii")
+          print("Signed SHA256SUMS with Ed25519 (64 bytes)")
+          PY
+          else
+            echo "::warning::RELEASE_SIGNING_KEY secret is not set; skipping SHA256SUMS.sig"
+          fi
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -193,3 +219,4 @@ jobs:
             release-assets/MaterialShare-Portable-Windows-x64.zip
             release-assets/MaterialShare-macOS.dmg
             release-assets/MaterialShare-Linux-x64.tar.gz
+            release-assets/SHA256SUMS*

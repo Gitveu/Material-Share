@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'desktop_shell.dart';
 import 'models.dart';
+import 'release_signature.dart';
 
 /// Current Material Share version (kept in sync with `pubspec.yaml` and `material_share.iss`).
 const String currentAppVersion = '1.0.2757';
@@ -21,6 +22,8 @@ class UpdateInfo {
     required this.assetSize,
     this.openInBrowser = false,
     this.assetName = '',
+    this.checksumUrl,
+    this.signatureUrl,
   });
 
   final String currentVersion;
@@ -30,6 +33,8 @@ class UpdateInfo {
   final int assetSize;
   final bool openInBrowser;
   final String assetName;
+  final String? checksumUrl;
+  final String? signatureUrl;
 
   String get formattedSize => assetSize > 0 ? formatBytes(assetSize) : '';
 
@@ -306,6 +311,10 @@ class UpdateService {
         rawAssets,
         fallbackHtmlUrl: htmlUrl,
       );
+      final sumsAsset =
+          ReleaseSignature.findAsset(rawAssets, ReleaseSignature.sumsName);
+      final sigAsset =
+          ReleaseSignature.findAsset(rawAssets, ReleaseSignature.signatureName);
 
       return UpdateInfo(
         currentVersion: currentAppVersion,
@@ -315,6 +324,8 @@ class UpdateService {
         assetSize: selected.size,
         openInBrowser: selected.openInBrowser,
         assetName: selected.name,
+        checksumUrl: sumsAsset?['browser_download_url'] as String?,
+        signatureUrl: sigAsset?['browser_download_url'] as String?,
       );
     } on UpdateCheckException {
       rethrow;
@@ -341,6 +352,38 @@ class UpdateService {
     final fileName = info.assetName.isNotEmpty
         ? p.basename(info.assetName)
         : 'material_share_update';
+
+    // Verify Ed25519 release signature over SHA256SUMS before trusting any binary
+    final sumsUrl = info.checksumUrl;
+    final sigUrl = info.signatureUrl;
+    if (sumsUrl == null ||
+        sumsUrl.isEmpty ||
+        sigUrl == null ||
+        sigUrl.isEmpty) {
+      throw const UpdateCheckException(
+        'В релизе отсутствует цифровая подпись SHA256SUMS.sig — установка отклонена.',
+      );
+    }
+
+    final sumsBytes = await _downloadBytes(sumsUrl);
+    final sigText = utf8.decode(await _downloadBytes(sigUrl));
+    final sigValid = await ReleaseSignature.verify(sumsBytes, sigText);
+    if (!sigValid) {
+      throw const UpdateCheckException(
+        'Подпись SHA256SUMS не прошла проверку ключом Material Share — установка отклонена.',
+      );
+    }
+
+    final expectedSha256 = ReleaseSignature.parseExpectedSha256(
+      utf8.decode(sumsBytes),
+      fileName,
+    );
+    if (expectedSha256 == null) {
+      throw UpdateCheckException(
+        'Файл $fileName отсутствует в подписанном SHA256SUMS.',
+      );
+    }
+
     final updateDir = Directory(
       p.join(Directory.systemTemp.path, 'material_share_update'),
     );
@@ -357,6 +400,17 @@ class UpdateService {
       expectedSize: info.assetSize,
       onProgress: onProgress,
     );
+
+    final hashValid =
+        await ReleaseSignature.verifyFileSha256(destFile, expectedSha256);
+    if (!hashValid) {
+      try {
+        await destFile.delete();
+      } catch (_) {}
+      throw const UpdateCheckException(
+        'Контрольная сумма SHA-256 скачанного файла не совпадает — файл удалён.',
+      );
+    }
 
     onApplying?.call();
 
@@ -391,6 +445,31 @@ class UpdateService {
     }
 
     return false;
+  }
+
+  static Future<List<int>> _downloadBytes(String url) async {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final req = await client.getUrl(Uri.parse(url));
+      req.followRedirects = true;
+      req.maxRedirects = 8;
+      req.headers.set(HttpHeaders.userAgentHeader, '$repo-updater');
+
+      final resp = await req.close().timeout(const Duration(seconds: 20));
+      if (resp.statusCode != 200) {
+        throw UpdateCheckException(
+          'Не удалось загрузить файл подписи (HTTP ${resp.statusCode})',
+        );
+      }
+      final chunks = <int>[];
+      await for (final c in resp) {
+        chunks.addAll(c);
+      }
+      return chunks;
+    } finally {
+      client.close(force: true);
+    }
   }
 
   static Future<void> _downloadFile(

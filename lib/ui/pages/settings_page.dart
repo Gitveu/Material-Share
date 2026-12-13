@@ -598,6 +598,46 @@ class _SettingsPageState extends State<SettingsPage> {
                                 ),
                               ],
                             ),
+                            const SizedBox(height: 16),
+                            ExpressiveGroup(
+                              outerCorner: 18,
+                              innerCorner: 4,
+                              spacing: 2,
+                              children: [
+                                _LinkAboutTile(
+                                  icon: Icons.person_outline_rounded,
+                                  title: 'Автор',
+                                  subtitle: 'Gitveu · github.com/Gitveu',
+                                  onTap: () => DesktopShell.openUrl(
+                                    'https://github.com/Gitveu',
+                                  ),
+                                ),
+                                _LinkAboutTile(
+                                  icon: Icons.code_rounded,
+                                  title: 'Репозиторий',
+                                  subtitle: 'github.com/Gitveu/MaterialShare',
+                                  onTap: () => DesktopShell.openUrl(
+                                    'https://github.com/Gitveu/MaterialShare',
+                                  ),
+                                ),
+                                _LinkAboutTile(
+                                  icon: Icons.palette_outlined,
+                                  title: 'Дизайн-система',
+                                  subtitle: 'kequi · Lemonochka/keqdroid',
+                                  onTap: () => DesktopShell.openUrl(
+                                    'https://github.com/Lemonochka/keqdroid',
+                                  ),
+                                ),
+                                _LinkAboutTile(
+                                  icon: Icons.balance_rounded,
+                                  title: 'Лицензия',
+                                  subtitle: 'GNU AGPL 3.0',
+                                  onTap: () => DesktopShell.openUrl(
+                                    'https://github.com/Gitveu/MaterialShare/blob/main/LICENSE',
+                                  ),
+                                ),
+                              ],
+                            ),
                           ],
                         ),
                       ),
@@ -666,6 +706,75 @@ class _CleanSettingsTile extends StatelessWidget {
             const SizedBox(width: 16),
             trailing!,
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Clean icon + title + subtitle link row (modeled after `keqdroid`'s About links, without avatar).
+class _LinkAboutTile extends StatelessWidget {
+  const _LinkAboutTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return ExpressiveGroupTile(
+      color: cs.surfaceContainer,
+      onTap: onTap,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: cs.surfaceContainerHigh,
+            ),
+            child: Icon(icon, size: 19, color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
+                    color: cs.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: 12.5,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Icon(
+            Icons.open_in_new_rounded,
+            size: 16,
+            color: cs.onSurfaceVariant,
+          ),
         ],
       ),
     );

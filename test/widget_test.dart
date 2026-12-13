@@ -53,6 +53,9 @@ void main() {
     await tester.tap(find.text('О приложении Material Share'));
     await tester.pumpAndSettle();
     expect(find.text('Войти в аккаунт Google'), findsOneWidget);
+    expect(find.text('Автор'), findsOneWidget);
+    expect(find.text('Репозиторий'), findsOneWidget);
+    expect(find.text('GNU AGPL 3.0'), findsOneWidget);
 
     await tester.ensureVisible(find.text('История передач'));
     await tester.tap(find.text('История передач'));

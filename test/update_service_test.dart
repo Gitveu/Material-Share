@@ -1,7 +1,13 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart' as crypto;
+import 'package:cryptography/cryptography.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nearby_share/core/nearby_controller.dart';
 import 'package:nearby_share/core/nearby_ffi.dart';
+import 'package:nearby_share/core/release_signature.dart';
 import 'package:nearby_share/core/update_service.dart';
 import 'package:nearby_share/ui/widgets/update_dialog.dart';
 
@@ -135,5 +141,57 @@ void main() {
     expect(find.text('Обновить'), findsOneWidget);
 
     controller.dispose();
+  });
+
+  group('ReleaseSignature Ed25519 & SHA-256 verification', () {
+    test('verifies valid Ed25519 signature and rejects tampered sums or keys', () async {
+      final originalKeys = ReleaseSignature.publicKeys;
+      addTearDown(() => ReleaseSignature.publicKeys = originalKeys);
+
+      final algo = Ed25519();
+      final keyPair = await algo.newKeyPair();
+      final pub = await keyPair.extractPublicKey();
+      ReleaseSignature.publicKeys = [base64.encode(pub.bytes)];
+
+      final sumsBytes = utf8.encode(
+        'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  MaterialShare-Setup-Windows-x64.exe\n',
+      );
+      final sig = await algo.sign(sumsBytes, keyPair: keyPair);
+      final sigB64 = base64.encode(sig.bytes);
+
+      expect(await ReleaseSignature.verify(sumsBytes, sigB64), isTrue);
+
+      // Tampered byte must fail
+      final tampered = List<int>.from(sumsBytes)..[0] ^= 0x01;
+      expect(await ReleaseSignature.verify(tampered, sigB64), isFalse);
+
+      // Untrusted key must fail
+      final otherPair = await algo.newKeyPair();
+      final otherSig = await algo.sign(sumsBytes, keyPair: otherPair);
+      expect(
+        await ReleaseSignature.verify(sumsBytes, base64.encode(otherSig.bytes)),
+        isFalse,
+      );
+    });
+
+    test('parses SHA256SUMS and verifies real file digest', () async {
+      final tmp = await Directory.systemTemp.createTemp('ms_sig_test_');
+      addTearDown(() => tmp.delete(recursive: true));
+      final f = File('${tmp.path}/MaterialShare-Setup-Windows-x64.exe');
+      await f.writeAsString('material-share-release-bytes');
+      final digest = crypto.sha256.convert(utf8.encode('material-share-release-bytes')).toString();
+
+      final sums = '$digest  MaterialShare-Setup-Windows-x64.exe\n';
+      final parsed = ReleaseSignature.parseExpectedSha256(
+        sums,
+        'MaterialShare-Setup-Windows-x64.exe',
+      );
+      expect(parsed, digest);
+      expect(await ReleaseSignature.verifyFileSha256(f, parsed!), isTrue);
+      expect(
+        await ReleaseSignature.verifyFileSha256(f, '0' * 64),
+        isFalse,
+      );
+    });
   });
 }

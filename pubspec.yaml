@@ -22,6 +22,8 @@ dependencies:
   window_manager: ^0.4.3
   tray_manager: ^0.3.2
   local_notifier: ^0.1.6
+  cryptography: ^2.9.0
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_test:
