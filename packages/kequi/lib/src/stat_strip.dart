@@ -1,8 +1,8 @@
-library;
+﻿library;
 
 import 'dart:math';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'bidi.dart';
 import 'expressive.dart';
@@ -55,8 +55,8 @@ typedef _CellWidths = ({double tag, double slot});
 class StatStrip extends StatelessWidget {
   final List<StatMetric> metrics;
 
-  // во всю ширину: ячейки делят её поровну, значение прижато к значку, а не стоит
-  // посередине места под самое длинное значение
+  // Ð²Ð¾ Ð²ÑÑŽ ÑˆÐ¸Ñ€Ð¸Ð½Ñƒ: ÑÑ‡ÐµÐ¹ÐºÐ¸ Ð´ÐµÐ»ÑÑ‚ ÐµÑ‘ Ð¿Ð¾Ñ€Ð¾Ð²Ð½Ñƒ, Ð·Ð½Ð°Ñ‡ÐµÐ½Ð¸Ðµ Ð¿Ñ€Ð¸Ð¶Ð°Ñ‚Ð¾ Ðº Ð·Ð½Ð°Ñ‡ÐºÑƒ, Ð° Ð½Ðµ ÑÑ‚Ð¾Ð¸Ñ‚
+  // Ð¿Ð¾ÑÐµÑ€ÐµÐ´Ð¸Ð½Ðµ Ð¼ÐµÑÑ‚Ð° Ð¿Ð¾Ð´ ÑÐ°Ð¼Ð¾Ðµ Ð´Ð»Ð¸Ð½Ð½Ð¾Ðµ Ð·Ð½Ð°Ñ‡ÐµÐ½Ð¸Ðµ
   final bool fill;
 
   const StatStrip({super.key, required this.metrics, this.fill = false});
@@ -74,7 +74,7 @@ class StatStrip extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        // замеры текста раз за раскладку: значения меняются каждый тик телеметрии
+        // Ð·Ð°Ð¼ÐµÑ€Ñ‹ Ñ‚ÐµÐºÑÑ‚Ð° Ñ€Ð°Ð· Ð·Ð° Ñ€Ð°ÑÐºÐ»Ð°Ð´ÐºÑƒ: Ð·Ð½Ð°Ñ‡ÐµÐ½Ð¸Ñ Ð¼ÐµÐ½ÑÑŽÑ‚ÑÑ ÐºÐ°Ð¶Ð´Ñ‹Ð¹ Ñ‚Ð¸Ðº Ñ‚ÐµÐ»ÐµÐ¼ÐµÑ‚Ñ€Ð¸Ð¸
         final valueStyle = _valueStyle(theme);
         final tagStyle = _tagStyle(theme);
         final widths = [
@@ -172,7 +172,7 @@ class StatStrip extends StatelessWidget {
           : [
               for (final line in metric.lines) '${line.label} ${line.value}',
             ].join(', '),
-      // иначе для скринридера подпись ячейки слилась бы со значением в одну строку
+      // Ð¸Ð½Ð°Ñ‡Ðµ Ð´Ð»Ñ ÑÐºÑ€Ð¸Ð½Ñ€Ð¸Ð´ÐµÑ€Ð° Ð¿Ð¾Ð´Ð¿Ð¸ÑÑŒ ÑÑ‡ÐµÐ¹ÐºÐ¸ ÑÐ»Ð¸Ð»Ð°ÑÑŒ Ð±Ñ‹ ÑÐ¾ Ð·Ð½Ð°Ñ‡ÐµÐ½Ð¸ÐµÐ¼ Ð² Ð¾Ð´Ð½Ñƒ ÑÑ‚Ñ€Ð¾ÐºÑƒ
       excludeSemantics: true,
       child: Padding(
         padding: const EdgeInsets.symmetric(
@@ -208,7 +208,7 @@ class StatStrip extends StatelessWidget {
                       SizedBox(
                         width: slotWidth,
                         child: Text(
-                          // в фарси цифры и латиница вокруг пробела переставляются: MB/s 1.5
+                          // Ð² Ñ„Ð°Ñ€ÑÐ¸ Ñ†Ð¸Ñ„Ñ€Ñ‹ Ð¸ Ð»Ð°Ñ‚Ð¸Ð½Ð¸Ñ†Ð° Ð²Ð¾ÐºÑ€ÑƒÐ³ Ð¿Ñ€Ð¾Ð±ÐµÐ»Ð° Ð¿ÐµÑ€ÐµÑÑ‚Ð°Ð²Ð»ÑÑŽÑ‚ÑÑ: MB/s 1.5
                           ltrIsolate(line.value),
                           style: valueStyle,
                           maxLines: 1,
@@ -256,7 +256,7 @@ class StatStrip extends StatelessWidget {
   ) {
     var width = 0.0;
     for (final line in metric.lines) {
-      // образец в той же обёртке: изоляторы для движка обычные символы со своей шириной
+      // Ð¾Ð±Ñ€Ð°Ð·ÐµÑ† Ð² Ñ‚Ð¾Ð¹ Ð¶Ðµ Ð¾Ð±Ñ‘Ñ€Ñ‚ÐºÐµ: Ð¸Ð·Ð¾Ð»ÑÑ‚Ð¾Ñ€Ñ‹ Ð´Ð»Ñ Ð´Ð²Ð¸Ð¶ÐºÐ° Ð¾Ð±Ñ‹Ñ‡Ð½Ñ‹Ðµ ÑÐ¸Ð¼Ð²Ð¾Ð»Ñ‹ ÑÐ¾ ÑÐ²Ð¾ÐµÐ¹ ÑˆÐ¸Ñ€Ð¸Ð½Ð¾Ð¹
       width = max(
         width,
         _measureFixed(context, ltrIsolate(line.template), style),
@@ -270,7 +270,7 @@ class StatStrip extends StatelessWidget {
       <(String, TextStyle?, TextScaler, TextDirection), double>{};
   static var _watchingFonts = false;
 
-  // образцы и метки не меняются, а меряются на каждом тике, и на A55 такой замер занимает заметную долю кадра
+  // Ð¾Ð±Ñ€Ð°Ð·Ñ†Ñ‹ Ð¸ Ð¼ÐµÑ‚ÐºÐ¸ Ð½Ðµ Ð¼ÐµÐ½ÑÑŽÑ‚ÑÑ, Ð° Ð¼ÐµÑ€ÑÑŽÑ‚ÑÑ Ð½Ð° ÐºÐ°Ð¶Ð´Ð¾Ð¼ Ñ‚Ð¸ÐºÐµ, Ð¸ Ð½Ð° A55 Ñ‚Ð°ÐºÐ¾Ð¹ Ð·Ð°Ð¼ÐµÑ€ Ð·Ð°Ð½Ð¸Ð¼Ð°ÐµÑ‚ Ð·Ð°Ð¼ÐµÑ‚Ð½ÑƒÑŽ Ð´Ð¾Ð»ÑŽ ÐºÐ°Ð´Ñ€Ð°
   static double _measureFixed(
     BuildContext context,
     String text,

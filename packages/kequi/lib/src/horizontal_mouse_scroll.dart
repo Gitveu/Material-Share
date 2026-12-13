@@ -1,11 +1,11 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart' show CarouselController;
+import 'package:material_ui/material_ui.dart' show CarouselController;
 import 'package:flutter/widgets.dart';
 
-// колесо шлёт только dy, а горизонтальный Scrollable берёт dx, и мыши нет в dragDevices
+// ÐºÐ¾Ð»ÐµÑÐ¾ ÑˆÐ»Ñ‘Ñ‚ Ñ‚Ð¾Ð»ÑŒÐºÐ¾ dy, Ð° Ð³Ð¾Ñ€Ð¸Ð·Ð¾Ð½Ñ‚Ð°Ð»ÑŒÐ½Ñ‹Ð¹ Scrollable Ð±ÐµÑ€Ñ‘Ñ‚ dx, Ð¸ Ð¼Ñ‹ÑˆÐ¸ Ð½ÐµÑ‚ Ð² dragDevices
 class HorizontalMouseScroll extends StatefulWidget {
   const HorizontalMouseScroll({
     super.key,
@@ -50,31 +50,31 @@ class _HorizontalMouseScrollState extends State<HorizontalMouseScroll> {
 
   void _onPointerSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent) return;
-    // только dy: горизонтальную дельту Scrollable разбирает сам
+    // Ñ‚Ð¾Ð»ÑŒÐºÐ¾ dy: Ð³Ð¾Ñ€Ð¸Ð·Ð¾Ð½Ñ‚Ð°Ð»ÑŒÐ½ÑƒÑŽ Ð´ÐµÐ»ÑŒÑ‚Ñƒ Scrollable Ñ€Ð°Ð·Ð±Ð¸Ñ€Ð°ÐµÑ‚ ÑÐ°Ð¼
     final delta = event.scrollDelta.dy;
     final controller = widget.controller;
     if (delta == 0 || !controller.hasClients) return;
     final position = controller.position;
-    // у края колесо отдаём странице вокруг
+    // Ñƒ ÐºÑ€Ð°Ñ ÐºÐ¾Ð»ÐµÑÐ¾ Ð¾Ñ‚Ð´Ð°Ñ‘Ð¼ ÑÑ‚Ñ€Ð°Ð½Ð¸Ñ†Ðµ Ð²Ð¾ÐºÑ€ÑƒÐ³
     final atStart =
         position.pixels <= position.minScrollExtent &&
         (controller is! CarouselController || (_target ?? 0) <= 0);
     if (delta > 0 ? position.pixels >= position.maxScrollExtent : atStart) {
       return;
     }
-    // забираем щелчок себе, иначе его же разбирала страница вокруг
+    // Ð·Ð°Ð±Ð¸Ñ€Ð°ÐµÐ¼ Ñ‰ÐµÐ»Ñ‡Ð¾Ðº ÑÐµÐ±Ðµ, Ð¸Ð½Ð°Ñ‡Ðµ ÐµÐ³Ð¾ Ð¶Ðµ Ñ€Ð°Ð·Ð±Ð¸Ñ€Ð°Ð»Ð° ÑÑ‚Ñ€Ð°Ð½Ð¸Ñ†Ð° Ð²Ð¾ÐºÑ€ÑƒÐ³
     GestureBinding.instance.pointerSignalResolver.register(event, (_) {
       if (controller is CarouselController) {
         _step(controller, delta);
       } else {
-        // pointerScroll, а не jumpTo: тот же вход, что у Scrollable, сглаживание остаётся
+        // pointerScroll, Ð° Ð½Ðµ jumpTo: Ñ‚Ð¾Ñ‚ Ð¶Ðµ Ð²Ñ…Ð¾Ð´, Ñ‡Ñ‚Ð¾ Ñƒ Scrollable, ÑÐ³Ð»Ð°Ð¶Ð¸Ð²Ð°Ð½Ð¸Ðµ Ð¾ÑÑ‚Ð°Ñ‘Ñ‚ÑÑ
         position.pointerScroll(delta);
       }
     });
   }
 
-  // карусель с привязкой после pointerScroll доводилась обратно к той же картинке; шагаем по картинке
-  // на щелчок сразу, от цели, а не от того места, куда успела доехать анимация
+  // ÐºÐ°Ñ€ÑƒÑÐµÐ»ÑŒ Ñ Ð¿Ñ€Ð¸Ð²ÑÐ·ÐºÐ¾Ð¹ Ð¿Ð¾ÑÐ»Ðµ pointerScroll Ð´Ð¾Ð²Ð¾Ð´Ð¸Ð»Ð°ÑÑŒ Ð¾Ð±Ñ€Ð°Ñ‚Ð½Ð¾ Ðº Ñ‚Ð¾Ð¹ Ð¶Ðµ ÐºÐ°Ñ€Ñ‚Ð¸Ð½ÐºÐµ; ÑˆÐ°Ð³Ð°ÐµÐ¼ Ð¿Ð¾ ÐºÐ°Ñ€Ñ‚Ð¸Ð½ÐºÐµ
+  // Ð½Ð° Ñ‰ÐµÐ»Ñ‡Ð¾Ðº ÑÑ€Ð°Ð·Ñƒ, Ð¾Ñ‚ Ñ†ÐµÐ»Ð¸, Ð° Ð½Ðµ Ð¾Ñ‚ Ñ‚Ð¾Ð³Ð¾ Ð¼ÐµÑÑ‚Ð°, ÐºÑƒÐ´Ð° ÑƒÑÐ¿ÐµÐ»Ð° Ð´Ð¾ÐµÑ…Ð°Ñ‚ÑŒ Ð°Ð½Ð¸Ð¼Ð°Ñ†Ð¸Ñ
   void _step(CarouselController controller, double delta) {
     if (_wheel.sign != delta.sign) _wheel = 0;
     _wheel += delta;

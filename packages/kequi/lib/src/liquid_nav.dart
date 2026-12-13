@@ -1,8 +1,8 @@
-import 'dart:math' as math;
+﻿import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'bottom_nav.dart';
 import 'expressive.dart';
 import 'floating_bar.dart';
@@ -10,8 +10,8 @@ import 'haptics.dart';
 
 part 'liquid_rail.dart';
 
-// навигация Модерна: лента вкладок, кнопка действия, стрелка прокрутки и нижний край рисуются одной жидкостью;
-// кнопка и стрелка отпочковываются от концов ленты, при прокрутке вниз лента каплей уходит в край
+// Ð½Ð°Ð²Ð¸Ð³Ð°Ñ†Ð¸Ñ ÐœÐ¾Ð´ÐµÑ€Ð½Ð°: Ð»ÐµÐ½Ñ‚Ð° Ð²ÐºÐ»Ð°Ð´Ð¾Ðº, ÐºÐ½Ð¾Ð¿ÐºÐ° Ð´ÐµÐ¹ÑÑ‚Ð²Ð¸Ñ, ÑÑ‚Ñ€ÐµÐ»ÐºÐ° Ð¿Ñ€Ð¾ÐºÑ€ÑƒÑ‚ÐºÐ¸ Ð¸ Ð½Ð¸Ð¶Ð½Ð¸Ð¹ ÐºÑ€Ð°Ð¹ Ñ€Ð¸ÑÑƒÑŽÑ‚ÑÑ Ð¾Ð´Ð½Ð¾Ð¹ Ð¶Ð¸Ð´ÐºÐ¾ÑÑ‚ÑŒÑŽ;
+// ÐºÐ½Ð¾Ð¿ÐºÐ° Ð¸ ÑÑ‚Ñ€ÐµÐ»ÐºÐ° Ð¾Ñ‚Ð¿Ð¾Ñ‡ÐºÐ¾Ð²Ñ‹Ð²Ð°ÑŽÑ‚ÑÑ Ð¾Ñ‚ ÐºÐ¾Ð½Ñ†Ð¾Ð² Ð»ÐµÐ½Ñ‚Ñ‹, Ð¿Ñ€Ð¸ Ð¿Ñ€Ð¾ÐºÑ€ÑƒÑ‚ÐºÐµ Ð²Ð½Ð¸Ð· Ð»ÐµÐ½Ñ‚Ð° ÐºÐ°Ð¿Ð»ÐµÐ¹ ÑƒÑ…Ð¾Ð´Ð¸Ñ‚ Ð² ÐºÑ€Ð°Ð¹
 class KequiLiquidBottomNav extends StatefulWidget {
   const KequiLiquidBottomNav({
     super.key,
@@ -30,7 +30,7 @@ class KequiLiquidBottomNav extends StatefulWidget {
   final void Function(int) onTap;
   final LiquidBarStyle style;
 
-  // по положению страниц кнопка втекает в ленту на вкладке без действия
+  // Ð¿Ð¾ Ð¿Ð¾Ð»Ð¾Ð¶ÐµÐ½Ð¸ÑŽ ÑÑ‚Ñ€Ð°Ð½Ð¸Ñ† ÐºÐ½Ð¾Ð¿ÐºÐ° Ð²Ñ‚ÐµÐºÐ°ÐµÑ‚ Ð² Ð»ÐµÐ½Ñ‚Ñƒ Ð½Ð° Ð²ÐºÐ»Ð°Ð´ÐºÐµ Ð±ÐµÐ· Ð´ÐµÐ¹ÑÑ‚Ð²Ð¸Ñ
   final PageController? pages;
   final int? jumpTabIndex;
   final int? noActionTabIndex;
@@ -39,7 +39,7 @@ class KequiLiquidBottomNav extends StatefulWidget {
   @override
   State<KequiLiquidBottomNav> createState() => _KequiLiquidBottomNavState();
 
-  // ширина ленты в покое с раскрытым пунктом label: по ней раскладывается то, что стоит рядом
+  // ÑˆÐ¸Ñ€Ð¸Ð½Ð° Ð»ÐµÐ½Ñ‚Ñ‹ Ð² Ð¿Ð¾ÐºÐ¾Ðµ Ñ Ñ€Ð°ÑÐºÑ€Ñ‹Ñ‚Ñ‹Ð¼ Ð¿ÑƒÐ½ÐºÑ‚Ð¾Ð¼ label: Ð¿Ð¾ Ð½ÐµÐ¹ Ñ€Ð°ÑÐºÐ»Ð°Ð´Ñ‹Ð²Ð°ÐµÑ‚ÑÑ Ñ‚Ð¾, Ñ‡Ñ‚Ð¾ ÑÑ‚Ð¾Ð¸Ñ‚ Ñ€ÑÐ´Ð¾Ð¼
   static double restWidth(
     BuildContext context,
     String label, {
@@ -76,8 +76,8 @@ double _labelWidth(BuildContext context, String label) {
   return width;
 }
 
-// материк: стрелка и кнопка стоят вплотную к вкладкам через тонкий шов;
-// острова: стрелка, лента и кнопка отдельно с одинаковыми зазорами
+// Ð¼Ð°Ñ‚ÐµÑ€Ð¸Ðº: ÑÑ‚Ñ€ÐµÐ»ÐºÐ° Ð¸ ÐºÐ½Ð¾Ð¿ÐºÐ° ÑÑ‚Ð¾ÑÑ‚ Ð²Ð¿Ð»Ð¾Ñ‚Ð½ÑƒÑŽ Ðº Ð²ÐºÐ»Ð°Ð´ÐºÐ°Ð¼ Ñ‡ÐµÑ€ÐµÐ· Ñ‚Ð¾Ð½ÐºÐ¸Ð¹ ÑˆÐ¾Ð²;
+// Ð¾ÑÑ‚Ñ€Ð¾Ð²Ð°: ÑÑ‚Ñ€ÐµÐ»ÐºÐ°, Ð»ÐµÐ½Ñ‚Ð° Ð¸ ÐºÐ½Ð¾Ð¿ÐºÐ° Ð¾Ñ‚Ð´ÐµÐ»ÑŒÐ½Ð¾ Ñ Ð¾Ð´Ð¸Ð½Ð°ÐºÐ¾Ð²Ñ‹Ð¼Ð¸ Ð·Ð°Ð·Ð¾Ñ€Ð°Ð¼Ð¸
 class _Look {
   const _Look({
     required this.strip,
@@ -114,8 +114,8 @@ class _Look {
 
 double _lerp(double a, double b, double t) => a + (b - a) * t;
 
-// лужа у края сливается с лентой ближе poolGoo, а в покое лента стоит на restGap от края; без системного
-// отступа (окно кончается над панелью задач планшета) кнопки стекали в лужу
+// Ð»ÑƒÐ¶Ð° Ñƒ ÐºÑ€Ð°Ñ ÑÐ»Ð¸Ð²Ð°ÐµÑ‚ÑÑ Ñ Ð»ÐµÐ½Ñ‚Ð¾Ð¹ Ð±Ð»Ð¸Ð¶Ðµ poolGoo, Ð° Ð² Ð¿Ð¾ÐºÐ¾Ðµ Ð»ÐµÐ½Ñ‚Ð° ÑÑ‚Ð¾Ð¸Ñ‚ Ð½Ð° restGap Ð¾Ñ‚ ÐºÑ€Ð°Ñ; Ð±ÐµÐ· ÑÐ¸ÑÑ‚ÐµÐ¼Ð½Ð¾Ð³Ð¾
+// Ð¾Ñ‚ÑÑ‚ÑƒÐ¿Ð° (Ð¾ÐºÐ½Ð¾ ÐºÐ¾Ð½Ñ‡Ð°ÐµÑ‚ÑÑ Ð½Ð°Ð´ Ð¿Ð°Ð½ÐµÐ»ÑŒÑŽ Ð·Ð°Ð´Ð°Ñ‡ Ð¿Ð»Ð°Ð½ÑˆÐµÑ‚Ð°) ÐºÐ½Ð¾Ð¿ÐºÐ¸ ÑÑ‚ÐµÐºÐ°Ð»Ð¸ Ð² Ð»ÑƒÐ¶Ñƒ
 @visibleForTesting
 double liquidPoolGoo({required double restGap, required double sink}) => _lerp(
   math.min(_LiquidBarPainter.poolGoo, restGap),
@@ -135,30 +135,30 @@ double _pageOf(PageController? pages, int index) {
 class _KequiLiquidBottomNavState extends State<KequiLiquidBottomNav>
     with TickerProviderStateMixin {
   int get _count => widget.destinations.length;
-  // сначала кнопка втягивается в ленту, потом лента уходит в край
+  // ÑÐ½Ð°Ñ‡Ð°Ð»Ð° ÐºÐ½Ð¾Ð¿ÐºÐ° Ð²Ñ‚ÑÐ³Ð¸Ð²Ð°ÐµÑ‚ÑÑ Ð² Ð»ÐµÐ½Ñ‚Ñƒ, Ð¿Ð¾Ñ‚Ð¾Ð¼ Ð»ÐµÐ½Ñ‚Ð° ÑƒÑ…Ð¾Ð´Ð¸Ñ‚ Ð² ÐºÑ€Ð°Ð¹
   static const double _absorbShare = 0.4;
-  // мягче системных: лента проходит около 150 dp, и за spatialDefault (0,25 с) движение выходит рывком;
-  // без перелёта, оседает примерно за 0,6 с
+  // Ð¼ÑÐ³Ñ‡Ðµ ÑÐ¸ÑÑ‚ÐµÐ¼Ð½Ñ‹Ñ…: Ð»ÐµÐ½Ñ‚Ð° Ð¿Ñ€Ð¾Ñ…Ð¾Ð´Ð¸Ñ‚ Ð¾ÐºÐ¾Ð»Ð¾ 150 dp, Ð¸ Ð·Ð° spatialDefault (0,25 Ñ) Ð´Ð²Ð¸Ð¶ÐµÐ½Ð¸Ðµ Ð²Ñ‹Ñ…Ð¾Ð´Ð¸Ñ‚ Ñ€Ñ‹Ð²ÐºÐ¾Ð¼;
+  // Ð±ÐµÐ· Ð¿ÐµÑ€ÐµÐ»Ñ‘Ñ‚Ð°, Ð¾ÑÐµÐ´Ð°ÐµÑ‚ Ð¿Ñ€Ð¸Ð¼ÐµÑ€Ð½Ð¾ Ð·Ð° 0,6 Ñ
   static const _sinkSpring = SpringDescription(
     mass: 1,
     stiffness: 60,
     damping: 2 * 7.75,
   );
-  // обратно чуть мягче spatialSlow: на нём лента выпрыгивала из края резче, чем уходила
+  // Ð¾Ð±Ñ€Ð°Ñ‚Ð½Ð¾ Ñ‡ÑƒÑ‚ÑŒ Ð¼ÑÐ³Ñ‡Ðµ spatialSlow: Ð½Ð° Ð½Ñ‘Ð¼ Ð»ÐµÐ½Ñ‚Ð° Ð²Ñ‹Ð¿Ñ€Ñ‹Ð³Ð¸Ð²Ð°Ð»Ð° Ð¸Ð· ÐºÑ€Ð°Ñ Ñ€ÐµÐ·Ñ‡Ðµ, Ñ‡ÐµÐ¼ ÑƒÑ…Ð¾Ð´Ð¸Ð»Ð°
   static const _riseSpring = SpringDescription(
     mass: 1,
     stiffness: 100,
     damping: 0.85 * 2 * 10,
   );
-  // выбор вкладки с заметной отдачей: на spatialFast при листании экранов казалось,
-  // что анимации нет вовсе
+  // Ð²Ñ‹Ð±Ð¾Ñ€ Ð²ÐºÐ»Ð°Ð´ÐºÐ¸ Ñ Ð·Ð°Ð¼ÐµÑ‚Ð½Ð¾Ð¹ Ð¾Ñ‚Ð´Ð°Ñ‡ÐµÐ¹: Ð½Ð° spatialFast Ð¿Ñ€Ð¸ Ð»Ð¸ÑÑ‚Ð°Ð½Ð¸Ð¸ ÑÐºÑ€Ð°Ð½Ð¾Ð² ÐºÐ°Ð·Ð°Ð»Ð¾ÑÑŒ,
+  // Ñ‡Ñ‚Ð¾ Ð°Ð½Ð¸Ð¼Ð°Ñ†Ð¸Ð¸ Ð½ÐµÑ‚ Ð²Ð¾Ð²ÑÐµ
   static const _switchSpring = SpringDescription(
     mass: 1,
     stiffness: 500,
     damping: 0.6 * 2 * 22.36,
   );
 
-  // unbounded: пружина должна перелетать за цель
+  // unbounded: Ð¿Ñ€ÑƒÐ¶Ð¸Ð½Ð° Ð´Ð¾Ð»Ð¶Ð½Ð° Ð¿ÐµÑ€ÐµÐ»ÐµÑ‚Ð°Ñ‚ÑŒ Ð·Ð° Ñ†ÐµÐ»ÑŒ
   late List<AnimationController> _ctrls = _createCtrls(_count);
 
   List<AnimationController> _createCtrls(int count) => List.generate(
@@ -189,7 +189,7 @@ class _KequiLiquidBottomNavState extends State<KequiLiquidBottomNav>
 
   final ui.FragmentShader? _shader = FloatingBar.newBarShader();
 
-  // палец, задержанный на ленте: вкладки тянутся к нему, выбирается та, где отпустили
+  // Ð¿Ð°Ð»ÐµÑ†, Ð·Ð°Ð´ÐµÑ€Ð¶Ð°Ð½Ð½Ñ‹Ð¹ Ð½Ð° Ð»ÐµÐ½Ñ‚Ðµ: Ð²ÐºÐ»Ð°Ð´ÐºÐ¸ Ñ‚ÑÐ½ÑƒÑ‚ÑÑ Ðº Ð½ÐµÐ¼Ñƒ, Ð²Ñ‹Ð±Ð¸Ñ€Ð°ÐµÑ‚ÑÑ Ñ‚Ð°, Ð³Ð´Ðµ Ð¾Ñ‚Ð¿ÑƒÑÑ‚Ð¸Ð»Ð¸
   late final AnimationController _grab = AnimationController.unbounded(
     vsync: this,
   );
@@ -198,7 +198,7 @@ class _KequiLiquidBottomNavState extends State<KequiLiquidBottomNav>
   var _grabbing = false;
   List<Rect> _tabRects = const [];
 
-  // по отпусканию от пальца к краям бежит волна
+  // Ð¿Ð¾ Ð¾Ñ‚Ð¿ÑƒÑÐºÐ°Ð½Ð¸ÑŽ Ð¾Ñ‚ Ð¿Ð°Ð»ÑŒÑ†Ð° Ðº ÐºÑ€Ð°ÑÐ¼ Ð±ÐµÐ¶Ð¸Ñ‚ Ð²Ð¾Ð»Ð½Ð°
   late final AnimationController _wave = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1100),
@@ -222,7 +222,7 @@ class _KequiLiquidBottomNavState extends State<KequiLiquidBottomNav>
   @override
   void initState() {
     super.initState();
-    // после Легаси панель приходит показанной и без чужой стрелки
+    // Ð¿Ð¾ÑÐ»Ðµ Ð›ÐµÐ³Ð°ÑÐ¸ Ð¿Ð°Ð½ÐµÐ»ÑŒ Ð¿Ñ€Ð¸Ñ…Ð¾Ð´Ð¸Ñ‚ Ð¿Ð¾ÐºÐ°Ð·Ð°Ð½Ð½Ð¾Ð¹ Ð¸ Ð±ÐµÐ· Ñ‡ÑƒÐ¶Ð¾Ð¹ ÑÑ‚Ñ€ÐµÐ»ÐºÐ¸
     FloatingBar.hidden.value = false;
     FloatingBar.jump.value = null;
     FloatingBar.hidden.addListener(_onHidden);
@@ -301,8 +301,8 @@ class _KequiLiquidBottomNavState extends State<KequiLiquidBottomNav>
     super.dispose();
   }
 
-  // в кадре листания и прятанья у вкладки меняется только место, и тот же виджет не собирает заново её
-  // ~30 элементов; запас подписи роли не играет, пока подпись в него влезает
+  // Ð² ÐºÐ°Ð´Ñ€Ðµ Ð»Ð¸ÑÑ‚Ð°Ð½Ð¸Ñ Ð¸ Ð¿Ñ€ÑÑ‚Ð°Ð½ÑŒÑ Ñƒ Ð²ÐºÐ»Ð°Ð´ÐºÐ¸ Ð¼ÐµÐ½ÑÐµÑ‚ÑÑ Ñ‚Ð¾Ð»ÑŒÐºÐ¾ Ð¼ÐµÑÑ‚Ð¾, Ð¸ Ñ‚Ð¾Ñ‚ Ð¶Ðµ Ð²Ð¸Ð´Ð¶ÐµÑ‚ Ð½Ðµ ÑÐ¾Ð±Ð¸Ñ€Ð°ÐµÑ‚ Ð·Ð°Ð½Ð¾Ð²Ð¾ ÐµÑ‘
+  // ~30 ÑÐ»ÐµÐ¼ÐµÐ½Ñ‚Ð¾Ð²; Ð·Ð°Ð¿Ð°Ñ Ð¿Ð¾Ð´Ð¿Ð¸ÑÐ¸ Ñ€Ð¾Ð»Ð¸ Ð½Ðµ Ð¸Ð³Ñ€Ð°ÐµÑ‚, Ð¿Ð¾ÐºÐ° Ð¿Ð¾Ð´Ð¿Ð¸ÑÑŒ Ð² Ð½ÐµÐ³Ð¾ Ð²Ð»ÐµÐ·Ð°ÐµÑ‚
   late List<_Tab?> _tabs = List<_Tab?>.filled(_count, null);
 
   _Tab _tab(
@@ -341,7 +341,7 @@ class _KequiLiquidBottomNavState extends State<KequiLiquidBottomNav>
     );
   }
 
-  // кнопка и стрелка: колбэки читают вкладку и стрелку в момент нажатия, прежние годятся
+  // ÐºÐ½Ð¾Ð¿ÐºÐ° Ð¸ ÑÑ‚Ñ€ÐµÐ»ÐºÐ°: ÐºÐ¾Ð»Ð±ÑÐºÐ¸ Ñ‡Ð¸Ñ‚Ð°ÑŽÑ‚ Ð²ÐºÐ»Ð°Ð´ÐºÑƒ Ð¸ ÑÑ‚Ñ€ÐµÐ»ÐºÑƒ Ð² Ð¼Ð¾Ð¼ÐµÐ½Ñ‚ Ð½Ð°Ð¶Ð°Ñ‚Ð¸Ñ, Ð¿Ñ€ÐµÐ¶Ð½Ð¸Ðµ Ð³Ð¾Ð´ÑÑ‚ÑÑ
   final _drops = List<({Object inputs, _Drop drop})?>.filled(2, null);
 
   _Drop _drop(
@@ -424,7 +424,7 @@ class _KequiLiquidBottomNavState extends State<KequiLiquidBottomNav>
     AppHaptics.selection();
   }
 
-  // отмена приходит и на каждое короткое касание: волна только после удержания
+  // Ð¾Ñ‚Ð¼ÐµÐ½Ð° Ð¿Ñ€Ð¸Ñ…Ð¾Ð´Ð¸Ñ‚ Ð¸ Ð½Ð° ÐºÐ°Ð¶Ð´Ð¾Ðµ ÐºÐ¾Ñ€Ð¾Ñ‚ÐºÐ¾Ðµ ÐºÐ°ÑÐ°Ð½Ð¸Ðµ: Ð²Ð¾Ð»Ð½Ð° Ñ‚Ð¾Ð»ÑŒÐºÐ¾ Ð¿Ð¾ÑÐ»Ðµ ÑƒÐ´ÐµÑ€Ð¶Ð°Ð½Ð¸Ñ
   void _grabEnd() {
     if (!_grabbing) return;
     _grabbing = false;
@@ -494,8 +494,8 @@ class _KequiLiquidBottomNavState extends State<KequiLiquidBottomNav>
             );
             final jumpT = _jumpIn.value.clamp(0.0, 1.0);
 
-            // место под стрелку держим на всей вкладке серверов, а не только пока она видна:
-            // она появляется на прокрутке, и лента не должна от неё дёргаться
+            // Ð¼ÐµÑÑ‚Ð¾ Ð¿Ð¾Ð´ ÑÑ‚Ñ€ÐµÐ»ÐºÑƒ Ð´ÐµÑ€Ð¶Ð¸Ð¼ Ð½Ð° Ð²ÑÐµÐ¹ Ð²ÐºÐ»Ð°Ð´ÐºÐµ ÑÐµÑ€Ð²ÐµÑ€Ð¾Ð², Ð° Ð½Ðµ Ñ‚Ð¾Ð»ÑŒÐºÐ¾ Ð¿Ð¾ÐºÐ° Ð¾Ð½Ð° Ð²Ð¸Ð´Ð½Ð°:
+            // Ð¾Ð½Ð° Ð¿Ð¾ÑÐ²Ð»ÑÐµÑ‚ÑÑ Ð½Ð° Ð¿Ñ€Ð¾ÐºÑ€ÑƒÑ‚ÐºÐµ, Ð¸ Ð»ÐµÐ½Ñ‚Ð° Ð½Ðµ Ð´Ð¾Ð»Ð¶Ð½Ð° Ð¾Ñ‚ Ð½ÐµÑ‘ Ð´Ñ‘Ñ€Ð³Ð°Ñ‚ÑŒÑÑ
             final jumpShare = widget.jumpTabIndex == null
                 ? 0.0
                 : 1 - (page - widget.jumpTabIndex!).abs().clamp(0.0, 1.0);
@@ -509,7 +509,7 @@ class _KequiLiquidBottomNavState extends State<KequiLiquidBottomNav>
                   rightSide -
                   _seam * (_count - 1),
             );
-            // ширина берёт и перелёт пружины: выбранная чуть шире нужного, бывшая чуть уже
+            // ÑˆÐ¸Ñ€Ð¸Ð½Ð° Ð±ÐµÑ€Ñ‘Ñ‚ Ð¸ Ð¿ÐµÑ€ÐµÐ»Ñ‘Ñ‚ Ð¿Ñ€ÑƒÐ¶Ð¸Ð½Ñ‹: Ð²Ñ‹Ð±Ñ€Ð°Ð½Ð½Ð°Ñ Ñ‡ÑƒÑ‚ÑŒ ÑˆÐ¸Ñ€Ðµ Ð½ÑƒÐ¶Ð½Ð¾Ð³Ð¾, Ð±Ñ‹Ð²ÑˆÐ°Ñ Ñ‡ÑƒÑ‚ÑŒ ÑƒÐ¶Ðµ
             final widths = [
               for (var i = 0; i < _count; i++)
                 _tabWidth +
@@ -524,8 +524,8 @@ class _KequiLiquidBottomNavState extends State<KequiLiquidBottomNav>
                 FloatingBar.bottomMargin -
                 inset -
                 FloatingBar.height / 2;
-            // за краем на полсклейки: край ещё тянется к ленте, и от спрятанной панели остаётся бугорок в 1-2 dp;
-            // так задумано, на всю склейку он пропадает
+            // Ð·Ð° ÐºÑ€Ð°ÐµÐ¼ Ð½Ð° Ð¿Ð¾Ð»ÑÐºÐ»ÐµÐ¹ÐºÐ¸: ÐºÑ€Ð°Ð¹ ÐµÑ‰Ñ‘ Ñ‚ÑÐ½ÐµÑ‚ÑÑ Ðº Ð»ÐµÐ½Ñ‚Ðµ, Ð¸ Ð¾Ñ‚ ÑÐ¿Ñ€ÑÑ‚Ð°Ð½Ð½Ð¾Ð¹ Ð¿Ð°Ð½ÐµÐ»Ð¸ Ð¾ÑÑ‚Ð°Ñ‘Ñ‚ÑÑ Ð±ÑƒÐ³Ð¾Ñ€Ð¾Ðº Ð² 1-2 dp;
+            // Ñ‚Ð°Ðº Ð·Ð°Ð´ÑƒÐ¼Ð°Ð½Ð¾, Ð½Ð° Ð²ÑÑŽ ÑÐºÐ»ÐµÐ¹ÐºÑƒ Ð¾Ð½ Ð¿Ñ€Ð¾Ð¿Ð°Ð´Ð°ÐµÑ‚
             final centerY =
                 restY +
                 sink *
@@ -536,7 +536,7 @@ class _KequiLiquidBottomNavState extends State<KequiLiquidBottomNav>
                         8);
             final top = centerY - FloatingBar.height / 2;
 
-            // раскладка слева направо, в RTL зеркалим целиком
+            // Ñ€Ð°ÑÐºÐ»Ð°Ð´ÐºÐ° ÑÐ»ÐµÐ²Ð° Ð½Ð°Ð¿Ñ€Ð°Ð²Ð¾, Ð² RTL Ð·ÐµÑ€ÐºÐ°Ð»Ð¸Ð¼ Ñ†ÐµÐ»Ð¸ÐºÐ¾Ð¼
             final centered = (width - stripWidth) / 2;
             final left = math.min(
               math.max(centered, FloatingBar.margin + leftSide),
@@ -545,7 +545,7 @@ class _KequiLiquidBottomNavState extends State<KequiLiquidBottomNav>
             Rect place(double x, double y, double w, double h) =>
                 Rect.fromLTWH(rtl ? width - x - w : x, y, w, h);
 
-            // в настройках к концам ленты пристыкована версия, и концы там внутренние
+            // Ð² Ð½Ð°ÑÑ‚Ñ€Ð¾Ð¹ÐºÐ°Ñ… Ðº ÐºÐ¾Ð½Ñ†Ð°Ð¼ Ð»ÐµÐ½Ñ‚Ñ‹ Ð¿Ñ€Ð¸ÑÑ‚Ñ‹ÐºÐ¾Ð²Ð°Ð½Ð° Ð²ÐµÑ€ÑÐ¸Ñ, Ð¸ ÐºÐ¾Ð½Ñ†Ñ‹ Ñ‚Ð°Ð¼ Ð²Ð½ÑƒÑ‚Ñ€ÐµÐ½Ð½Ð¸Ðµ
             final version = widget.sideDockTabIndex == null
                 ? 0.0
                 : (1 - (page - widget.sideDockTabIndex!).abs()).clamp(0.0, 1.0);
@@ -566,7 +566,7 @@ class _KequiLiquidBottomNavState extends State<KequiLiquidBottomNav>
                     ? _lerp(_inner, _outer, absorbed * (1 - version))
                     : _outer;
               }
-              // выбранная вкладка целиком пилюлей, без углов из-под неё
+              // Ð²Ñ‹Ð±Ñ€Ð°Ð½Ð½Ð°Ñ Ð²ÐºÐ»Ð°Ð´ÐºÐ° Ñ†ÐµÐ»Ð¸ÐºÐ¾Ð¼ Ð¿Ð¸Ð»ÑŽÐ»ÐµÐ¹, Ð±ÐµÐ· ÑƒÐ³Ð»Ð¾Ð² Ð¸Ð·-Ð¿Ð¾Ð´ Ð½ÐµÑ‘
               radii.add((_lerp(l, _outer, ts[i]), _lerp(r, _outer, ts[i])));
               x += widths[i] + _seam;
             }
@@ -579,7 +579,7 @@ class _KequiLiquidBottomNavState extends State<KequiLiquidBottomNav>
               strip.left + 24,
               strip.right - 24,
             );
-            // увеличение не скачком по границе вкладки: за её краем гаснет на ~30 dp
+            // ÑƒÐ²ÐµÐ»Ð¸Ñ‡ÐµÐ½Ð¸Ðµ Ð½Ðµ ÑÐºÐ°Ñ‡ÐºÐ¾Ð¼ Ð¿Ð¾ Ð³Ñ€Ð°Ð½Ð¸Ñ†Ðµ Ð²ÐºÐ»Ð°Ð´ÐºÐ¸: Ð·Ð° ÐµÑ‘ ÐºÑ€Ð°ÐµÐ¼ Ð³Ð°ÑÐ½ÐµÑ‚ Ð½Ð° ~30 dp
             final hovers = [
               for (final r in tabs)
                 grab *
@@ -599,7 +599,7 @@ class _KequiLiquidBottomNavState extends State<KequiLiquidBottomNav>
               var dx = 0.0;
               var dy = 0.0;
               if (grab > 0) {
-                // ближние к пальцу сильнее: сдвиг к нему и чуть вверх
+                // Ð±Ð»Ð¸Ð¶Ð½Ð¸Ðµ Ðº Ð¿Ð°Ð»ÑŒÑ†Ñƒ ÑÐ¸Ð»ÑŒÐ½ÐµÐµ: ÑÐ´Ð²Ð¸Ð³ Ðº Ð½ÐµÐ¼Ñƒ Ð¸ Ñ‡ÑƒÑ‚ÑŒ Ð²Ð²ÐµÑ€Ñ…
                 final d = finger - c;
                 final pull = math.exp(-(d * d) / (2 * 70 * 70));
                 dx += grab * pull * d * 0.12;
@@ -611,7 +611,7 @@ class _KequiLiquidBottomNavState extends State<KequiLiquidBottomNav>
               }
               tabs[i] = tabs[i].translate(dx, dy);
             }
-            // низ бугорка на середине ленты: у края ленты слияние раздуло бы его книзу
+            // Ð½Ð¸Ð· Ð±ÑƒÐ³Ð¾Ñ€ÐºÐ° Ð½Ð° ÑÐµÑ€ÐµÐ´Ð¸Ð½Ðµ Ð»ÐµÐ½Ñ‚Ñ‹: Ñƒ ÐºÑ€Ð°Ñ Ð»ÐµÐ½Ñ‚Ñ‹ ÑÐ»Ð¸ÑÐ½Ð¸Ðµ Ñ€Ð°Ð·Ð´ÑƒÐ»Ð¾ Ð±Ñ‹ ÐµÐ³Ð¾ ÐºÐ½Ð¸Ð·Ñƒ
             final bump = grab > 0.01
                 ? Rect.fromLTRB(
                     finger - 32 * grab,
@@ -627,8 +627,8 @@ class _KequiLiquidBottomNavState extends State<KequiLiquidBottomNav>
               look.plusWidth,
               FloatingBar.height,
             );
-            // втекая, капля сжимается в точку внутри крайней вкладки: остаток 24 на 40
-            // под конец проступал сквозь подложку выбранной вкладки и пропадал рывком
+            // Ð²Ñ‚ÐµÐºÐ°Ñ, ÐºÐ°Ð¿Ð»Ñ ÑÐ¶Ð¸Ð¼Ð°ÐµÑ‚ÑÑ Ð² Ñ‚Ð¾Ñ‡ÐºÑƒ Ð²Ð½ÑƒÑ‚Ñ€Ð¸ ÐºÑ€Ð°Ð¹Ð½ÐµÐ¹ Ð²ÐºÐ»Ð°Ð´ÐºÐ¸: Ð¾ÑÑ‚Ð°Ñ‚Ð¾Ðº 24 Ð½Ð° 40
+            // Ð¿Ð¾Ð´ ÐºÐ¾Ð½ÐµÑ† Ð¿Ñ€Ð¾ÑÑ‚ÑƒÐ¿Ð°Ð» ÑÐºÐ²Ð¾Ð·ÑŒ Ð¿Ð¾Ð´Ð»Ð¾Ð¶ÐºÑƒ Ð²Ñ‹Ð±Ñ€Ð°Ð½Ð½Ð¾Ð¹ Ð²ÐºÐ»Ð°Ð´ÐºÐ¸ Ð¸ Ð¿Ñ€Ð¾Ð¿Ð°Ð´Ð°Ð» Ñ€Ñ‹Ð²ÐºÐ¾Ð¼
             final inside = Rect.fromCenter(
               center: Offset(stripRight - 20, centerY),
               width: 0,
@@ -649,21 +649,21 @@ class _KequiLiquidBottomNavState extends State<KequiLiquidBottomNav>
                     _Look.islandRadius * budScale,
                   );
 
-            // стрелка вытекает из начала ленты так же, как кнопка из её конца
+            // ÑÑ‚Ñ€ÐµÐ»ÐºÐ° Ð²Ñ‹Ñ‚ÐµÐºÐ°ÐµÑ‚ Ð¸Ð· Ð½Ð°Ñ‡Ð°Ð»Ð° Ð»ÐµÐ½Ñ‚Ñ‹ Ñ‚Ð°Ðº Ð¶Ðµ, ÐºÐ°Ðº ÐºÐ½Ð¾Ð¿ÐºÐ° Ð¸Ð· ÐµÑ‘ ÐºÐ¾Ð½Ñ†Ð°
             final jumpOut = Rect.fromLTWH(
               left - look.sideGap - look.jumpWidth,
               restY - FloatingBar.height / 2,
               look.jumpWidth,
               FloatingBar.height,
             );
-            // стрелку в конце убираем совсем, поэтому она уходит за всю склейку:
-            // бугорок от неё тает по пути, а не обрывается в последний кадр
+            // ÑÑ‚Ñ€ÐµÐ»ÐºÑƒ Ð² ÐºÐ¾Ð½Ñ†Ðµ ÑƒÐ±Ð¸Ñ€Ð°ÐµÐ¼ ÑÐ¾Ð²ÑÐµÐ¼, Ð¿Ð¾ÑÑ‚Ð¾Ð¼Ñƒ Ð¾Ð½Ð° ÑƒÑ…Ð¾Ð´Ð¸Ñ‚ Ð·Ð° Ð²ÑÑŽ ÑÐºÐ»ÐµÐ¹ÐºÑƒ:
+            // Ð±ÑƒÐ³Ð¾Ñ€Ð¾Ðº Ð¾Ñ‚ Ð½ÐµÑ‘ Ñ‚Ð°ÐµÑ‚ Ð¿Ð¾ Ð¿ÑƒÑ‚Ð¸, Ð° Ð½Ðµ Ð¾Ð±Ñ€Ñ‹Ð²Ð°ÐµÑ‚ÑÑ Ð² Ð¿Ð¾ÑÐ»ÐµÐ´Ð½Ð¸Ð¹ ÐºÐ°Ð´Ñ€
             final gone =
                 box.maxHeight +
                 FloatingBar.height / 2 +
                 _LiquidBarPainter.poolGoo +
                 8;
-            // когда лента ушла в край, втекать некуда: стрелка уходит в край вслед за ней
+            // ÐºÐ¾Ð³Ð´Ð° Ð»ÐµÐ½Ñ‚Ð° ÑƒÑˆÐ»Ð° Ð² ÐºÑ€Ð°Ð¹, Ð²Ñ‚ÐµÐºÐ°Ñ‚ÑŒ Ð½ÐµÐºÑƒÐ´Ð°: ÑÑ‚Ñ€ÐµÐ»ÐºÐ° ÑƒÑ…Ð¾Ð´Ð¸Ñ‚ Ð² ÐºÑ€Ð°Ð¹ Ð²ÑÐ»ÐµÐ´ Ð·Ð° Ð½ÐµÐ¹
             final intoStrip = Rect.fromCenter(
               center: Offset(left + 20, restY),
               width: 0,
@@ -679,7 +679,7 @@ class _KequiLiquidBottomNavState extends State<KequiLiquidBottomNav>
               jumpLtr.height,
             );
             final jumpScale = jumpLtr.height / FloatingBar.height;
-            // одна стрелка, когда лента ушла в край, круглая с обеих сторон
+            // Ð¾Ð´Ð½Ð° ÑÑ‚Ñ€ÐµÐ»ÐºÐ°, ÐºÐ¾Ð³Ð´Ð° Ð»ÐµÐ½Ñ‚Ð° ÑƒÑˆÐ»Ð° Ð² ÐºÑ€Ð°Ð¹, ÐºÑ€ÑƒÐ³Ð»Ð°Ñ Ñ Ð¾Ð±ÐµÐ¸Ñ… ÑÑ‚Ð¾Ñ€Ð¾Ð½
             final jumpRadii = look.strip
                 ? (_outer * jumpScale, _lerp(_inner, _outer, sink) * jumpScale)
                 : (
@@ -688,16 +688,16 @@ class _KequiLiquidBottomNavState extends State<KequiLiquidBottomNav>
                   );
 
             final sideContent = FloatingBar.side.value;
-            // плитка проверки встаёт на место кнопки: сначала кнопка втекает в ленту, потом
-            // выныривают плитки, иначе они наезжают друг на друга
+            // Ð¿Ð»Ð¸Ñ‚ÐºÐ° Ð¿Ñ€Ð¾Ð²ÐµÑ€ÐºÐ¸ Ð²ÑÑ‚Ð°Ñ‘Ñ‚ Ð½Ð° Ð¼ÐµÑÑ‚Ð¾ ÐºÐ½Ð¾Ð¿ÐºÐ¸: ÑÐ½Ð°Ñ‡Ð°Ð»Ð° ÐºÐ½Ð¾Ð¿ÐºÐ° Ð²Ñ‚ÐµÐºÐ°ÐµÑ‚ Ð² Ð»ÐµÐ½Ñ‚Ñƒ, Ð¿Ð¾Ñ‚Ð¾Ð¼
+            // Ð²Ñ‹Ð½Ñ‹Ñ€Ð¸Ð²Ð°ÑŽÑ‚ Ð¿Ð»Ð¸Ñ‚ÐºÐ¸, Ð¸Ð½Ð°Ñ‡Ðµ Ð¾Ð½Ð¸ Ð½Ð°ÐµÐ·Ð¶Ð°ÑŽÑ‚ Ð´Ñ€ÑƒÐ³ Ð½Ð° Ð´Ñ€ÑƒÐ³Ð°
             final sideT = sideContent == null
                 ? 0.0
                 : math.min(
                     _sideIn.value.clamp(0.0, 1.0),
                     ((absorbed - 0.7) / 0.3).clamp(0.0, 1.0),
                   );
-            // версия вытекает из кнопки серверов, как стрелка, проверка из конца ленты,
-            // куда только что втекла кнопка действия
+            // Ð²ÐµÑ€ÑÐ¸Ñ Ð²Ñ‹Ñ‚ÐµÐºÐ°ÐµÑ‚ Ð¸Ð· ÐºÐ½Ð¾Ð¿ÐºÐ¸ ÑÐµÑ€Ð²ÐµÑ€Ð¾Ð², ÐºÐ°Ðº ÑÑ‚Ñ€ÐµÐ»ÐºÐ°, Ð¿Ñ€Ð¾Ð²ÐµÑ€ÐºÐ° Ð¸Ð· ÐºÐ¾Ð½Ñ†Ð° Ð»ÐµÐ½Ñ‚Ñ‹,
+            // ÐºÑƒÐ´Ð° Ñ‚Ð¾Ð»ÑŒÐºÐ¾ Ñ‡Ñ‚Ð¾ Ð²Ñ‚ÐµÐºÐ»Ð° ÐºÐ½Ð¾Ð¿ÐºÐ° Ð´ÐµÐ¹ÑÑ‚Ð²Ð¸Ñ
             final sideTop = restY - FloatingBar.height / 2;
             final sideLOut = Rect.fromLTWH(
               FloatingBar.margin,
@@ -845,7 +845,7 @@ class _KequiLiquidBottomNavState extends State<KequiLiquidBottomNav>
                     ),
                   ),
                 ],
-                // поверх вкладок, но прозрачный: короткое касание по-прежнему достаётся им
+                // Ð¿Ð¾Ð²ÐµÑ€Ñ… Ð²ÐºÐ»Ð°Ð´Ð¾Ðº, Ð½Ð¾ Ð¿Ñ€Ð¾Ð·Ñ€Ð°Ñ‡Ð½Ñ‹Ð¹: ÐºÐ¾Ñ€Ð¾Ñ‚ÐºÐ¾Ðµ ÐºÐ°ÑÐ°Ð½Ð¸Ðµ Ð¿Ð¾-Ð¿Ñ€ÐµÐ¶Ð½ÐµÐ¼Ñƒ Ð´Ð¾ÑÑ‚Ð°Ñ‘Ñ‚ÑÑ Ð¸Ð¼
                 Positioned.fromRect(
                   rect: strip,
                   child: IgnorePointer(ignoring: sink > 0, child: _grabArea),
@@ -860,7 +860,7 @@ class _KequiLiquidBottomNavState extends State<KequiLiquidBottomNav>
                         icon: Icons.arrow_downward_rounded,
                         turns: (_jump?.up ?? false) ? 0.5 : 0,
                         size: 26 * jumpScale,
-                        // значок гаснет раньше плитки, одинокой стрелки не остаётся
+                        // Ð·Ð½Ð°Ñ‡Ð¾Ðº Ð³Ð°ÑÐ½ÐµÑ‚ Ñ€Ð°Ð½ÑŒÑˆÐµ Ð¿Ð»Ð¸Ñ‚ÐºÐ¸, Ð¾Ð´Ð¸Ð½Ð¾ÐºÐ¾Ð¹ ÑÑ‚Ñ€ÐµÐ»ÐºÐ¸ Ð½Ðµ Ð¾ÑÑ‚Ð°Ñ‘Ñ‚ÑÑ
                         opacity: ((jumpT - 0.4) / 0.6).clamp(0.0, 1.0),
                         color: cs.onSecondaryContainer,
                         radius: jumpRadii.$1,
@@ -876,7 +876,7 @@ class _KequiLiquidBottomNavState extends State<KequiLiquidBottomNav>
     );
   }
 
-  // явно, а не Flexible: доля Flex не знает минимума пункта, и узкий ряд переполнялся
+  // ÑÐ²Ð½Ð¾, Ð° Ð½Ðµ Flexible: Ð´Ð¾Ð»Ñ Flex Ð½Ðµ Ð·Ð½Ð°ÐµÑ‚ Ð¼Ð¸Ð½Ð¸Ð¼ÑƒÐ¼Ð° Ð¿ÑƒÐ½ÐºÑ‚Ð°, Ð¸ ÑƒÐ·ÐºÐ¸Ð¹ Ñ€ÑÐ´ Ð¿ÐµÑ€ÐµÐ¿Ð¾Ð»Ð½ÑÐ»ÑÑ
   static List<double> _labelBudgets(List<double> ts, double maxWidth) {
     var fixed = 0.0;
     var openSum = 0.0;
@@ -912,7 +912,7 @@ class _Tab extends StatelessWidget {
   final double labelMax;
   final VoidCallback onTap;
 
-  // под задержанным пальцем значок крупнее, выбор только по отпусканию
+  // Ð¿Ð¾Ð´ Ð·Ð°Ð´ÐµÑ€Ð¶Ð°Ð½Ð½Ñ‹Ð¼ Ð¿Ð°Ð»ÑŒÑ†ÐµÐ¼ Ð·Ð½Ð°Ñ‡Ð¾Ðº ÐºÑ€ÑƒÐ¿Ð½ÐµÐµ, Ð²Ñ‹Ð±Ð¾Ñ€ Ñ‚Ð¾Ð»ÑŒÐºÐ¾ Ð¿Ð¾ Ð¾Ñ‚Ð¿ÑƒÑÐºÐ°Ð½Ð¸ÑŽ
   final double hover;
 
   @override
@@ -920,7 +920,7 @@ class _Tab extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     const shape = StadiumBorder();
-    // на отдаче пружины t проседает на пару процентов, и без запаса подрезалась последняя буква
+    // Ð½Ð° Ð¾Ñ‚Ð´Ð°Ñ‡Ðµ Ð¿Ñ€ÑƒÐ¶Ð¸Ð½Ñ‹ t Ð¿Ñ€Ð¾ÑÐµÐ´Ð°ÐµÑ‚ Ð½Ð° Ð¿Ð°Ñ€Ñƒ Ð¿Ñ€Ð¾Ñ†ÐµÐ½Ñ‚Ð¾Ð², Ð¸ Ð±ÐµÐ· Ð·Ð°Ð¿Ð°ÑÐ° Ð¿Ð¾Ð´Ñ€ÐµÐ·Ð°Ð»Ð°ÑÑŒ Ð¿Ð¾ÑÐ»ÐµÐ´Ð½ÑÑ Ð±ÑƒÐºÐ²Ð°
     final reveal = (t / 0.9).clamp(0.0, 1.0);
     return Semantics(
       selected: selected,
@@ -930,7 +930,7 @@ class _Tab extends StatelessWidget {
         color: Color.lerp(Colors.transparent, cs.primary, t),
         shape: shape,
         clipBehavior: Clip.antiAlias,
-        // цвет ведём пружиной покадрово, неявная анимация Material отставала бы
+        // Ñ†Ð²ÐµÑ‚ Ð²ÐµÐ´Ñ‘Ð¼ Ð¿Ñ€ÑƒÐ¶Ð¸Ð½Ð¾Ð¹ Ð¿Ð¾ÐºÐ°Ð´Ñ€Ð¾Ð²Ð¾, Ð½ÐµÑÐ²Ð½Ð°Ñ Ð°Ð½Ð¸Ð¼Ð°Ñ†Ð¸Ñ Material Ð¾Ñ‚ÑÑ‚Ð°Ð²Ð°Ð»Ð° Ð±Ñ‹
         animationDuration: Duration.zero,
         child: InkWell(
           onTap: onTap,
@@ -952,7 +952,7 @@ class _Tab extends StatelessWidget {
                       child: Align(
                         alignment: AlignmentDirectional.centerStart,
                         widthFactor: reveal,
-                        // без heightFactor Align растёт до высоты экрана
+                        // Ð±ÐµÐ· heightFactor Align Ñ€Ð°ÑÑ‚Ñ‘Ñ‚ Ð´Ð¾ Ð²Ñ‹ÑÐ¾Ñ‚Ñ‹ ÑÐºÑ€Ð°Ð½Ð°
                         heightFactor: 1,
                         child: Opacity(
                           opacity: t,
@@ -1048,7 +1048,7 @@ class _Drop extends StatelessWidget {
           borderRadius: BorderRadius.circular(radius),
         ),
         onTap: onTap,
-        // значок не вылезает за сужающуюся плитку
+        // Ð·Ð½Ð°Ñ‡Ð¾Ðº Ð½Ðµ Ð²Ñ‹Ð»ÐµÐ·Ð°ÐµÑ‚ Ð·Ð° ÑÑƒÐ¶Ð°ÑŽÑ‰ÑƒÑŽÑÑ Ð¿Ð»Ð¸Ñ‚ÐºÑƒ
         child: ClipRect(
           child: Center(
             child: Opacity(
@@ -1120,11 +1120,11 @@ class _LiquidBarPainter extends CustomPainter {
   final Rect finger;
   final double fingerGoo;
   final double dpr;
-  // боковая лента: радиусы концов сверху и снизу, края экрана под ней нет
+  // Ð±Ð¾ÐºÐ¾Ð²Ð°Ñ Ð»ÐµÐ½Ñ‚Ð°: Ñ€Ð°Ð´Ð¸ÑƒÑÑ‹ ÐºÐ¾Ð½Ñ†Ð¾Ð² ÑÐ²ÐµÑ€Ñ…Ñƒ Ð¸ ÑÐ½Ð¸Ð·Ñƒ, ÐºÑ€Ð°Ñ ÑÐºÑ€Ð°Ð½Ð° Ð¿Ð¾Ð´ Ð½ÐµÐ¹ Ð½ÐµÑ‚
   final bool vertical;
 
-  // перемычка есть, только пока капля втекает или вытекает: в покое шов виден,
-  // а втёкшая не должна выпирать из конца ленты
+  // Ð¿ÐµÑ€ÐµÐ¼Ñ‹Ñ‡ÐºÐ° ÐµÑÑ‚ÑŒ, Ñ‚Ð¾Ð»ÑŒÐºÐ¾ Ð¿Ð¾ÐºÐ° ÐºÐ°Ð¿Ð»Ñ Ð²Ñ‚ÐµÐºÐ°ÐµÑ‚ Ð¸Ð»Ð¸ Ð²Ñ‹Ñ‚ÐµÐºÐ°ÐµÑ‚: Ð² Ð¿Ð¾ÐºÐ¾Ðµ ÑˆÐ¾Ð² Ð²Ð¸Ð´ÐµÐ½,
+  // Ð° Ð²Ñ‚Ñ‘ÐºÑˆÐ°Ñ Ð½Ðµ Ð´Ð¾Ð»Ð¶Ð½Ð° Ð²Ñ‹Ð¿Ð¸Ñ€Ð°Ñ‚ÑŒ Ð¸Ð· ÐºÐ¾Ð½Ñ†Ð° Ð»ÐµÐ½Ñ‚Ñ‹
   static double _gooFor(double t) =>
       _goo * (t / 0.25).clamp(0.0, 1.0) * ((1 - t) / 0.15).clamp(0.0, 1.0);
 
@@ -1151,7 +1151,7 @@ class _LiquidBarPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // втекая, капля перекрашивается в цвет ленты
+    // Ð²Ñ‚ÐµÐºÐ°Ñ, ÐºÐ°Ð¿Ð»Ñ Ð¿ÐµÑ€ÐµÐºÑ€Ð°ÑˆÐ¸Ð²Ð°ÐµÑ‚ÑÑ Ð² Ñ†Ð²ÐµÑ‚ Ð»ÐµÐ½Ñ‚Ñ‹
     final budColor = Color.lerp(
       this.budColor,
       baseColor,
@@ -1237,7 +1237,7 @@ class _LiquidBarPainter extends CustomPainter {
     ]) {
       shader.setFloat(i++, v);
     }
-    // холст начинается по верху ленты, а бугорок под пальцем и приподнятые вкладки выше него
+    // Ñ…Ð¾Ð»ÑÑ‚ Ð½Ð°Ñ‡Ð¸Ð½Ð°ÐµÑ‚ÑÑ Ð¿Ð¾ Ð²ÐµÑ€Ñ…Ñƒ Ð»ÐµÐ½Ñ‚Ñ‹, Ð° Ð±ÑƒÐ³Ð¾Ñ€Ð¾Ðº Ð¿Ð¾Ð´ Ð¿Ð°Ð»ÑŒÑ†ÐµÐ¼ Ð¸ Ð¿Ñ€Ð¸Ð¿Ð¾Ð´Ð½ÑÑ‚Ñ‹Ðµ Ð²ÐºÐ»Ð°Ð´ÐºÐ¸ Ð²Ñ‹ÑˆÐµ Ð½ÐµÐ³Ð¾
     canvas.drawRect(
       vertical
           ? (Offset.zero & size).inflate(40)

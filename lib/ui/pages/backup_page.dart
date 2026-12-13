@@ -1,7 +1,8 @@
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:kequi/kequi.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/desktop_shell.dart';
 import '../../core/models.dart';
 import '../../core/nearby_controller.dart';
@@ -15,7 +16,8 @@ class BackupPage extends StatelessWidget {
   final NearbyController controller;
 
   Future<void> _pickDefaultBackupDir() async {
-    final dir = await FilePicker.platform.getDirectoryPath();
+    final uri = await FilePicker.pickDirectory();
+    final dir = uri?.toFilePath();
     if (dir == null || dir.isEmpty) return;
     controller.saveBackupSettings(
       controller.backupSettings.copyWith(savePath: dir),
@@ -23,7 +25,8 @@ class BackupPage extends StatelessWidget {
   }
 
   Future<void> _pickBindingDir(SyncBinding binding) async {
-    final dir = await FilePicker.platform.getDirectoryPath();
+    final uri = await FilePicker.pickDirectory();
+    final dir = uri?.toFilePath();
     if (dir == null || dir.isEmpty) return;
     controller.updateBindingSavePath(binding.bindingId, dir);
   }
@@ -36,6 +39,7 @@ class BackupPage extends StatelessWidget {
         final backup = controller.backupSettings;
         final theme = Theme.of(context);
         final cs = theme.colorScheme;
+        final tr = AppStrings.of(context);
 
         return Scaffold(
           backgroundColor: cs.surface,
@@ -45,12 +49,12 @@ class BackupPage extends StatelessWidget {
             elevation: 0,
             toolbarHeight: 64,
             leading: IconButton(
-              tooltip: 'Назад',
+              tooltip: tr.back,
               icon: const Icon(Icons.arrow_back_rounded),
               onPressed: () => Navigator.of(context).maybePop(),
             ),
             title: Text(
-              'Синхронизация и бэкап',
+              tr.backupTitle,
               style: theme.textTheme.headlineSmall?.copyWith(
                 fontWeight: FontWeight.w400,
                 fontSize: 22,
@@ -93,7 +97,7 @@ class BackupPage extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Резервное копирование с Android и ПК',
+                                  tr.backupEnableTitle,
                                   style: theme.textTheme.titleSmall?.copyWith(
                                     fontWeight: FontWeight.w600,
                                     fontSize: 15,
@@ -101,7 +105,7 @@ class BackupPage extends StatelessWidget {
                                 ),
                                 const SizedBox(height: 3),
                                 Text(
-                                  'Привяжите устройства один раз, чтобы автоматически сохранять фото и файлы в выбранную папку по локальной сети.',
+                                  tr.backupEnableSubtitle,
                                   style: theme.textTheme.bodySmall?.copyWith(
                                     color: cs.onSurfaceVariant,
                                   ),
@@ -122,8 +126,8 @@ class BackupPage extends StatelessWidget {
                             ),
                             label: Text(
                               controller.pairingScanning
-                                  ? 'Остановить'
-                                  : 'Привязать',
+                                  ? tr.stopPairingAction
+                                  : tr.pairDeviceAction,
                             ),
                           ),
                         ],

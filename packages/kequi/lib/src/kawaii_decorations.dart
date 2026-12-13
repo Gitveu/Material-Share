@@ -1,8 +1,8 @@
-import 'dart:math' as math;
+﻿import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:material_color_utilities/material_color_utilities.dart' as mcu;
 
 import 'on_screen.dart';
@@ -211,7 +211,7 @@ class _KawaiiOverlayState extends State<KawaiiOverlay> {
       canvas.restore();
     }
 
-    // полупрозрачность стикеров запекается в ячейку атласа, чтобы в каждом кадре обойтись без saveLayer
+    // Ð¿Ð¾Ð»ÑƒÐ¿Ñ€Ð¾Ð·Ñ€Ð°Ñ‡Ð½Ð¾ÑÑ‚ÑŒ ÑÑ‚Ð¸ÐºÐµÑ€Ð¾Ð² Ð·Ð°Ð¿ÐµÐºÐ°ÐµÑ‚ÑÑ Ð² ÑÑ‡ÐµÐ¹ÐºÑƒ Ð°Ñ‚Ð»Ð°ÑÐ°, Ñ‡Ñ‚Ð¾Ð±Ñ‹ Ð² ÐºÐ°Ð¶Ð´Ð¾Ð¼ ÐºÐ°Ð´Ñ€Ðµ Ð¾Ð±Ð¾Ð¹Ñ‚Ð¸ÑÑŒ Ð±ÐµÐ· saveLayer
     final stickerLayerPaint = Paint()
       ..color = const Color.fromRGBO(0, 0, 0, 0.86);
     const layerBounds = Rect.fromLTRB(-1.55, -1.55, 1.55, 1.55);

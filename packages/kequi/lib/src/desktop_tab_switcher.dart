@@ -1,13 +1,13 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 
 import 'expressive.dart';
 
-// как IndexedStack: живут все три, скрытые не рисуются и не ловят нажатия и фокус;
-// тикеры у скрытых стоят, иначе гифки подписок крутятся и на чужой вкладке
+// ÐºÐ°Ðº IndexedStack: Ð¶Ð¸Ð²ÑƒÑ‚ Ð²ÑÐµ Ñ‚Ñ€Ð¸, ÑÐºÑ€Ñ‹Ñ‚Ñ‹Ðµ Ð½Ðµ Ñ€Ð¸ÑÑƒÑŽÑ‚ÑÑ Ð¸ Ð½Ðµ Ð»Ð¾Ð²ÑÑ‚ Ð½Ð°Ð¶Ð°Ñ‚Ð¸Ñ Ð¸ Ñ„Ð¾ÐºÑƒÑ;
+// Ñ‚Ð¸ÐºÐµÑ€Ñ‹ Ñƒ ÑÐºÑ€Ñ‹Ñ‚Ñ‹Ñ… ÑÑ‚Ð¾ÑÑ‚, Ð¸Ð½Ð°Ñ‡Ðµ Ð³Ð¸Ñ„ÐºÐ¸ Ð¿Ð¾Ð´Ð¿Ð¸ÑÐ¾Ðº ÐºÑ€ÑƒÑ‚ÑÑ‚ÑÑ Ð¸ Ð½Ð° Ñ‡ÑƒÐ¶Ð¾Ð¹ Ð²ÐºÐ»Ð°Ð´ÐºÐµ
 class KequiDesktopTabSwitcher extends StatefulWidget {
   const KequiDesktopTabSwitcher({
     super.key,
@@ -21,11 +21,11 @@ class KequiDesktopTabSwitcher extends StatefulWidget {
   final int index;
   final List<Widget> children;
 
-  // Skia на Windows собирает шейдеры при первом показе и не хранит их между запусками: первый заход на подписки
-  // стоил 75 мс растра посреди перехода, поэтому скрытые вкладки заранее рисуются под текущей
+  // Skia Ð½Ð° Windows ÑÐ¾Ð±Ð¸Ñ€Ð°ÐµÑ‚ ÑˆÐµÐ¹Ð´ÐµÑ€Ñ‹ Ð¿Ñ€Ð¸ Ð¿ÐµÑ€Ð²Ð¾Ð¼ Ð¿Ð¾ÐºÐ°Ð·Ðµ Ð¸ Ð½Ðµ Ñ…Ñ€Ð°Ð½Ð¸Ñ‚ Ð¸Ñ… Ð¼ÐµÐ¶Ð´Ñƒ Ð·Ð°Ð¿ÑƒÑÐºÐ°Ð¼Ð¸: Ð¿ÐµÑ€Ð²Ñ‹Ð¹ Ð·Ð°Ñ…Ð¾Ð´ Ð½Ð° Ð¿Ð¾Ð´Ð¿Ð¸ÑÐºÐ¸
+  // ÑÑ‚Ð¾Ð¸Ð» 75 Ð¼Ñ Ñ€Ð°ÑÑ‚Ñ€Ð° Ð¿Ð¾ÑÑ€ÐµÐ´Ð¸ Ð¿ÐµÑ€ÐµÑ…Ð¾Ð´Ð°, Ð¿Ð¾ÑÑ‚Ð¾Ð¼Ñƒ ÑÐºÑ€Ñ‹Ñ‚Ñ‹Ðµ Ð²ÐºÐ»Ð°Ð´ÐºÐ¸ Ð·Ð°Ñ€Ð°Ð½ÐµÐµ Ñ€Ð¸ÑÑƒÑŽÑ‚ÑÑ Ð¿Ð¾Ð´ Ñ‚ÐµÐºÑƒÑ‰ÐµÐ¹
   final Duration? warmUpAfter;
 
-  // в трее окна не видно, и тогда прогоняются ещё и позы самого перехода
+  // Ð² Ñ‚Ñ€ÐµÐµ Ð¾ÐºÐ½Ð° Ð½Ðµ Ð²Ð¸Ð´Ð½Ð¾, Ð¸ Ñ‚Ð¾Ð³Ð´Ð° Ð¿Ñ€Ð¾Ð³Ð¾Ð½ÑÑŽÑ‚ÑÑ ÐµÑ‰Ñ‘ Ð¸ Ð¿Ð¾Ð·Ñ‹ ÑÐ°Ð¼Ð¾Ð³Ð¾ Ð¿ÐµÑ€ÐµÑ…Ð¾Ð´Ð°
   final bool Function()? windowHidden;
 
   final bool Function(Element)? shouldRebuildOnWarmUp;
@@ -51,7 +51,7 @@ class _KequiDesktopTabSwitcherState extends State<KequiDesktopTabSwitcher>
   Timer? _warmTimer;
   Timer? _input;
   bool _pointerListening = false;
-  // стопка одного кадра прогрева снизу вверх, null когда прогрева нет
+  // ÑÑ‚Ð¾Ð¿ÐºÐ° Ð¾Ð´Ð½Ð¾Ð³Ð¾ ÐºÐ°Ð´Ñ€Ð° Ð¿Ñ€Ð¾Ð³Ñ€ÐµÐ²Ð° ÑÐ½Ð¸Ð·Ñƒ Ð²Ð²ÐµÑ€Ñ…, null ÐºÐ¾Ð³Ð´Ð° Ð¿Ñ€Ð¾Ð³Ñ€ÐµÐ²Ð° Ð½ÐµÑ‚
   List<_Under>? _scene;
 
   @override
@@ -93,8 +93,8 @@ class _KequiDesktopTabSwitcherState extends State<KequiDesktopTabSwitcher>
       for (var i = 0; i < widget.children.length; i++)
         if (i != current) i,
     ];
-    // под выключенным TickerMode Riverpod 3 держит подписки виджета на паузе, и скрытая вкладка с запуска
-    // показывает загрузку; перестройка читает свежие данные, пауза при этом остаётся
+    // Ð¿Ð¾Ð´ Ð²Ñ‹ÐºÐ»ÑŽÑ‡ÐµÐ½Ð½Ñ‹Ð¼ TickerMode Riverpod 3 Ð´ÐµÑ€Ð¶Ð¸Ñ‚ Ð¿Ð¾Ð´Ð¿Ð¸ÑÐºÐ¸ Ð²Ð¸Ð´Ð¶ÐµÑ‚Ð° Ð½Ð° Ð¿Ð°ÑƒÐ·Ðµ, Ð¸ ÑÐºÑ€Ñ‹Ñ‚Ð°Ñ Ð²ÐºÐ»Ð°Ð´ÐºÐ° Ñ Ð·Ð°Ð¿ÑƒÑÐºÐ°
+    // Ð¿Ð¾ÐºÐ°Ð·Ñ‹Ð²Ð°ÐµÑ‚ Ð·Ð°Ð³Ñ€ÑƒÐ·ÐºÑƒ; Ð¿ÐµÑ€ÐµÑÑ‚Ñ€Ð¾Ð¹ÐºÐ° Ñ‡Ð¸Ñ‚Ð°ÐµÑ‚ ÑÐ²ÐµÐ¶Ð¸Ðµ Ð´Ð°Ð½Ð½Ñ‹Ðµ, Ð¿Ð°ÑƒÐ·Ð° Ð¿Ñ€Ð¸ ÑÑ‚Ð¾Ð¼ Ð¾ÑÑ‚Ð°Ñ‘Ñ‚ÑÑ
     if (widget.shouldRebuildOnWarmUp != null) _rebuildConsumers(hidden.toSet());
     final scenes = <List<_Under>>[
       for (final opacity in const [1.0, 0.5])
@@ -155,8 +155,8 @@ class _KequiDesktopTabSwitcherState extends State<KequiDesktopTabSwitcher>
 
   int _sign(int from, int to) => to > from ? 1 : -1;
 
-  // новая проявляется поверх уходящей, а та гаснет, только когда её уже накрыли;
-  // через ноль, как в спецификации M3, экран 75 мс проваливался в фон и моргал
+  // Ð½Ð¾Ð²Ð°Ñ Ð¿Ñ€Ð¾ÑÐ²Ð»ÑÐµÑ‚ÑÑ Ð¿Ð¾Ð²ÐµÑ€Ñ… ÑƒÑ…Ð¾Ð´ÑÑ‰ÐµÐ¹, Ð° Ñ‚Ð° Ð³Ð°ÑÐ½ÐµÑ‚, Ñ‚Ð¾Ð»ÑŒÐºÐ¾ ÐºÐ¾Ð³Ð´Ð° ÐµÑ‘ ÑƒÐ¶Ðµ Ð½Ð°ÐºÑ€Ñ‹Ð»Ð¸;
+  // Ñ‡ÐµÑ€ÐµÐ· Ð½Ð¾Ð»ÑŒ, ÐºÐ°Ðº Ð² ÑÐ¿ÐµÑ†Ð¸Ñ„Ð¸ÐºÐ°Ñ†Ð¸Ð¸ M3, ÑÐºÑ€Ð°Ð½ 75 Ð¼Ñ Ð¿Ñ€Ð¾Ð²Ð°Ð»Ð¸Ð²Ð°Ð»ÑÑ Ð² Ñ„Ð¾Ð½ Ð¸ Ð¼Ð¾Ñ€Ð³Ð°Ð»
   double _inOpacity(double t) => (t / 0.5).clamp(0.0, 1.0);
   double _fade(double t) => 1 - ((t - 0.5) / 0.3).clamp(0.0, 1.0);
   double _inOffset(double t) => _dir * KequiDesktopTabSwitcher.shift * (1 - t);
@@ -175,7 +175,7 @@ class _KequiDesktopTabSwitcherState extends State<KequiDesktopTabSwitcher>
       _to = widget.index;
       return;
     }
-    // перебили на ходу: всё, что было видно, остаётся под новой как было, иначе вспышка
+    // Ð¿ÐµÑ€ÐµÐ±Ð¸Ð»Ð¸ Ð½Ð° Ñ…Ð¾Ð´Ñƒ: Ð²ÑÑ‘, Ñ‡Ñ‚Ð¾ Ð±Ñ‹Ð»Ð¾ Ð²Ð¸Ð´Ð½Ð¾, Ð¾ÑÑ‚Ð°Ñ‘Ñ‚ÑÑ Ð¿Ð¾Ð´ Ð½Ð¾Ð²Ð¾Ð¹ ÐºÐ°Ðº Ð±Ñ‹Ð»Ð¾, Ð¸Ð½Ð°Ñ‡Ðµ Ð²ÑÐ¿Ñ‹ÑˆÐºÐ°
     final t = _t.value;
     final moving = _under.isNotEmpty;
     _under = [

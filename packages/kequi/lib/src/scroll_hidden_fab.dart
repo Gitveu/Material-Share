@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 
 import 'expressive.dart';
@@ -43,14 +43,14 @@ class _ScrollHiddenFabState extends State<ScrollHiddenFab> {
           _hide();
         case ScrollDirection.forward:
           _show();
-        // idle приходит и на отпускании пальца, по нему кнопка вернулась бы сразу
+        // idle Ð¿Ñ€Ð¸Ñ…Ð¾Ð´Ð¸Ñ‚ Ð¸ Ð½Ð° Ð¾Ñ‚Ð¿ÑƒÑÐºÐ°Ð½Ð¸Ð¸ Ð¿Ð°Ð»ÑŒÑ†Ð°, Ð¿Ð¾ Ð½ÐµÐ¼Ñƒ ÐºÐ½Ð¾Ð¿ÐºÐ° Ð²ÐµÑ€Ð½ÑƒÐ»Ð°ÑÑŒ Ð±Ñ‹ ÑÑ€Ð°Ð·Ñƒ
         case ScrollDirection.idle:
           break;
       }
       return false;
     }
 
-    // у самого верха показываем всегда: после прыжка или фильтра прокрутки вверх уже не будет
+    // Ñƒ ÑÐ°Ð¼Ð¾Ð³Ð¾ Ð²ÐµÑ€Ñ…Ð° Ð¿Ð¾ÐºÐ°Ð·Ñ‹Ð²Ð°ÐµÐ¼ Ð²ÑÐµÐ³Ð´Ð°: Ð¿Ð¾ÑÐ»Ðµ Ð¿Ñ€Ñ‹Ð¶ÐºÐ° Ð¸Ð»Ð¸ Ñ„Ð¸Ð»ÑŒÑ‚Ñ€Ð° Ð¿Ñ€Ð¾ÐºÑ€ÑƒÑ‚ÐºÐ¸ Ð²Ð²ÐµÑ€Ñ… ÑƒÐ¶Ðµ Ð½Ðµ Ð±ÑƒÐ´ÐµÑ‚
     if (notification is ScrollUpdateNotification ||
         notification is ScrollEndNotification) {
       final metrics = notification.metrics;

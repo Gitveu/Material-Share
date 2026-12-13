@@ -513,7 +513,7 @@ class MockNearbyCoreBackend implements NearbyCoreBackend {
         adminMode: false,
         osName: Platform.operatingSystem,
         osVersion: Platform.operatingSystemVersion,
-        appVersion: '1.0.2757',
+        appVersion: '1.0.0',
       );
 
   @override

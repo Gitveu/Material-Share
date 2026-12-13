@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:material_ui/material_ui.dart';
 
 import 'app_theme.dart';
 import 'expressive.dart';
@@ -17,8 +17,8 @@ class KequiNavDestination {
   });
 }
 
-// своя реализация: у NavigationBar во Flutter 3.44 подпись только под иконкой;
-// анимация здесь, а не в пунктах, потому что доля ряда считается из той же величины, что отступы
+// ÑÐ²Ð¾Ñ Ñ€ÐµÐ°Ð»Ð¸Ð·Ð°Ñ†Ð¸Ñ: Ñƒ NavigationBar Ð²Ð¾ Flutter 3.44 Ð¿Ð¾Ð´Ð¿Ð¸ÑÑŒ Ñ‚Ð¾Ð»ÑŒÐºÐ¾ Ð¿Ð¾Ð´ Ð¸ÐºÐ¾Ð½ÐºÐ¾Ð¹;
+// Ð°Ð½Ð¸Ð¼Ð°Ñ†Ð¸Ñ Ð·Ð´ÐµÑÑŒ, Ð° Ð½Ðµ Ð² Ð¿ÑƒÐ½ÐºÑ‚Ð°Ñ…, Ð¿Ð¾Ñ‚Ð¾Ð¼Ñƒ Ñ‡Ñ‚Ð¾ Ð´Ð¾Ð»Ñ Ñ€ÑÐ´Ð° ÑÑ‡Ð¸Ñ‚Ð°ÐµÑ‚ÑÑ Ð¸Ð· Ñ‚Ð¾Ð¹ Ð¶Ðµ Ð²ÐµÐ»Ð¸Ñ‡Ð¸Ð½Ñ‹, Ñ‡Ñ‚Ð¾ Ð¾Ñ‚ÑÑ‚ÑƒÐ¿Ñ‹
 class KequiBottomNav extends StatefulWidget {
   final int index;
   final List<KequiNavDestination> destinations;
@@ -37,7 +37,7 @@ class KequiBottomNav extends StatefulWidget {
 
 class _KequiBottomNavState extends State<KequiBottomNav>
     with TickerProviderStateMixin {
-  // unbounded: пружина должна перелетать за цель
+  // unbounded: Ð¿Ñ€ÑƒÐ¶Ð¸Ð½Ð° Ð´Ð¾Ð»Ð¶Ð½Ð° Ð¿ÐµÑ€ÐµÐ»ÐµÑ‚Ð°Ñ‚ÑŒ Ð·Ð° Ñ†ÐµÐ»ÑŒ
   late List<AnimationController> _ctrls = _createCtrls(
     widget.destinations.length,
   );
@@ -121,7 +121,7 @@ class _KequiBottomNavState extends State<KequiBottomNav>
     );
   }
 
-  // явно, а не Flexible: доля Flex не знает минимума пункта, и узкий ряд переполнялся
+  // ÑÐ²Ð½Ð¾, Ð° Ð½Ðµ Flexible: Ð´Ð¾Ð»Ñ Flex Ð½Ðµ Ð·Ð½Ð°ÐµÑ‚ Ð¼Ð¸Ð½Ð¸Ð¼ÑƒÐ¼Ð° Ð¿ÑƒÐ½ÐºÑ‚Ð°, Ð¸ ÑƒÐ·ÐºÐ¸Ð¹ Ñ€ÑÐ´ Ð¿ÐµÑ€ÐµÐ¿Ð¾Ð»Ð½ÑÐ»ÑÑ
   static List<double> _labelBudgets(List<double> ts, double maxWidth) {
     var fixed = 0.0;
     var openSum = 0.0;
@@ -180,7 +180,7 @@ class _NavItem extends StatelessWidget {
         color: Color.lerp(Colors.transparent, cs.secondaryContainer, tc),
         shape: shape,
         clipBehavior: Clip.antiAlias,
-        // цвет ведём пружиной покадрово, неявная анимация Material отставала бы
+        // Ñ†Ð²ÐµÑ‚ Ð²ÐµÐ´Ñ‘Ð¼ Ð¿Ñ€ÑƒÐ¶Ð¸Ð½Ð¾Ð¹ Ð¿Ð¾ÐºÐ°Ð´Ñ€Ð¾Ð²Ð¾, Ð½ÐµÑÐ²Ð½Ð°Ñ Ð°Ð½Ð¸Ð¼Ð°Ñ†Ð¸Ñ Material Ð¾Ñ‚ÑÑ‚Ð°Ð²Ð°Ð»Ð° Ð±Ñ‹
         animationDuration: Duration.zero,
         child: InkWell(
           onTap: onTap,
@@ -204,7 +204,7 @@ class _NavItem extends StatelessWidget {
                     child: Align(
                       alignment: AlignmentDirectional.centerStart,
                       widthFactor: tc,
-                      // без heightFactor Align растёт до высоты экрана
+                      // Ð±ÐµÐ· heightFactor Align Ñ€Ð°ÑÑ‚Ñ‘Ñ‚ Ð´Ð¾ Ð²Ñ‹ÑÐ¾Ñ‚Ñ‹ ÑÐºÑ€Ð°Ð½Ð°
                       heightFactor: 1,
                       child: Opacity(
                         opacity: tc,

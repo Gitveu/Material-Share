@@ -1,8 +1,8 @@
-import 'package:flutter/material.dart';
+﻿import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
-// не GlobalKey: на кросс-фейде AnimatedSwitcher в дереве два поддерева, и один ключ в двух местах бросает исключение
+// Ð½Ðµ GlobalKey: Ð½Ð° ÐºÑ€Ð¾ÑÑ-Ñ„ÐµÐ¹Ð´Ðµ AnimatedSwitcher Ð² Ð´ÐµÑ€ÐµÐ²Ðµ Ð´Ð²Ð° Ð¿Ð¾Ð´Ð´ÐµÑ€ÐµÐ²Ð°, Ð¸ Ð¾Ð´Ð¸Ð½ ÐºÐ»ÑŽÑ‡ Ð² Ð´Ð²ÑƒÑ… Ð¼ÐµÑÑ‚Ð°Ñ… Ð±Ñ€Ð¾ÑÐ°ÐµÑ‚ Ð¸ÑÐºÐ»ÑŽÑ‡ÐµÐ½Ð¸Ðµ
 class ServerGroupAnchors {
   ServerGroupAnchors._();
 
@@ -16,7 +16,7 @@ class ServerGroupAnchors {
 
   bool _updateScheduled = false;
 
-  // в конце кадра: уведомления прокрутки прилетают и во время layout
+  // Ð² ÐºÐ¾Ð½Ñ†Ðµ ÐºÐ°Ð´Ñ€Ð°: ÑƒÐ²ÐµÐ´Ð¾Ð¼Ð»ÐµÐ½Ð¸Ñ Ð¿Ñ€Ð¾ÐºÑ€ÑƒÑ‚ÐºÐ¸ Ð¿Ñ€Ð¸Ð»ÐµÑ‚Ð°ÑŽÑ‚ Ð¸ Ð²Ð¾ Ð²Ñ€ÐµÐ¼Ñ layout
   void requestUpdate() {
     if (_updateScheduled) return;
     _updateScheduled = true;
@@ -35,7 +35,7 @@ class ServerGroupAnchors {
     double? lowestDy;
     var atEnd = false;
 
-    // с запасом: после прыжка группа стоит ровно на leadingInset
+    // Ñ Ð·Ð°Ð¿Ð°ÑÐ¾Ð¼: Ð¿Ð¾ÑÐ»Ðµ Ð¿Ñ€Ñ‹Ð¶ÐºÐ° Ð³Ñ€ÑƒÐ¿Ð¿Ð° ÑÑ‚Ð¾Ð¸Ñ‚ Ñ€Ð¾Ð²Ð½Ð¾ Ð½Ð° leadingInset
     final threshold = leadingInset + 8;
 
     for (final entry in _anchors.entries) {
@@ -71,8 +71,8 @@ class ServerGroupAnchors {
       }
     }
 
-    // у конца списка короткая последняя группа до верха не доезжает: переход к ней из карусели
-    // иначе тут же откатывался на предыдущую
+    // Ñƒ ÐºÐ¾Ð½Ñ†Ð° ÑÐ¿Ð¸ÑÐºÐ° ÐºÐ¾Ñ€Ð¾Ñ‚ÐºÐ°Ñ Ð¿Ð¾ÑÐ»ÐµÐ´Ð½ÑÑ Ð³Ñ€ÑƒÐ¿Ð¿Ð° Ð´Ð¾ Ð²ÐµÑ€Ñ…Ð° Ð½Ðµ Ð´Ð¾ÐµÐ·Ð¶Ð°ÐµÑ‚: Ð¿ÐµÑ€ÐµÑ…Ð¾Ð´ Ðº Ð½ÐµÐ¹ Ð¸Ð· ÐºÐ°Ñ€ÑƒÑÐµÐ»Ð¸
+    // Ð¸Ð½Ð°Ñ‡Ðµ Ñ‚ÑƒÑ‚ Ð¶Ðµ Ð¾Ñ‚ÐºÐ°Ñ‚Ñ‹Ð²Ð°Ð»ÑÑ Ð½Ð° Ð¿Ñ€ÐµÐ´Ñ‹Ð´ÑƒÑ‰ÑƒÑŽ
     final next = atEnd && lowest != null ? lowest : passed ?? nearest;
     if (next != currentGroup.value) currentGroup.value = next;
   }
@@ -83,7 +83,7 @@ class ServerGroupAnchors {
     _anchors[groupKey] = context;
   }
 
-  // снимаем только свою запись: на кросс-фейде сменщица регистрируется раньше, чем уходящая диспоузится
+  // ÑÐ½Ð¸Ð¼Ð°ÐµÐ¼ Ñ‚Ð¾Ð»ÑŒÐºÐ¾ ÑÐ²Ð¾ÑŽ Ð·Ð°Ð¿Ð¸ÑÑŒ: Ð½Ð° ÐºÑ€Ð¾ÑÑ-Ñ„ÐµÐ¹Ð´Ðµ ÑÐ¼ÐµÐ½Ñ‰Ð¸Ñ†Ð° Ñ€ÐµÐ³Ð¸ÑÑ‚Ñ€Ð¸Ñ€ÑƒÐµÑ‚ÑÑ Ñ€Ð°Ð½ÑŒÑˆÐµ, Ñ‡ÐµÐ¼ ÑƒÑ…Ð¾Ð´ÑÑ‰Ð°Ñ Ð´Ð¸ÑÐ¿Ð¾ÑƒÐ·Ð¸Ñ‚ÑÑ
   void unregister(String groupKey, BuildContext context) {
     if (identical(_anchors[groupKey], context)) _anchors.remove(groupKey);
   }

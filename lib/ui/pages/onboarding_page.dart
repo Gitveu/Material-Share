@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:kequi/kequi.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/models.dart';
 import '../../core/nearby_controller.dart';
 import '../theme.dart';
@@ -45,6 +46,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final acc = widget.controller.account;
+    final tr = AppStrings.of(context);
 
     return Scaffold(
       backgroundColor: cs.surface,
@@ -70,11 +72,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Material Share',
+                            tr.appName,
                             style: theme.textTheme.headlineMedium,
                           ),
                           Text(
-                            'Быстрый обмен файлами, ссылками и сетями Wi-Fi с устройствами рядом',
+                            tr.onboardingSubtitle,
                             style: theme.textTheme.bodyMedium?.copyWith(
                               color: cs.onSurfaceVariant,
                             ),
@@ -85,23 +87,23 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   ],
                 ),
                 const SizedBox(height: ExpressiveSpacing.extraLarge),
-                const ExpressiveSectionHeader(
-                  'Устройство',
+                ExpressiveSectionHeader(
+                  tr.deviceNameTitle,
                   icon: Icons.laptop_rounded,
                 ),
                 ExpressiveCard(
                   child: TextField(
                     controller: _nameCtrl,
                     maxLength: 64,
-                    decoration: const InputDecoration(
-                      labelText: 'Имя этого устройства',
-                      helperText: 'Отображается на устройствах рядом при обмене',
-                      prefixIcon: Icon(Icons.badge_outlined),
+                    decoration: InputDecoration(
+                      labelText: tr.deviceNameTitle,
+                      helperText: tr.deviceNameHint,
+                      prefixIcon: const Icon(Icons.badge_outlined),
                     ),
                   ),
                 ),
-                const ExpressiveSectionHeader(
-                  'Кто может отправлять вам файлы',
+                ExpressiveSectionHeader(
+                  tr.visibilityDropdownHint,
                   icon: Icons.visibility_rounded,
                 ),
                 ExpressiveGroup(
@@ -114,15 +116,15 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     ])
                       ExpressiveActionTile(
                         icon: iconForVisibility(mode.wireName),
-                        title: mode.label,
-                        subtitle: mode.description,
+                        title: tr.visibilityLabel(mode),
+                        subtitle: tr.visibilitySubtitle(mode),
                         selected: _visibility == mode,
                         onTap: () => setState(() => _visibility = mode),
                       ),
                   ],
                 ),
-                const ExpressiveSectionHeader(
-                  'Аккаунт Google (необязательно)',
+                ExpressiveSectionHeader(
+                  tr.onboardingAccountStep,
                   icon: Icons.account_circle_outlined,
                 ),
                 ExpressiveGroup(
@@ -132,11 +134,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
                           ? Icons.login_rounded
                           : Icons.verified_user_rounded,
                       title: acc == null
-                          ? 'Войти в аккаунт Google'
+                          ? tr.signInGoogleTitle
                           : acc.displayName,
-                      subtitle: acc == null
-                          ? 'Для автоматического приёма с ваших устройств и обмена с контактами'
-                          : acc.email,
+                      subtitle: acc == null ? tr.onboardingAccountHint : acc.email,
                       accent: ExpressiveAccent.tertiary,
                       onTap: _signIn,
                     ),
@@ -149,7 +149,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     FilledButton.icon(
                       onPressed: _finish,
                       icon: const Icon(Icons.arrow_forward_rounded),
-                      label: const Text('Начать работу'),
+                      label: Text(tr.onboardingFinish),
                     ),
                   ],
                 ),

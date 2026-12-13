@@ -6,13 +6,14 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
-import 'package:local_notifier/local_notifier.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import 'package:tray_manager/tray_manager.dart';
+import 'package:tray_manager/tray_manager.dart' as tray;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'app_strings.dart';
 import 'models.dart';
 
 /// Cross-platform desktop shell (Windows, Linux, macOS):
@@ -20,8 +21,8 @@ import 'models.dart';
 /// - OS autostart (`HKCU\Run`, XDG autostart `.desktop`, macOS `LaunchAgents`)
 /// - Windows Explorer context menu (`HKCU\Software\Classes\*\shell\QuickShare`)
 /// - Single-instance loopback IPC forwarding CLI file arguments to running app
-/// - Interactive native notifications (`local_notifier`)
-class DesktopShell with WindowListener, TrayListener {
+/// - Interactive native notifications (`flutter_local_notifications`)
+class DesktopShell {
   DesktopShell._();
 
   static final DesktopShell instance = DesktopShell._();
@@ -30,11 +31,22 @@ class DesktopShell with WindowListener, TrayListener {
     'dev.materialshare/windows_shell',
   );
 
+  static Window? _window;
+  static tray.TrayIcon? _trayIcon;
+  static tray.Menu? _trayMenu;
+
+  static final FlutterLocalNotificationsPlugin _notifications =
+      FlutterLocalNotificationsPlugin();
+  static bool _notificationsInitialized = false;
+  static int _nextNotificationId = 1;
+  static final Map<int, VoidCallback> _notificationCallbacks = {};
+
   static bool _windowInitialized = false;
   static bool _trayInitialized = false;
   static bool _minimizeToTray = true;
   static bool _quitting = false;
   static VisibilityMode _currentVisibility = VisibilityMode.everyone;
+  static String _localeMode = 'system';
 
   static ServerSocket? _ipcServer;
   static File? _ipcLockFile;
@@ -161,31 +173,63 @@ class DesktopShell with WindowListener, TrayListener {
     if (_windowInitialized || !_isDesktop) return;
     _windowInitialized = true;
     try {
-      await windowManager.ensureInitialized();
-      windowManager.addListener(instance);
-      const options = WindowOptions(
-        size: Size(1020, 700),
-        minimumSize: Size(720, 520),
-        center: true,
-        title: 'Material Share',
-      );
-      await windowManager.waitUntilReadyToShow(options, () async {
+      final window = WindowManager.instance.getCurrent();
+      if (window != null) {
+        _window = window;
+        window.title = 'Material Share';
+        window.setSize(const Size(1020, 700).toNative(), false);
+        window.minimumSize = const Size(720, 520).toNative();
+        window.center();
+        window.addListener((event) {
+          if (event is WindowCloseRequestedEvent &&
+              !_quitting &&
+              _minimizeToTray) {
+            event.request.cancel();
+            window.hide();
+            _onWindowVisibilityChanged?.call(false);
+            Timer(const Duration(milliseconds: 250), () {
+              unawaited(trimMemory());
+            });
+          }
+        });
         if (startMinimized) {
-          await windowManager.hide();
+          window.hide();
         } else {
-          await windowManager.show();
-          await windowManager.focus();
+          window.show();
+          window.focus();
         }
-      });
+      }
     } catch (_) {
       // Ignore in headless / widget test environments
     }
 
     try {
-      await localNotifier.setup(
-        appName: 'Material Share',
-        shortcutPolicy: ShortcutPolicy.requireCreate,
+      const initSettings = InitializationSettings(
+        macOS: DarwinInitializationSettings(
+          requestAlertPermission: true,
+          requestSoundPermission: true,
+          requestBadgePermission: false,
+        ),
+        linux: LinuxInitializationSettings(
+          defaultActionName: 'Открыть Material Share',
+        ),
+        windows: WindowsInitializationSettings(
+          appName: 'Material Share',
+          appUserModelId: 'Gitveu.MaterialShare.Desktop',
+          guid: '7a1e6b24-8e6a-47f2-9d1c-4c129d3b82a4',
+        ),
       );
+      await _notifications.initialize(
+        settings: initSettings,
+        onDidReceiveNotificationResponse: (response) {
+          final id = response.id;
+          if (id != null) {
+            final cb = _notificationCallbacks.remove(id);
+            cb?.call();
+          }
+        },
+      );
+      _notificationsInitialized = true;
     } catch (_) {}
   }
 
@@ -214,6 +258,7 @@ class DesktopShell with WindowListener, TrayListener {
   static Future<void> configureTray({
     required bool minimizeToTray,
     required VisibilityMode visibility,
+    String localeMode = 'system',
     required VoidCallback onShow,
     required ValueChanged<VisibilityMode> onSetVisibility,
     required VoidCallback onTempEveryone,
@@ -227,25 +272,56 @@ class DesktopShell with WindowListener, TrayListener {
     _onQuit = onQuit;
     _onWindowVisibilityChanged = onWindowVisibilityChanged;
     _currentVisibility = visibility;
+    _localeMode = localeMode;
     await setMinimizeToTray(minimizeToTray);
 
     try {
       if (!_trayInitialized) {
-        _trayInitialized = true;
-        trayManager.addListener(instance);
-        final iconPath = _resolveTrayIconPath();
-        await trayManager.setIcon(iconPath);
+        final icon = tray.TrayIcon.create();
+        if (icon != null) {
+          _trayInitialized = true;
+          _trayIcon = icon;
+          icon.icon = _loadTrayImage();
+          icon.setContextMenuTrigger(
+            Platform.isWindows
+                ? tray.ContextMenuTrigger.none
+                : tray.ContextMenuTrigger.rightClicked,
+          );
+          icon.addListener((event) {
+            if (event is tray.TrayIconClickedEvent) {
+              _onShow?.call();
+            } else if (event is tray.TrayIconRightClickedEvent &&
+                Platform.isWindows) {
+              unawaited(_popupNativeWindowsTrayMenu());
+            }
+          });
+          icon.setVisible(true);
+        }
       }
-      await updateTrayMenu(visibility);
+      await updateTrayMenu(visibility, localeMode: localeMode);
     } catch (_) {
       // Ignore when desktop environment has no tray support
     }
   }
 
+  static tray.Image? _loadTrayImage() {
+    final path = _resolveTrayIconPath();
+    if (File(path).existsSync()) {
+      final img = tray.Image.fromFile(path);
+      if (img != null) return img;
+    }
+    return tray.ImageAsset.fromAsset(
+      Platform.isWindows
+          ? 'assets/icons/app_icon.ico'
+          : 'assets/icons/app_icon.png',
+    );
+  }
+
   static String _resolveTrayIconPath() {
+    final exeDir = p.dirname(Platform.resolvedExecutable);
     if (Platform.isWindows) {
       final abs = p.join(
-        p.dirname(Platform.resolvedExecutable),
+        exeDir,
         'data',
         'flutter_assets',
         'assets',
@@ -255,85 +331,137 @@ class DesktopShell with WindowListener, TrayListener {
       if (File(abs).existsSync()) return abs;
       return 'assets/icons/app_icon.ico';
     }
+    final absPng = p.join(
+      exeDir,
+      'data',
+      'flutter_assets',
+      'assets',
+      'icons',
+      'app_icon.png',
+    );
+    if (File(absPng).existsSync()) return absPng;
     return 'assets/icons/app_icon.png';
   }
 
-  static Future<void> updateTrayMenu(VisibilityMode visibility) async {
+  static void _addMenuAction(
+    tray.Menu menu, {
+    required String label,
+    required String actionKey,
+    bool checkbox = false,
+    bool checked = false,
+  }) {
+    final item = tray.MenuItem.createWithLabelAndType(
+      label,
+      checkbox ? tray.MenuItemType.checkbox : tray.MenuItemType.normal,
+    );
+    if (item == null) return;
+    if (checkbox) {
+      item.state =
+          checked ? tray.MenuItemState.checked : tray.MenuItemState.unchecked;
+    }
+    item.addListener((event) {
+      if (event is tray.MenuItemClickedEvent) {
+        _handleTrayAction(actionKey);
+      }
+    });
+    menu.addItem(item);
+  }
+
+  static Future<void> updateTrayMenu(
+    VisibilityMode visibility, {
+    String? localeMode,
+  }) async {
     _currentVisibility = visibility;
-    if (!_isDesktop || !_trayInitialized) return;
+    if (localeMode != null) {
+      _localeMode = localeMode;
+    }
+    if (!_isDesktop || !_trayInitialized || _trayIcon == null) return;
+    final tr = AppStrings.forMode(_localeMode);
     try {
-      await trayManager.setToolTip('Material Share · ${visibility.label}');
+      _trayIcon!.setTooltip(
+        'Material Share · ${tr.visibilityLabel(visibility)}',
+      );
       // On Windows we render our own themed auto-dismiss native menu via Win32
       // (`_popupNativeWindowsTrayMenu`), so only Linux/macOS need tray_manager's menu.
       if (!Platform.isWindows) {
-        final menu = Menu(
-          items: [
-            MenuItem(key: 'show', label: 'Открыть Material Share'),
-            MenuItem.separator(),
-            MenuItem.checkbox(
-              key: 'vis_everyone',
-              label: 'Все рядом',
-              checked: visibility == VisibilityMode.everyone,
-            ),
-            MenuItem.checkbox(
-              key: 'vis_contacts',
-              label: 'Все контакты',
-              checked: visibility == VisibilityMode.allContacts,
-            ),
-            MenuItem.checkbox(
-              key: 'vis_your_devices',
-              label: 'Ваши устройства',
-              checked: visibility == VisibilityMode.yourDevices,
-            ),
-            MenuItem.checkbox(
-              key: 'vis_no_one',
-              label: 'Скрыто',
-              checked: visibility == VisibilityMode.noOne,
-            ),
-            MenuItem.separator(),
-            MenuItem(key: 'vis_temp_10', label: 'Всем на 10 минут'),
-            MenuItem.separator(),
-            MenuItem(key: 'quit', label: 'Выход'),
-          ],
-        );
-        await trayManager.setContextMenu(menu);
+        final menu = tray.Menu.create();
+        if (menu != null) {
+          _addMenuAction(menu, label: tr.trayOpen, actionKey: 'show');
+          menu.addSeparator();
+          _addMenuAction(
+            menu,
+            label: tr.visibilityLabel(VisibilityMode.everyone),
+            actionKey: 'vis_everyone',
+            checkbox: true,
+            checked: visibility == VisibilityMode.everyone,
+          );
+          _addMenuAction(
+            menu,
+            label: tr.visibilityLabel(VisibilityMode.allContacts),
+            actionKey: 'vis_contacts',
+            checkbox: true,
+            checked: visibility == VisibilityMode.allContacts,
+          );
+          _addMenuAction(
+            menu,
+            label: tr.visibilityLabel(VisibilityMode.yourDevices),
+            actionKey: 'vis_your_devices',
+            checkbox: true,
+            checked: visibility == VisibilityMode.yourDevices,
+          );
+          _addMenuAction(
+            menu,
+            label: tr.visibilityLabel(VisibilityMode.noOne),
+            actionKey: 'vis_no_one',
+            checkbox: true,
+            checked: visibility == VisibilityMode.noOne,
+          );
+          menu.addSeparator();
+          _addMenuAction(menu, label: tr.trayTemp10, actionKey: 'vis_temp_10');
+          menu.addSeparator();
+          _addMenuAction(menu, label: tr.trayQuit, actionKey: 'quit');
+          _trayMenu?.dispose();
+          _trayMenu = menu;
+          _trayIcon!.setContextMenu(menu);
+        }
       }
     } catch (_) {}
   }
 
   static Future<void> _popupNativeWindowsTrayMenu() async {
     final v = _currentVisibility;
+    final tr = AppStrings.forMode(_localeMode);
     final items = <Map<String, Object>>[
-      {'type': 'normal', 'key': 'show', 'label': 'Открыть Material Share'},
+      {'type': 'normal', 'key': 'show', 'label': tr.trayOpen},
       {'type': 'separator'},
       {
         'type': 'checkbox',
         'key': 'vis_everyone',
-        'label': 'Все рядом',
+        'label': tr.visibilityLabel(VisibilityMode.everyone),
         'checked': v == VisibilityMode.everyone,
       },
       {
         'type': 'checkbox',
         'key': 'vis_contacts',
-        'label': 'Все контакты',
+        'label': tr.visibilityLabel(VisibilityMode.allContacts),
         'checked': v == VisibilityMode.allContacts,
       },
       {
         'type': 'checkbox',
         'key': 'vis_your_devices',
-        'label': 'Ваши устройства',
+        'label': tr.visibilityLabel(VisibilityMode.yourDevices),
         'checked': v == VisibilityMode.yourDevices,
       },
       {
         'type': 'checkbox',
         'key': 'vis_no_one',
-        'label': 'Скрыто',
+        'label': tr.visibilityLabel(VisibilityMode.noOne),
         'checked': v == VisibilityMode.noOne,
       },
       {'type': 'separator'},
-      {'type': 'normal', 'key': 'vis_temp_10', 'label': 'Всем на 10 минут'},
+      {'type': 'normal', 'key': 'vis_temp_10', 'label': tr.trayTemp10},
       {'type': 'separator'},
-      {'type': 'normal', 'key': 'quit', 'label': 'Выход'},
+      {'type': 'normal', 'key': 'quit', 'label': tr.trayQuit},
     ];
     try {
       final chosen = await _windowsChannel.invokeMethod<String>(
@@ -344,26 +472,25 @@ class DesktopShell with WindowListener, TrayListener {
         _handleTrayAction(chosen);
       }
     } catch (_) {
-      await trayManager.popUpContextMenu();
+      _trayIcon?.openContextMenu();
     }
   }
 
   static Future<void> setMinimizeToTray(bool enabled) async {
     _minimizeToTray = enabled;
-    if (!_isDesktop || !_windowInitialized) return;
-    try {
-      await windowManager.setPreventClose(enabled);
-    } catch (_) {}
   }
 
   static Future<void> showAndFocus() async {
     if (!_isDesktop || !_windowInitialized) return;
     try {
-      if (await windowManager.isMinimized()) {
-        await windowManager.restore();
+      final window = _window ?? WindowManager.instance.getCurrent();
+      if (window != null) {
+        if (window.isMinimized) {
+          window.restore();
+        }
+        window.show();
+        window.focus();
       }
-      await windowManager.show();
-      await windowManager.focus();
       _onWindowVisibilityChanged?.call(true);
     } catch (_) {}
   }
@@ -378,51 +505,17 @@ class DesktopShell with WindowListener, TrayListener {
       }
     } catch (_) {}
     try {
-      await trayManager.destroy();
+      _trayIcon?.setVisible(false);
+      _trayIcon?.dispose();
+      _trayIcon = null;
+      _trayMenu?.dispose();
+      _trayMenu = null;
     } catch (_) {}
     try {
-      await windowManager.setPreventClose(false);
-      await windowManager.destroy();
-    } catch (_) {
-      exit(0);
-    }
-  }
-
-  @override
-  void onWindowClose() async {
-    if (_quitting || !_minimizeToTray) {
-      await quitApp();
-      return;
-    }
-    try {
-      await windowManager.hide();
-      _onWindowVisibilityChanged?.call(false);
-      Timer(const Duration(milliseconds: 250), () {
-        unawaited(trimMemory());
-      });
+      final window = _window ?? WindowManager.instance.getCurrent();
+      window?.close();
     } catch (_) {}
-  }
-
-  @override
-  void onTrayIconMouseDown() {
-    _onShow?.call();
-  }
-
-  @override
-  void onTrayIconRightMouseDown() {
-    if (Platform.isWindows) {
-      unawaited(_popupNativeWindowsTrayMenu());
-    } else {
-      trayManager.popUpContextMenu();
-    }
-  }
-
-  @override
-  void onTrayMenuItemClick(MenuItem menuItem) {
-    final key = menuItem.key;
-    if (key != null) {
-      _handleTrayAction(key);
-    }
+    exit(0);
   }
 
   static void _handleTrayAction(String key) {
@@ -590,13 +683,26 @@ class DesktopShell with WindowListener, TrayListener {
     required String body,
     VoidCallback? onClick,
   }) async {
-    if (!_isDesktop || !_windowInitialized) return;
+    if (!_isDesktop || !_windowInitialized || !_notificationsInitialized) return;
     try {
-      final n = LocalNotification(title: title, body: body);
+      final id = _nextNotificationId++;
       if (onClick != null) {
-        n.onClick = onClick;
+        if (_notificationCallbacks.length > 32) {
+          _notificationCallbacks.remove(_notificationCallbacks.keys.first);
+        }
+        _notificationCallbacks[id] = onClick;
       }
-      await n.show();
+      const details = NotificationDetails(
+        macOS: DarwinNotificationDetails(),
+        linux: LinuxNotificationDetails(),
+        windows: WindowsNotificationDetails(),
+      );
+      await _notifications.show(
+        id: id,
+        title: title,
+        body: body,
+        notificationDetails: details,
+      );
     } catch (_) {}
   }
 

@@ -1,11 +1,11 @@
-import 'dart:ui' as ui;
+﻿import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'kequi_platform.dart';
 import 'shader_asset.dart';
 
-// капля, которая вытекает из одной плашки и раздувается в другую
+// ÐºÐ°Ð¿Ð»Ñ, ÐºÐ¾Ñ‚Ð¾Ñ€Ð°Ñ Ð²Ñ‹Ñ‚ÐµÐºÐ°ÐµÑ‚ Ð¸Ð· Ð¾Ð´Ð½Ð¾Ð¹ Ð¿Ð»Ð°ÑˆÐºÐ¸ Ð¸ Ñ€Ð°Ð·Ð´ÑƒÐ²Ð°ÐµÑ‚ÑÑ Ð² Ð´Ñ€ÑƒÐ³ÑƒÑŽ
 class LiquidBud {
   static ui.FragmentProgram? _program;
   static Future<void>? _loading;
@@ -22,7 +22,7 @@ class LiquidBud {
 
   static ui.FragmentShader? newShader() => _program?.fragmentShader();
 
-  // источник не закрашивается: под ним настоящая плашка, видны только перемычка и капля
+  // Ð¸ÑÑ‚Ð¾Ñ‡Ð½Ð¸Ðº Ð½Ðµ Ð·Ð°ÐºÑ€Ð°ÑˆÐ¸Ð²Ð°ÐµÑ‚ÑÑ: Ð¿Ð¾Ð´ Ð½Ð¸Ð¼ Ð½Ð°ÑÑ‚Ð¾ÑÑ‰Ð°Ñ Ð¿Ð»Ð°ÑˆÐºÐ°, Ð²Ð¸Ð´Ð½Ñ‹ Ñ‚Ð¾Ð»ÑŒÐºÐ¾ Ð¿ÐµÑ€ÐµÐ¼Ñ‹Ñ‡ÐºÐ° Ð¸ ÐºÐ°Ð¿Ð»Ñ
   static void paint(
     Canvas canvas,
     ui.FragmentShader shader, {

@@ -43,7 +43,7 @@ void main() {
 
     final dump = backend.dumpDiagnostics();
     expect(dump, contains('FFI Test PC'));
-    expect(dump, contains('NearbyShare version: 1.0.2757'));
+    expect(dump, contains('NearbyShare version: 1.0.0'));
 
     backend.close();
   });

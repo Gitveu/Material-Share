@@ -1,5 +1,5 @@
-import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'app_theme.dart';
 import 'on_screen.dart';
@@ -14,7 +14,7 @@ class ShapeLoadingIndicator extends StatefulWidget {
 
   static const double containerSize = 48;
 
-  // вытянутые фигуры на 45° вылезают углами за квадрат, отсюда 38 из 48
+  // Ð²Ñ‹Ñ‚ÑÐ½ÑƒÑ‚Ñ‹Ðµ Ñ„Ð¸Ð³ÑƒÑ€Ñ‹ Ð½Ð° 45Â° Ð²Ñ‹Ð»ÐµÐ·Ð°ÑŽÑ‚ ÑƒÐ³Ð»Ð°Ð¼Ð¸ Ð·Ð° ÐºÐ²Ð°Ð´Ñ€Ð°Ñ‚, Ð¾Ñ‚ÑÑŽÐ´Ð° 38 Ð¸Ð· 48
   static const double activeScale = 38 / 48;
 
   final double size;

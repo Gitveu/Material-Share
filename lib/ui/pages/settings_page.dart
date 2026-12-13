@@ -1,9 +1,10 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:kequi/kequi.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/desktop_shell.dart';
 import '../../core/nearby_controller.dart';
 import '../../core/update_service.dart';
@@ -59,19 +60,21 @@ class _SettingsPageState extends State<SettingsPage> {
     try {
       final info = await UpdateService.checkForUpdate(force: true);
       if (!mounted) return;
+      final tr = AppStrings.of(context);
       setState(() {
         _checkingUpdates = false;
         _availableUpdate = info;
-        _updateStatusNote =
-            info == null ? 'Установлена последняя версия ($currentAppVersion)' : null;
+        _updateStatusNote = info == null
+            ? '${tr.latestVersionInstalled} ($currentAppVersion)'
+            : null;
       });
       if (info != null && info.hasNewVersion) {
         await showUpdateDialog(context, info, controller: widget.controller);
       } else {
         LiquidToast.show(
-          const LiquidToast(
+          LiquidToast(
             icon: Icons.check_circle_outline_rounded,
-            message: Text('Установлена последняя версия'),
+            message: Text(tr.latestVersionInstalled),
           ),
         );
       }
@@ -100,30 +103,31 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _editDeviceName(BuildContext context) async {
+    final tr = AppStrings.of(context);
     final ctrl = TextEditingController(
       text: widget.controller.settings.deviceName,
     );
     final res = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Имя устройства'),
+        title: Text(tr.deviceNameDialogTitle),
         content: TextField(
           controller: ctrl,
           autofocus: true,
           maxLength: 64,
-          decoration: const InputDecoration(
-            labelText: 'Имя в Material Share',
+          decoration: InputDecoration(
+            labelText: tr.deviceNameHint,
           ),
           onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Отмена'),
+            child: Text(tr.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-            child: const Text('Сохранить'),
+            child: Text(tr.save),
           ),
         ],
       ),
@@ -135,7 +139,8 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _pickSavePath() async {
-    final dir = await FilePicker.platform.getDirectoryPath();
+    final uri = await FilePicker.pickDirectory();
+    final dir = uri?.toFilePath();
     if (dir != null && dir.isNotEmpty) {
       widget.controller.setSavePath(dir);
     }
@@ -153,10 +158,14 @@ class _SettingsPageState extends State<SettingsPage> {
         final remaining = ctrl.highVisibilityRemaining;
         final theme = Theme.of(context);
         final cs = theme.colorScheme;
+        final tr = AppStrings.of(context);
 
         final visibilitySubtitle = remaining != null
-            ? '${s.visibility.label} · ещё ${remaining.inMinutes}:${(remaining.inSeconds % 60).toString().padLeft(2, '0')}'
-            : s.visibility.description;
+            ? tr.tempEveryoneRemaining(
+                remaining.inMinutes,
+                remaining.inSeconds % 60,
+              )
+            : tr.visibilitySubtitle(s.visibility);
 
         const paletteSeeds = [
           (name: 'Google Blue', argb: 0xFF1A73E8),
@@ -174,12 +183,12 @@ class _SettingsPageState extends State<SettingsPage> {
             elevation: 0,
             toolbarHeight: 64,
             leading: IconButton(
-              tooltip: 'Назад',
+              tooltip: tr.back,
               icon: const Icon(Icons.arrow_back_rounded),
               onPressed: () => Navigator.of(context).maybePop(),
             ),
             title: Text(
-              'Настройки',
+              tr.settingsTitle,
               style: theme.textTheme.headlineSmall?.copyWith(
                 fontWeight: FontWeight.w400,
                 fontSize: 22,
@@ -188,7 +197,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             actions: [
               IconButton(
-                tooltip: 'Состояние сети и диагностика',
+                tooltip: tr.diagnosticsTitle,
                 icon: Icon(
                   Icons.help_outline_rounded,
                   size: 22,
@@ -214,12 +223,12 @@ class _SettingsPageState extends State<SettingsPage> {
                       spacing: 2,
                       children: [
                         _CleanSettingsTile(
-                          title: 'Имя устройства',
+                          title: tr.deviceNameTitle,
                           subtitle: s.deviceName,
                           onTap: () => _editDeviceName(context),
                         ),
                         _CleanSettingsTile(
-                          title: 'Видимость устройства',
+                          title: tr.visibilityTitle,
                           subtitle: visibilitySubtitle,
                           onTap: () => showVisibilityDialog(context, ctrl),
                         ),
@@ -227,23 +236,22 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                     const SizedBox(height: 16),
 
-                    // ---- Group 2: Storage, startup, diagnostics & About ----
+                    // ---- Group 2: Storage, startup, updates & About ----
                     ExpressiveGroup(
                       outerCorner: 18,
                       innerCorner: 4,
                       spacing: 2,
                       children: [
                         _CleanSettingsTile(
-                          title: 'Сохранять полученные файлы в',
+                          title: tr.savePathTitle,
                           subtitle: s.customSavePath.isEmpty
-                              ? 'Загрузки по умолчанию'
+                              ? tr.defaultDownloads
                               : s.customSavePath,
                           onTap: _pickSavePath,
                         ),
                         _CleanSettingsTile(
-                          title: 'Запускать автоматически при входе',
-                          subtitle:
-                              'Быть готовым к приёму файлов после запуска компьютера',
+                          title: tr.launchOnStartupTitle,
+                          subtitle: tr.launchOnStartupSubtitle,
                           trailing: Switch(
                             value: s.launchOnStartup,
                             onChanged: (v) => ctrl.updateSettings(
@@ -255,9 +263,8 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                         ),
                         _CleanSettingsTile(
-                          title: 'Автоприём с ваших устройств',
-                          subtitle:
-                              'Принимать файлы с устройств того же аккаунта без подтверждения',
+                          title: tr.autoAcceptTitle,
+                          subtitle: tr.autoAcceptSubtitle,
                           trailing: Switch(
                             value: s.autoAcceptSelfShare,
                             onChanged: (v) => ctrl.updateSettings(
@@ -271,14 +278,18 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                         ),
                         _CleanSettingsTile(
-                          title: 'Обновления',
+                          title: tr.updatesTitle,
                           subtitle: _checkingUpdates
-                              ? 'Проверка обновлений на GitHub…'
+                              ? tr.checkingUpdates
                               : _availableUpdate != null &&
                                       _availableUpdate!.hasNewVersion
-                                  ? 'Доступна версия ${_availableUpdate!.displayLatestVersion}'
+                                  ? tr.updateAvailableSubtitle(
+                                      _availableUpdate!.displayLatestVersion,
+                                    )
                                   : _updateStatusNote ??
-                                      'Проверить наличие новой версии ($currentAppVersion)',
+                                      tr.checkUpdatesSubtitle(
+                                        currentAppVersion,
+                                      ),
                           trailing: _checkingUpdates
                               ? const SizedBox(
                                   width: 20,
@@ -316,9 +327,10 @@ class _SettingsPageState extends State<SettingsPage> {
                           onTap: _checkForUpdates,
                         ),
                         _CleanSettingsTile(
-                          title: 'О приложении Material Share',
-                          subtitle:
-                              'Версия ${health?.appVersion ?? '1.0.2757.0'}',
+                          title: tr.aboutAppTitle,
+                          subtitle: tr.versionLabel(
+                            health?.appVersion ?? currentAppVersion,
+                          ),
                           trailing: AnimatedRotation(
                             turns: _aboutExpanded ? 0.5 : 0.0,
                             duration: ExpressiveMotion.durationFast,
@@ -334,7 +346,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       ],
                     ),
 
-                    // ---- Expandable Advanced / Account / Theme section ----
+                    // ---- Expandable Advanced / Account / Language / Theme section ----
                     AnimatedCrossFade(
                       duration: ExpressiveMotion.durationDefault,
                       sizeCurve: ExpressiveMotion.emphasized,
@@ -354,9 +366,8 @@ class _SettingsPageState extends State<SettingsPage> {
                               children: [
                                 if (acc == null)
                                   _CleanSettingsTile(
-                                    title: 'Войти в аккаунт Google',
-                                    subtitle:
-                                        'Для «Ваших устройств» и синхронизации сертификатов контактов',
+                                    title: tr.signInGoogleTitle,
+                                    subtitle: tr.signInGoogleSubtitle,
                                     trailing: Icon(
                                       Icons.login_rounded,
                                       size: 20,
@@ -371,11 +382,11 @@ class _SettingsPageState extends State<SettingsPage> {
                                     subtitle: acc.email,
                                     trailing: OutlinedButton(
                                       onPressed: ctrl.signOut,
-                                      child: const Text('Выйти'),
+                                      child: Text(tr.signOut),
                                     ),
                                   ),
                                   _CleanSettingsTile(
-                                    title: 'Синхронизировать сертификаты',
+                                    title: tr.syncCertsTitle,
                                     subtitle:
                                         'PublishDevice / QuerySharedCredentials (nearby.googleapis.com)',
                                     trailing: Icon(
@@ -387,9 +398,8 @@ class _SettingsPageState extends State<SettingsPage> {
                                   ),
                                 ],
                                 _CleanSettingsTile(
-                                  title: 'Уведомления о быстрой передаче рядом',
-                                  subtitle:
-                                      'Реагировать на BLE Fast Initiation поблизости',
+                                  title: tr.bleNotifTitle,
+                                  subtitle: tr.bleNotifSubtitle,
                                   trailing: Switch(
                                     value: s.fastInitiationNotification,
                                     onChanged: (v) => ctrl.updateSettings(
@@ -404,9 +414,8 @@ class _SettingsPageState extends State<SettingsPage> {
                                   ),
                                 ),
                                 _CleanSettingsTile(
-                                  title: 'Сворачивать в системный трей',
-                                  subtitle:
-                                      'Не завершать приём при закрытии окна',
+                                  title: tr.minimizeToTrayTitle,
+                                  subtitle: tr.minimizeToTraySubtitle,
                                   trailing: Switch(
                                     value: s.minimizeToTray,
                                     onChanged: (v) => ctrl.updateSettings(
@@ -421,9 +430,8 @@ class _SettingsPageState extends State<SettingsPage> {
                                 ),
                                 if (Platform.isWindows)
                                   _CleanSettingsTile(
-                                    title: 'Контекстное меню Проводника',
-                                    subtitle:
-                                        'Добавляет «Отправить через Material Share» в меню ПКМ для файлов и папок',
+                                    title: tr.contextMenuTitle,
+                                    subtitle: tr.contextMenuSubtitle,
                                     trailing: Switch(
                                       value: _contextMenuEnabled,
                                       onChanged: _toggleContextMenu,
@@ -452,7 +460,55 @@ class _SettingsPageState extends State<SettingsPage> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          'Тема интерфейса',
+                                          tr.languageTitle,
+                                          style: theme.textTheme.titleSmall
+                                              ?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 15,
+                                            color: cs.onSurface,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 10),
+                                        ExpressiveConnectedButtons<String>(
+                                          selected: s.localeMode,
+                                          onChanged: (lang) =>
+                                              ctrl.updateSettings(
+                                            s.copyWith(localeMode: lang),
+                                          ),
+                                          segments: [
+                                            ExpressiveSegment(
+                                              value: 'system',
+                                              label: tr.languageSystem,
+                                              icon: Icons.translate_rounded,
+                                            ),
+                                            ExpressiveSegment(
+                                              value: 'ru',
+                                              label: tr.languageRussian,
+                                            ),
+                                            ExpressiveSegment(
+                                              value: 'en',
+                                              label: tr.languageEnglish,
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                ExpressiveGroupTile(
+                                  color: cs.surfaceContainer,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 20,
+                                    vertical: 16,
+                                  ),
+                                  child: SizedBox(
+                                    width: double.infinity,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          tr.themeTitle,
                                           style: theme.textTheme.titleSmall
                                               ?.copyWith(
                                             fontWeight: FontWeight.w600,
@@ -467,21 +523,21 @@ class _SettingsPageState extends State<SettingsPage> {
                                               ctrl.updateSettings(
                                             s.copyWith(themeMode: mode),
                                           ),
-                                          segments: const [
+                                          segments: [
                                             ExpressiveSegment(
                                               value: 'system',
-                                              label: 'Системная',
+                                              label: tr.themeSystem,
                                               icon:
                                                   Icons.brightness_auto_rounded,
                                             ),
                                             ExpressiveSegment(
                                               value: 'light',
-                                              label: 'Светлая',
+                                              label: tr.themeLight,
                                               icon: Icons.light_mode_rounded,
                                             ),
                                             ExpressiveSegment(
                                               value: 'dark',
-                                              label: 'Тёмная',
+                                              label: tr.themeDark,
                                               icon: Icons.dark_mode_rounded,
                                             ),
                                           ],
@@ -491,9 +547,8 @@ class _SettingsPageState extends State<SettingsPage> {
                                   ),
                                 ),
                                 _CleanSettingsTile(
-                                  title: 'Динамический цвет системы',
-                                  subtitle:
-                                      'Использовать системный акцент Material You вместо стандартной палитры Material Share',
+                                  title: tr.dynamicColorTitle,
+                                  subtitle: tr.dynamicColorSubtitle,
                                   trailing: Switch(
                                     value: s.useDynamicColor,
                                     onChanged: (v) => ctrl.updateSettings(
@@ -519,7 +574,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          'Акцент палитры',
+                                          tr.paletteAccentTitle,
                                           style: theme.textTheme.titleSmall
                                               ?.copyWith(
                                             fontWeight: FontWeight.w600,
@@ -566,9 +621,8 @@ class _SettingsPageState extends State<SettingsPage> {
                               spacing: 2,
                               children: [
                                 _CleanSettingsTile(
-                                  title: 'История передач',
-                                  subtitle:
-                                      'Полученные и отправленные файлы, ссылки и Wi-Fi',
+                                  title: tr.historyTitle,
+                                  subtitle: tr.historySubtitle,
                                   trailing: Icon(
                                     Icons.chevron_right_rounded,
                                     color: cs.onSurfaceVariant,
@@ -581,9 +635,8 @@ class _SettingsPageState extends State<SettingsPage> {
                                   ),
                                 ),
                                 _CleanSettingsTile(
-                                  title: 'Синхронизация и бэкап',
-                                  subtitle:
-                                      'Привязанные устройства и автосохранение резервных копий',
+                                  title: tr.backupTitle,
+                                  subtitle: tr.backupSubtitle,
                                   trailing: Icon(
                                     Icons.chevron_right_rounded,
                                     color: cs.onSurfaceVariant,
@@ -596,15 +649,14 @@ class _SettingsPageState extends State<SettingsPage> {
                                   ),
                                 ),
                                 _CleanSettingsTile(
-                                  title: 'Экспорт диагностического дампа',
-                                  subtitle:
-                                      'Состояние радио, локальной сети, сертификатов и сессий',
+                                  title: tr.diagnosticsTitle,
+                                  subtitle: tr.diagnosticsSubtitle,
                                   onTap: () =>
                                       showDiagnosticsDialog(context, ctrl),
                                 ),
                                 _CleanSettingsTile(
-                                  title: 'Открыть настройки сети ОС',
-                                  subtitle: 'Проверить Wi-Fi и брандмауэр',
+                                  title: tr.osNetworkSettingsTitle,
+                                  subtitle: tr.osNetworkSettingsSubtitle,
                                   onTap: () =>
                                       DesktopShell.openSystemSettings('network'),
                                 ),
@@ -618,7 +670,7 @@ class _SettingsPageState extends State<SettingsPage> {
                               children: [
                                 _LinkAboutTile(
                                   icon: Icons.person_outline_rounded,
-                                  title: 'Автор',
+                                  title: tr.authorTitle,
                                   subtitle: 'Gitveu · github.com/Gitveu',
                                   onTap: () => DesktopShell.openUrl(
                                     'https://github.com/Gitveu',
@@ -626,15 +678,15 @@ class _SettingsPageState extends State<SettingsPage> {
                                 ),
                                 _LinkAboutTile(
                                   icon: Icons.code_rounded,
-                                  title: 'Репозиторий',
-                                  subtitle: 'github.com/Gitveu/MaterialShare',
+                                  title: tr.repositoryTitle,
+                                  subtitle: 'github.com/Gitveu/Material-Share',
                                   onTap: () => DesktopShell.openUrl(
-                                    'https://github.com/Gitveu/MaterialShare',
+                                    'https://github.com/Gitveu/Material-Share',
                                   ),
                                 ),
                                 _LinkAboutTile(
                                   icon: Icons.palette_outlined,
-                                  title: 'Дизайн-система',
+                                  title: tr.designSystemTitle,
                                   subtitle: 'kequi · Lemonochka/keqdroid',
                                   onTap: () => DesktopShell.openUrl(
                                     'https://github.com/Lemonochka/keqdroid',

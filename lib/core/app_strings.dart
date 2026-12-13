@@ -1,0 +1,409 @@
+import 'dart:ui' show Locale, PlatformDispatcher;
+
+import 'package:material_ui/material_ui.dart';
+
+import 'models.dart';
+
+/// Bilingual (Russian / English) localization with System locale auto-detection.
+///
+/// Controlled via `AppSettings.localeMode`:
+/// - `'system'` — follows OS locale (`ru` -> Russian, any other -> English)
+/// - `'ru'` — Russian
+/// - `'en'` — English
+class AppStrings {
+  const AppStrings._(this.isRu);
+
+  static const AppStrings ru = AppStrings._(true);
+  static const AppStrings en = AppStrings._(false);
+
+  final bool isRu;
+
+  String get languageCode => isRu ? 'ru' : 'en';
+
+  static Locale? localeForMode(String localeMode) => switch (localeMode) {
+        'ru' => const Locale('ru'),
+        'en' => const Locale('en'),
+        _ => null,
+      };
+
+  static bool resolveIsRu(String localeMode) {
+    if (localeMode == 'ru') return true;
+    if (localeMode == 'en') return false;
+    return PlatformDispatcher.instance.locale.languageCode.toLowerCase() ==
+        'ru';
+  }
+
+  static AppStrings forMode(String localeMode) =>
+      resolveIsRu(localeMode) ? ru : en;
+
+  static AppStrings of(BuildContext context) {
+    final locale = Localizations.maybeLocaleOf(context) ??
+        PlatformDispatcher.instance.locale;
+    return locale.languageCode.toLowerCase() == 'ru' ? ru : en;
+  }
+
+  String _t(String ruText, String enText) => isRu ? ruText : enText;
+
+  // ---- Common ----
+  String get appName => 'Material Share';
+  String get cancel => _t('Отмена', 'Cancel');
+  String get close => _t('Закрыть', 'Close');
+  String get save => _t('Сохранить', 'Save');
+  String get done => _t('Готово', 'Done');
+  String get ok => _t('ОК', 'OK');
+  String get copy => _t('Копировать', 'Copy');
+  String get copied => _t('Скопировано', 'Copied');
+  String get openFolder => _t('Открыть папку', 'Open folder');
+  String get openLink => _t('Открыть ссылку', 'Open link');
+  String get open => _t('Открыть', 'Open');
+  String get retry => _t('Повторить', 'Retry');
+  String get clear => _t('Очистить', 'Clear');
+  String get accept => _t('Принять', 'Accept');
+  String get reject => _t('Отклонить', 'Reject');
+  String get send => _t('Отправить', 'Send');
+  String get settings => _t('Настройки', 'Settings');
+  String get signIn => _t('Войти', 'Sign in');
+  String get signOut => _t('Выйти', 'Sign out');
+  String get remove => _t('Удалить', 'Remove');
+  String get back => _t('Назад', 'Back');
+
+  // ---- Visibility modes ----
+  String visibilityLabel(VisibilityMode mode) => switch (mode) {
+        VisibilityMode.everyone => _t('Все рядом', 'Everyone'),
+        VisibilityMode.allContacts => _t('Все контакты', 'Contacts'),
+        VisibilityMode.selectedContacts =>
+          _t('Выбранные контакты', 'Selected contacts'),
+        VisibilityMode.yourDevices => _t('Ваши устройства', 'Your devices'),
+        VisibilityMode.noOne => _t('Скрыто', 'Hidden'),
+      };
+
+  String visibilitySubtitle(VisibilityMode mode) => switch (mode) {
+        VisibilityMode.everyone => _t(
+            'Любое устройство поблизости может делиться с вами',
+            'Anyone nearby can share with you',
+          ),
+        VisibilityMode.allContacts => _t(
+            'Только контакты из вашего аккаунта Google',
+            'Only contacts from your Google account',
+          ),
+        VisibilityMode.selectedContacts => _t(
+            'Только выбранные контакты',
+            'Only chosen contacts',
+          ),
+        VisibilityMode.yourDevices => _t(
+            'Устройства с тем же аккаунтом Google',
+            'Devices signed in to the same Google account',
+          ),
+        VisibilityMode.noOne => _t(
+            'Никто не может найти это устройство',
+            'No one can discover this device',
+          ),
+      };
+
+  String wifiSecurityLabel(WifiSecurityType sec) => switch (sec) {
+        WifiSecurityType.open => _t('Открытая (Open)', 'Open'),
+        WifiSecurityType.psk => 'WPA / WPA2 (PSK)',
+        WifiSecurityType.sae => 'WPA3 (SAE)',
+        WifiSecurityType.wep => 'WEP',
+        WifiSecurityType.unknown => _t('Авто', 'Auto'),
+      };
+
+  String transferStatusLabel(TransferStatus status) => switch (status) {
+        TransferStatus.connecting => _t('Подключение…', 'Connecting…'),
+        TransferStatus.awaitingLocalConfirmation =>
+          _t('Ожидает вашего подтверждения', 'Waiting for your confirmation'),
+        TransferStatus.awaitingRemoteAcceptance =>
+          _t('Ожидает принятия на устройстве…', 'Waiting for recipient…'),
+        TransferStatus.inProgress => _t('Передача…', 'Transferring…'),
+        TransferStatus.complete => _t('Завершено', 'Completed'),
+        TransferStatus.failed => _t('Ошибка передачи', 'Transfer failed'),
+        TransferStatus.rejected => _t('Отклонено', 'Declined'),
+        TransferStatus.cancelled => _t('Отменено', 'Cancelled'),
+        TransferStatus.timedOut => _t('Истекло время ожидания', 'Timed out'),
+        TransferStatus.connectionResponseFailed =>
+          _t('Ошибка ответа соединения', 'Connection response failed'),
+        TransferStatus.mediaUnavailable =>
+          _t('Файл недоступен', 'Media unavailable'),
+        TransferStatus.notEnoughSpace =>
+          _t('Недостаточно места на диске', 'Not enough storage space'),
+        TransferStatus.unsupportedAttachmentType =>
+          _t('Неподдерживаемый тип вложения', 'Unsupported attachment type'),
+        TransferStatus.deviceAuthenticationFailed =>
+          _t('Ошибка проверки устройства', 'Device verification failed'),
+        TransferStatus.incompletePayloads =>
+          _t('Переданы не все файлы', 'Incomplete payloads'),
+        TransferStatus.unknown => _t('Неизвестно', 'Unknown'),
+      };
+
+  // ---- Tray menu ----
+  String get trayOpen => _t('Открыть Material Share', 'Open Material Share');
+  String get trayTemp10 => _t('Всем на 10 минут', 'Everyone for 10 minutes');
+  String get trayQuit => _t('Выход', 'Quit');
+
+  // ---- Share page ----
+  String get readyToReceive => _t('Готов к приёму', 'Ready to receive');
+  String get receivingDisabled => _t('Приём отключён', 'Receiving disabled');
+  String get dropFilesHint => _t(
+        'Перетащите файлы, папки или текст сюда',
+        'Drop files, folders, or text here',
+      );
+  String get dropHereNow => _t('Отпустите, чтобы добавить', 'Drop to attach');
+  String get selectFiles => _t('Выбрать файлы', 'Select files');
+  String get selectFolder => _t('Выбрать папку', 'Select folder');
+  String get shareText => _t('Текст / ссылка', 'Text / link');
+  String get shareWifi => _t('Сеть Wi-Fi', 'Wi-Fi network');
+  String get qrCode => _t('QR-код', 'QR code');
+  String get stopQr => _t('Скрыть QR', 'Hide QR');
+  String get nearbyDevices => _t('Устройства рядом', 'Nearby devices');
+  String get searchingDevices =>
+      _t('Поиск устройств поблизости…', 'Looking for nearby devices…');
+  String get noDevicesHint => _t(
+        'Убедитесь, что на другом устройстве включён Quick Share и оно находится в той же сети Wi-Fi',
+        'Make sure Quick Share is turned on and both devices are on the same Wi-Fi network',
+      );
+  String get qrScanHint => _t(
+        'Наведите камеру телефона на QR-код для мгновенной передачи',
+        'Scan this QR code with your phone camera to transfer immediately',
+      );
+  String get copyQrLink => _t('Копировать ссылку QR', 'Copy QR link');
+  String get qrLinkCopied => _t('Ссылка QR скопирована', 'QR link copied');
+  String get stagingTitle => _t('Готово к отправке', 'Ready to send');
+  String get clearSelection => _t('Очистить', 'Clear');
+  String get sendTo => _t('Отправить', 'Send');
+  String get receivedFrom => _t('Получено от', 'Received from');
+  String get sentTo => _t('Отправлено на', 'Sent to');
+  String get visibilityDropdownHint => _t('Кто может отправлять вам', 'Who can share with you');
+  String get everyoneFor10Min => _t('Всем на 10 мин', 'Everyone for 10 min');
+  String tempEveryoneRemaining(int mins, int secs) => isRu
+      ? 'Всем ещё $mins:${secs.toString().padLeft(2, '0')}'
+      : 'Everyone · $mins:${secs.toString().padLeft(2, '0')} left';
+  String filesCount(int count) => isRu ? '$count файл.' : '$count file(s)';
+  String attachmentsCount(int count) => isRu ? '$count влож.' : '$count item(s)';
+  String get accountTooltip => _t('Аккаунт Google', 'Google account');
+  String get settingsTooltip => _t('Настройки', 'Settings');
+  String get historyTooltip => _t('История передач', 'Transfer history');
+  String get lanDisabledBanner => _t(
+        'Локальная сеть недоступна — подключитесь к Wi-Fi или Ethernet',
+        'Local network unavailable — connect to Wi-Fi or Ethernet',
+      );
+  String get firewallBanner => _t(
+        'Брандмауэр может блокировать входящие подключения Quick Share',
+        'Firewall may block incoming Quick Share connections',
+      );
+  String get noAccountForVisibility => _t(
+        'Для режима «Ваши устройства» и «Контакты» войдите в аккаунт Google',
+        'Sign in to a Google account to use Your devices or Contacts',
+      );
+  String get yourDeviceBadge => _t('Ваше устройство', 'Your device');
+  String get knownContactBadge => _t('Контакт', 'Contact');
+
+  // ---- Settings page ----
+  String get settingsTitle => _t('Настройки', 'Settings');
+  String get deviceNameTitle => _t('Имя устройства', 'Device name');
+  String get deviceNameDialogTitle => _t('Имя устройства', 'Device name');
+  String get deviceNameHint =>
+      _t('Как это устройство увидят другие', 'How nearby devices see you');
+  String get visibilityTitle => _t('Доступность устройства', 'Device visibility');
+  String get savePathTitle =>
+      _t('Сохранять полученные файлы в', 'Save received files to');
+  String get defaultDownloads =>
+      _t('Загрузки по умолчанию', 'Default Downloads folder');
+  String get launchOnStartupTitle =>
+      _t('Запускать автоматически при входе', 'Launch automatically at sign-in');
+  String get launchOnStartupSubtitle => _t(
+        'Быть готовым к приёму файлов после запуска компьютера',
+        'Stay ready to receive files after your computer starts',
+      );
+  String get autoAcceptTitle =>
+      _t('Автоприём с ваших устройств', 'Auto-accept from your devices');
+  String get autoAcceptSubtitle => _t(
+        'Принимать файлы с устройств того же аккаунта без подтверждения',
+        'Automatically accept files from devices on the same account',
+      );
+  String get updatesTitle => _t('Обновления', 'Updates');
+  String get checkingUpdates =>
+      _t('Проверка обновлений на GitHub…', 'Checking GitHub for updates…');
+  String updateAvailableSubtitle(String ver) =>
+      isRu ? 'Доступна версия $ver' : 'Version $ver available';
+  String checkUpdatesSubtitle(String ver) => isRu
+      ? 'Проверить наличие новой версии ($ver)'
+      : 'Check for a new version ($ver)';
+  String get latestVersionInstalled =>
+      _t('Установлена последняя версия', 'You are on the latest version');
+  String get noReleasesYet =>
+      _t('Релизы на GitHub ещё не опубликованы', 'No GitHub releases published yet');
+  String get updateCheckFailed =>
+      _t('Не удалось проверить обновления', 'Failed to check for updates');
+  String get aboutAppTitle =>
+      _t('О приложении Material Share', 'About Material Share');
+  String versionLabel(String v) => isRu ? 'Версия $v' : 'Version $v';
+  String get signInGoogleTitle =>
+      _t('Войти в аккаунт Google', 'Sign in with Google');
+  String get signInGoogleSubtitle => _t(
+        'Для «Ваших устройств» и синхронизации сертификатов контактов',
+        'Enables Your devices and contact certificate sync',
+      );
+  String get syncCertsTitle =>
+      _t('Синхронизировать сертификаты', 'Sync certificates');
+  String get bleNotifTitle => _t(
+        'Уведомления о быстрой передаче рядом',
+        'Nearby share notifications',
+      );
+  String get bleNotifSubtitle => _t(
+        'Реагировать на BLE Fast Initiation поблизости',
+        'Show a notification when a nearby device wants to share',
+      );
+  String get minimizeToTrayTitle =>
+      _t('Сворачивать в системный трей', 'Minimize to system tray');
+  String get minimizeToTraySubtitle => _t(
+        'Не завершать приём при закрытии окна',
+        'Keep receiving files when closing the window',
+      );
+  String get contextMenuTitle =>
+      _t('Контекстное меню Проводника', 'Explorer context menu');
+  String get contextMenuSubtitle => _t(
+        'Добавляет «Отправить через Material Share» в меню ПКМ для файлов и папок',
+        'Adds "Send with Material Share" to the right-click menu for files and folders',
+      );
+  String get languageTitle => _t('Язык интерфейса', 'Interface language');
+  String get languageSystem => _t('Системный', 'System');
+  String get languageRussian => 'Русский';
+  String get languageEnglish => 'English';
+  String get themeTitle => _t('Тема интерфейса', 'Appearance');
+  String get themeSystem => _t('Системная', 'System');
+  String get themeLight => _t('Светлая', 'Light');
+  String get themeDark => _t('Тёмная', 'Dark');
+  String get dynamicColorTitle =>
+      _t('Динамический цвет системы', 'Dynamic system color');
+  String get dynamicColorSubtitle => _t(
+        'Использовать системный акцент Material You вместо стандартной палитры Material Share',
+        'Use the OS Material You accent instead of Material Share palette',
+      );
+  String get paletteAccentTitle => _t('Акцент палитры', 'Palette accent');
+  String get historyTitle => _t('История передач', 'Transfer history');
+  String get historySubtitle => _t(
+        'Полученные и отправленные файлы, ссылки и Wi-Fi',
+        'Received and sent files, links, and Wi-Fi networks',
+      );
+  String get backupTitle => _t('Синхронизация и бэкап', 'Sync & backup');
+  String get backupSubtitle => _t(
+        'Привязанные устройства и автосохранение резервных копий',
+        'Paired devices and automatic backup destination',
+      );
+  String get diagnosticsTitle =>
+      _t('Экспорт диагностического дампа', 'Export diagnostics dump');
+  String get diagnosticsSubtitle => _t(
+        'Состояние радио, локальной сети, сертификатов и сессий',
+        'Radio, local network, certificates, and session state',
+      );
+  String get osNetworkSettingsTitle =>
+      _t('Открыть настройки сети ОС', 'Open OS network settings');
+  String get osNetworkSettingsSubtitle =>
+      _t('Проверить Wi-Fi и брандмауэр', 'Check Wi-Fi and firewall');
+  String get authorTitle => _t('Автор', 'Author');
+  String get repositoryTitle => _t('Репозиторий', 'Repository');
+  String get designSystemTitle => _t('Дизайн-система', 'Design system');
+  String get autostartEnabled =>
+      _t('Автозапуск при входе включён', 'Autostart enabled');
+  String get autostartDisabled =>
+      _t('Автозапуск при входе отключён', 'Autostart disabled');
+  String get contextMenuAdded => _t(
+        'Пункт «Отправить через Material Share» добавлен в Проводник',
+        'Added "Send with Material Share" to Explorer',
+      );
+  String get contextMenuRemoved => _t(
+        'Пункт удалён из контекстного меню Проводника',
+        'Removed from Explorer context menu',
+      );
+  String get selectSaveFolderTitle =>
+      _t('Выберите папку для сохранения файлов', 'Choose folder for saved files');
+
+  // ---- Onboarding page ----
+  String get onboardingTitle =>
+      _t('Добро пожаловать в Material Share', 'Welcome to Material Share');
+  String get onboardingSubtitle => _t(
+        'Быстрый обмен файлами, ссылками и Wi-Fi с Android, Windows, macOS и Linux по протоколу Google Quick Share.',
+        'Fast file, link, and Wi-Fi sharing across Android, Windows, macOS, and Linux via Google Quick Share.',
+      );
+  String get onboardingDeviceStep =>
+      _t('1. Имя этого устройства', '1. Device name');
+  String get onboardingVisibilityStep =>
+      _t('2. Кто может отправлять вам файлы', '2. Who can share with you');
+  String get onboardingAccountStep =>
+      _t('3. Аккаунт Google (необязательно)', '3. Google account (optional)');
+  String get onboardingAccountHint => _t(
+        'Нужен только для «Ваших устройств» и «Контактов». Обмен с «Все рядом» и по QR работает без входа.',
+        'Only required for Your devices and Contacts. Sharing with Everyone or via QR works without signing in.',
+      );
+  String get onboardingFinish => _t('Начать работу', 'Get started');
+
+  // ---- Transfer request dialog ----
+  String get incomingTransferTitle =>
+      _t('Входящая передача', 'Incoming transfer');
+  String incomingFrom(String name) => isRu ? 'От: $name' : 'From: $name';
+  String get pinLabel => _t('Код подтверждения (PIN)', 'Verification PIN');
+  String moreAttachments(int remaining, String totalSize) => isRu
+      ? 'И ещё $remaining влож. · всего $totalSize'
+      : 'And $remaining more item(s) · total $totalSize';
+
+  // ---- History page ----
+  String get historyEmpty => _t('История передач пуста', 'No transfers yet');
+  String get historyEmptySubtitle => _t(
+        'Отправленные и полученные файлы, текст и Wi-Fi появятся здесь',
+        'Sent and received files, text, and Wi-Fi shares will appear here',
+      );
+  String get clearHistoryTooltip => _t('Очистить историю', 'Clear history');
+
+  // ---- Backup page ----
+  String get backupEnableTitle =>
+      _t('Включить автосохранение бэкапов', 'Enable automatic backups');
+  String get backupEnableSubtitle => _t(
+        'Принимать резервные копии с привязанных устройств',
+        'Receive backups from paired devices',
+      );
+  String get backupAutoAcceptTitle =>
+      _t('Принимать бэкапы автоматически', 'Auto-accept backups');
+  String get backupWifiOnlyTitle => _t('Только по Wi-Fi', 'Wi-Fi only');
+  String get backupFolderTitle => _t('Папка для бэкапов', 'Backup folder');
+  String get pairedDevicesTitle =>
+      _t('Привязанные устройства', 'Paired devices');
+  String get noPairedDevices =>
+      _t('Нет привязанных устройств', 'No paired devices yet');
+  String get pairDeviceAction => _t('Привязать устройство', 'Pair device');
+  String get stopPairingAction => _t('Остановить поиск', 'Stop pairing');
+
+  // ---- Update dialog ----
+  String get updateAvailableTitle =>
+      _t('Доступно обновление', 'Update available');
+  String get updateNow => _t('Обновить', 'Update');
+  String get updateDownload => _t('Скачать', 'Download');
+  String get updateLater => _t('Позже', 'Later');
+  String get updateSkip => _t('Пропустить версию', 'Skip this version');
+  String get updateDownloading => _t('Загрузка обновления…', 'Downloading update…');
+  String get updateVerifying =>
+      _t('Проверка подписи Ed25519 и SHA-256…', 'Verifying Ed25519 signature & SHA-256…');
+  String get updateInstalling =>
+      _t('Запуск установщика…', 'Launching installer…');
+  String get updateOpenRelease =>
+      _t('Открыть страницу релиза', 'Open release page');
+
+  // ---- Dialogs (Text / Wi-Fi / Account / Diagnostics) ----
+  String get shareTextDialogTitle =>
+      _t('Отправить текст или ссылку', 'Share text or link');
+  String get textTitleLabel => _t('Заголовок (необязательно)', 'Title (optional)');
+  String get textBodyLabel => _t('Текст или URL', 'Text or URL');
+  String get shareWifiDialogTitle =>
+      _t('Поделиться сетью Wi-Fi', 'Share Wi-Fi network');
+  String get wifiSsidLabel => _t('Имя сети (SSID)', 'Network name (SSID)');
+  String get wifiPasswordLabel => _t('Пароль', 'Password');
+  String get wifiSecurityTitle => _t('Защита', 'Security');
+  String get wifiHiddenLabel => _t('Скрытая сеть', 'Hidden network');
+  String get diagnosticsDialogTitle =>
+      _t('Диагностический дамп', 'Diagnostics dump');
+  String get copyDump => _t('Копировать дамп', 'Copy dump');
+  String get dumpCopied => _t('Дамп скопирован', 'Dump copied');
+  String get signingInHint => _t(
+        'Откройте окно браузера для входа в Google…',
+        'Complete Google sign-in in your browser…',
+      );
+}

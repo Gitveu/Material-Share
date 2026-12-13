@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:kequi/kequi.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/desktop_shell.dart';
 import '../../core/models.dart';
 import '../../core/nearby_controller.dart';
@@ -55,6 +56,7 @@ class _VisibilityDialogState extends State<_VisibilityDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tr = AppStrings.of(context);
     final modes = const [
       VisibilityMode.everyone,
       VisibilityMode.allContacts,
@@ -66,7 +68,7 @@ class _VisibilityDialogState extends State<_VisibilityDialog> {
       titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
       contentPadding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
       actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
-      title: const Text('Кто может отправлять вам файлы'),
+      title: Text(tr.visibilityDropdownHint),
       content: SizedBox(
         width: 440,
         child: Column(
@@ -113,14 +115,14 @@ class _VisibilityDialogState extends State<_VisibilityDialog> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                mode.label,
+                                tr.visibilityLabel(mode),
                                 style: theme.textTheme.titleSmall?.copyWith(
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                mode.description,
+                                tr.visibilitySubtitle(mode),
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   color: cs.onSurfaceVariant,
                                 ),

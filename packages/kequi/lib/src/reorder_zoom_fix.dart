@@ -1,12 +1,12 @@
-import 'package:flutter/material.dart';
+﻿import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 
 typedef ReorderProxyFix =
     Widget Function(Widget proxy, Animation<double> animation);
 
-// Перенос в ReorderableList ставит поднятый элемент по экранной точке пальца минус точке захвата внутри
-// элемента. Под масштабом интерфейса (_UiZoom в app.dart) у них разные единицы, и элемент уезжал вбок.
-// Логику выбора места не трогаем, поправляем только рисование
+// ÐŸÐµÑ€ÐµÐ½Ð¾Ñ Ð² ReorderableList ÑÑ‚Ð°Ð²Ð¸Ñ‚ Ð¿Ð¾Ð´Ð½ÑÑ‚Ñ‹Ð¹ ÑÐ»ÐµÐ¼ÐµÐ½Ñ‚ Ð¿Ð¾ ÑÐºÑ€Ð°Ð½Ð½Ð¾Ð¹ Ñ‚Ð¾Ñ‡ÐºÐµ Ð¿Ð°Ð»ÑŒÑ†Ð° Ð¼Ð¸Ð½ÑƒÑ Ñ‚Ð¾Ñ‡ÐºÐµ Ð·Ð°Ñ…Ð²Ð°Ñ‚Ð° Ð²Ð½ÑƒÑ‚Ñ€Ð¸
+// ÑÐ»ÐµÐ¼ÐµÐ½Ñ‚Ð°. ÐŸÐ¾Ð´ Ð¼Ð°ÑÑˆÑ‚Ð°Ð±Ð¾Ð¼ Ð¸Ð½Ñ‚ÐµÑ€Ñ„ÐµÐ¹ÑÐ° (_UiZoom Ð² app.dart) Ñƒ Ð½Ð¸Ñ… Ñ€Ð°Ð·Ð½Ñ‹Ðµ ÐµÐ´Ð¸Ð½Ð¸Ñ†Ñ‹, Ð¸ ÑÐ»ÐµÐ¼ÐµÐ½Ñ‚ ÑƒÐµÐ·Ð¶Ð°Ð» Ð²Ð±Ð¾Ðº.
+// Ð›Ð¾Ð³Ð¸ÐºÑƒ Ð²Ñ‹Ð±Ð¾Ñ€Ð° Ð¼ÐµÑÑ‚Ð° Ð½Ðµ Ñ‚Ñ€Ð¾Ð³Ð°ÐµÐ¼, Ð¿Ð¾Ð¿Ñ€Ð°Ð²Ð»ÑÐµÐ¼ Ñ‚Ð¾Ð»ÑŒÐºÐ¾ Ñ€Ð¸ÑÐ¾Ð²Ð°Ð½Ð¸Ðµ
 class ReorderZoomFix extends StatefulWidget {
   const ReorderZoomFix({super.key, required this.builder});
 
@@ -39,7 +39,7 @@ class _DragPointer {
   Offset? down;
   Offset? current;
 
-  // список тянется только по вертикали: Flutter держит x точки захвата
+  // ÑÐ¿Ð¸ÑÐ¾Ðº Ñ‚ÑÐ½ÐµÑ‚ÑÑ Ñ‚Ð¾Ð»ÑŒÐºÐ¾ Ð¿Ð¾ Ð²ÐµÑ€Ñ‚Ð¸ÐºÐ°Ð»Ð¸: Flutter Ð´ÐµÑ€Ð¶Ð¸Ñ‚ x Ñ‚Ð¾Ñ‡ÐºÐ¸ Ð·Ð°Ñ…Ð²Ð°Ñ‚Ð°
   Offset? get dragPosition {
     final d = down;
     final c = current;
@@ -92,7 +92,7 @@ class _RenderZoomedDragProxy extends RenderProxyBox {
     }
     final k = 1 / scale - 1;
     final lifted = drag * k;
-    // при броске Flutter ведёт элемент к месту в тех же смешанных единицах
+    // Ð¿Ñ€Ð¸ Ð±Ñ€Ð¾ÑÐºÐµ Flutter Ð²ÐµÐ´Ñ‘Ñ‚ ÑÐ»ÐµÐ¼ÐµÐ½Ñ‚ Ðº Ð¼ÐµÑÑ‚Ñƒ Ð² Ñ‚ÐµÑ… Ð¶Ðµ ÑÐ¼ÐµÑˆÐ°Ð½Ð½Ñ‹Ñ… ÐµÐ´Ð¸Ð½Ð¸Ñ†Ð°Ñ…
     final shift = animation.status == AnimationStatus.reverse
         ? Offset.lerp(origin / scale * k, lifted, animation.value)!
         : lifted;

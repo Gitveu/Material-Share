@@ -352,6 +352,10 @@ pub struct SystemHealth {
     pub app_version: String,
 }
 
+fn default_locale_mode() -> String {
+    "system".into()
+}
+
 /// Persistent settings matching `nearby_sharing_preferences.pb` / `preferences.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
@@ -372,6 +376,8 @@ pub struct AppSettings {
     pub theme_mode: String,
     pub use_dynamic_color: bool,
     pub seed_color_argb: u32,
+    #[serde(default = "default_locale_mode")]
+    pub locale_mode: String,
 }
 
 /// Sync / Backup settings matching `sync_config_prefs.proto` and `sync_binding_prefs.proto`.
@@ -489,4 +495,42 @@ pub struct SendWifiPayload {
     pub password: Option<String>,
     pub security_type: WifiSecurityType,
     pub hidden_ssid: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_type_classifies_common_mimes() {
+        assert_eq!(FileType::from_mime("image/png"), FileType::Image);
+        assert_eq!(FileType::from_mime("video/mp4"), FileType::Video);
+        assert_eq!(FileType::from_mime("audio/flac"), FileType::Audio);
+        assert_eq!(
+            FileType::from_mime("application/vnd.android.package-archive"),
+            FileType::App
+        );
+        assert_eq!(FileType::from_mime("text/vcard"), FileType::ContactCard);
+        assert_eq!(FileType::from_mime("application/pdf"), FileType::Document);
+        assert_eq!(
+            FileType::from_mime("application/octet-stream"),
+            FileType::Unknown
+        );
+    }
+
+    #[test]
+    fn transfer_status_finality_and_enum_mappings() {
+        assert!(!TransferStatus::Connecting.is_final());
+        assert!(!TransferStatus::InProgress.is_final());
+        assert!(!TransferStatus::AwaitingLocalConfirmation.is_final());
+        assert!(TransferStatus::Complete.is_final());
+        assert!(TransferStatus::Failed.is_final());
+        assert!(TransferStatus::Rejected.is_final());
+        assert!(TransferStatus::Cancelled.is_final());
+
+        assert_eq!(TextType::from_i32(2), TextType::Url);
+        assert_eq!(TextType::from_i32(99), TextType::Unknown);
+        assert_eq!(WifiSecurityType::from_i32(4), WifiSecurityType::Sae);
+        assert_eq!(WifiSecurityType::from_i32(99), WifiSecurityType::Unknown);
+    }
 }

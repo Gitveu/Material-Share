@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:kequi/kequi.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/desktop_shell.dart';
 import '../../core/models.dart';
 import '../../core/nearby_controller.dart';
@@ -19,6 +20,7 @@ class HistoryPage extends StatelessWidget {
         final items = controller.history;
         final theme = Theme.of(context);
         final cs = theme.colorScheme;
+        final tr = AppStrings.of(context);
 
         return Scaffold(
           backgroundColor: cs.surface,
@@ -28,12 +30,12 @@ class HistoryPage extends StatelessWidget {
             elevation: 0,
             toolbarHeight: 64,
             leading: IconButton(
-              tooltip: 'Назад',
+              tooltip: tr.back,
               icon: const Icon(Icons.arrow_back_rounded),
               onPressed: () => Navigator.of(context).maybePop(),
             ),
             title: Text(
-              'История передач',
+              tr.historyTitle,
               style: theme.textTheme.headlineSmall?.copyWith(
                 fontWeight: FontWeight.w400,
                 fontSize: 22,
@@ -45,7 +47,7 @@ class HistoryPage extends StatelessWidget {
                 TextButton.icon(
                   onPressed: controller.clearHistory,
                   icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                  label: const Text('Очистить'),
+                  label: Text(tr.clear),
                 ),
               const SizedBox(width: 12),
             ],
@@ -74,14 +76,14 @@ class HistoryPage extends StatelessWidget {
                             ),
                             const SizedBox(height: 14),
                             Text(
-                              'История передач пока пуста',
+                              tr.historyEmpty,
                               style: theme.textTheme.titleMedium?.copyWith(
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'Здесь появятся все отправленные и полученные файлы, ссылки и сети Wi-Fi.',
+                              tr.historyEmptySubtitle,
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: cs.onSurfaceVariant,
                               ),
@@ -116,6 +118,7 @@ class _HistoryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tr = AppStrings.of(context);
     final dt = DateTime.fromMillisecondsSinceEpoch(item.timestampMs).toLocal();
     final timeLabel =
         '${dt.day.toString().padLeft(2, '0')}.${dt.month.toString().padLeft(2, '0')} '
@@ -160,14 +163,14 @@ class _HistoryTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${item.isIncoming ? 'От' : 'Кому'}: ${item.peerName}',
+                  '${item.isIncoming ? (tr.isRu ? 'От' : 'From') : (tr.isRu ? 'Кому' : 'To')}: ${item.peerName}',
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w600,
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${item.status.label} · ${item.attachments.length} влож. · ${formatBytes(item.totalBytes)} · $timeLabel',
+                  '${tr.transferStatusLabel(item.status)} · ${tr.attachmentsCount(item.attachments.length)} · ${formatBytes(item.totalBytes)} · $timeLabel',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: cs.onSurfaceVariant,
                     fontFeatures: const [FontFeature.tabularFigures()],

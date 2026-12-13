@@ -1,6 +1,6 @@
-library;
+﻿library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'expressive.dart';
 import 'scrolled_under.dart';
@@ -53,7 +53,7 @@ class ExpressivePage extends StatelessWidget {
           controller: controller,
           physics: physics,
           slivers: [
-            // заливку задаём сами: из темы она переключилась бы рывком, а animateColor у SliverAppBar нет
+            // Ð·Ð°Ð»Ð¸Ð²ÐºÑƒ Ð·Ð°Ð´Ð°Ñ‘Ð¼ ÑÐ°Ð¼Ð¸: Ð¸Ð· Ñ‚ÐµÐ¼Ñ‹ Ð¾Ð½Ð° Ð¿ÐµÑ€ÐµÐºÐ»ÑŽÑ‡Ð¸Ð»Ð°ÑÑŒ Ð±Ñ‹ Ñ€Ñ‹Ð²ÐºÐ¾Ð¼, Ð° animateColor Ñƒ SliverAppBar Ð½ÐµÑ‚
             ExpressiveScrolledUnderBuilder(
               builder: (context, background) => useLarge
                   ? SliverAppBar.large(

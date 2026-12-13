@@ -1,10 +1,10 @@
-import 'dart:ui' as ui;
+﻿import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../kequi_platform.dart';
 
-// небо шире кнопки, но место в шапке занимает как она: раскладка от праздника не сдвигается
+// Ð½ÐµÐ±Ð¾ ÑˆÐ¸Ñ€Ðµ ÐºÐ½Ð¾Ð¿ÐºÐ¸, Ð½Ð¾ Ð¼ÐµÑÑ‚Ð¾ Ð² ÑˆÐ°Ð¿ÐºÐµ Ð·Ð°Ð½Ð¸Ð¼Ð°ÐµÑ‚ ÐºÐ°Ðº Ð¾Ð½Ð°: Ñ€Ð°ÑÐºÐ»Ð°Ð´ÐºÐ° Ð¾Ñ‚ Ð¿Ñ€Ð°Ð·Ð´Ð½Ð¸ÐºÐ° Ð½Ðµ ÑÐ´Ð²Ð¸Ð³Ð°ÐµÑ‚ÑÑ
 class HalloweenSky extends StatefulWidget {
   const HalloweenSky({super.key, required this.child});
 
@@ -20,8 +20,8 @@ class _HalloweenSkyState extends State<HalloweenSky> {
   ui.Image? _image;
   (ColorScheme, double)? _imageFor;
 
-  // небо рисуется один раз в картинку: Impeller не кэширует слои, и размытия неба
-  // пересчитывались в каждом кадре мерцания тыквы, +50% ядра на Pixel 6a
+  // Ð½ÐµÐ±Ð¾ Ñ€Ð¸ÑÑƒÐµÑ‚ÑÑ Ð¾Ð´Ð¸Ð½ Ñ€Ð°Ð· Ð² ÐºÐ°Ñ€Ñ‚Ð¸Ð½ÐºÑƒ: Impeller Ð½Ðµ ÐºÑÑˆÐ¸Ñ€ÑƒÐµÑ‚ ÑÐ»Ð¾Ð¸, Ð¸ Ñ€Ð°Ð·Ð¼Ñ‹Ñ‚Ð¸Ñ Ð½ÐµÐ±Ð°
+  // Ð¿ÐµÑ€ÐµÑÑ‡Ð¸Ñ‚Ñ‹Ð²Ð°Ð»Ð¸ÑÑŒ Ð² ÐºÐ°Ð¶Ð´Ð¾Ð¼ ÐºÐ°Ð´Ñ€Ðµ Ð¼ÐµÑ€Ñ†Ð°Ð½Ð¸Ñ Ñ‚Ñ‹ÐºÐ²Ñ‹, +50% ÑÐ´Ñ€Ð° Ð½Ð° Pixel 6a
   ui.Image _sky(ColorScheme scheme, double ratio) {
     final cached = _image;
     if (cached != null && _imageFor == (scheme, ratio)) return cached;
@@ -182,7 +182,7 @@ class _SkyPainter extends CustomPainter {
       Offset.zero & size,
       Paint()..imageFilter = ui.ImageFilter.blur(sigmaX: 1.2, sigmaY: 1.2),
     );
-    // на ПК над кнопкой меньше места, и ореол упирался в край окна
+    // Ð½Ð° ÐŸÐš Ð½Ð°Ð´ ÐºÐ½Ð¾Ð¿ÐºÐ¾Ð¹ Ð¼ÐµÐ½ÑŒÑˆÐµ Ð¼ÐµÑÑ‚Ð°, Ð¸ Ð¾Ñ€ÐµÐ¾Ð» ÑƒÐ¿Ð¸Ñ€Ð°Ð»ÑÑ Ð² ÐºÑ€Ð°Ð¹ Ð¾ÐºÐ½Ð°
     canvas.translate(dx, dy + (desktop ? 12 : 0));
     final dark = scheme.brightness == Brightness.dark;
     final center = dark ? const Offset(-64, 20) : const Offset(196, 30);
@@ -250,8 +250,8 @@ class _SkyPainter extends CustomPainter {
     )!.withValues(alpha: .8);
     for (final cloud in _nightClouds) {
       final b = cloud.getBounds().inflate(12);
-      // край растушёван маской из размытого контура: заливка по ней srcIn, луна поверх srcATop,
-      // с жёстким краем облака выглядели мультяшными
+      // ÐºÑ€Ð°Ð¹ Ñ€Ð°ÑÑ‚ÑƒÑˆÑ‘Ð²Ð°Ð½ Ð¼Ð°ÑÐºÐ¾Ð¹ Ð¸Ð· Ñ€Ð°Ð·Ð¼Ñ‹Ñ‚Ð¾Ð³Ð¾ ÐºÐ¾Ð½Ñ‚ÑƒÑ€Ð°: Ð·Ð°Ð»Ð¸Ð²ÐºÐ° Ð¿Ð¾ Ð½ÐµÐ¹ srcIn, Ð»ÑƒÐ½Ð° Ð¿Ð¾Ð²ÐµÑ€Ñ… srcATop,
+      // Ñ Ð¶Ñ‘ÑÑ‚ÐºÐ¸Ð¼ ÐºÑ€Ð°ÐµÐ¼ Ð¾Ð±Ð»Ð°ÐºÐ° Ð²Ñ‹Ð³Ð»ÑÐ´ÐµÐ»Ð¸ Ð¼ÑƒÐ»ÑŒÑ‚ÑÑˆÐ½Ñ‹Ð¼Ð¸
       canvas.saveLayer(b, Paint());
       canvas.drawPath(
         cloud,

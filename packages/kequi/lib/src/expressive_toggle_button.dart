@@ -1,6 +1,6 @@
-import 'dart:ui' show lerpDouble;
+﻿import 'dart:ui' show lerpDouble;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'expressive.dart';
 import 'haptics.dart';
@@ -25,7 +25,7 @@ class ExpressiveToggleButton extends StatefulWidget {
   static const double pressedCorner = ExpressiveShape.small;
   static const double sidePadding = ExpressiveSpacing.medium;
 
-  // половина высоты, а не full: от 999 форма почти всю дорогу стоит пилюлей и в конце прыгает
+  // Ð¿Ð¾Ð»Ð¾Ð²Ð¸Ð½Ð° Ð²Ñ‹ÑÐ¾Ñ‚Ñ‹, Ð° Ð½Ðµ full: Ð¾Ñ‚ 999 Ñ„Ð¾Ñ€Ð¼Ð° Ð¿Ð¾Ñ‡Ñ‚Ð¸ Ð²ÑÑŽ Ð´Ð¾Ñ€Ð¾Ð³Ñƒ ÑÑ‚Ð¾Ð¸Ñ‚ Ð¿Ð¸Ð»ÑŽÐ»ÐµÐ¹ Ð¸ Ð² ÐºÐ¾Ð½Ñ†Ðµ Ð¿Ñ€Ñ‹Ð³Ð°ÐµÑ‚
   static const double pillCorner = height / 2;
 
   static final shapeSpring = SpringDescription.withDampingRatio(
@@ -151,9 +151,9 @@ class _ExpressiveToggleButtonState extends State<ExpressiveToggleButton>
             minimumSize: const Size(0, ExpressiveToggleButton.height),
             fixedSize: const Size.fromHeight(ExpressiveToggleButton.height),
             tapTargetSize: MaterialTapTargetSize.padded,
-            // плотность десктопа ужала бы кнопку на 8dp
+            // Ð¿Ð»Ð¾Ñ‚Ð½Ð¾ÑÑ‚ÑŒ Ð´ÐµÑÐºÑ‚Ð¾Ð¿Ð° ÑƒÐ¶Ð°Ð»Ð° Ð±Ñ‹ ÐºÐ½Ð¾Ð¿ÐºÑƒ Ð½Ð° 8dp
             visualDensity: VisualDensity.standard,
-            // форму и цвет ведут пружины покадрово, неявная анимация Material перезапускалась бы
+            // Ñ„Ð¾Ñ€Ð¼Ñƒ Ð¸ Ñ†Ð²ÐµÑ‚ Ð²ÐµÐ´ÑƒÑ‚ Ð¿Ñ€ÑƒÐ¶Ð¸Ð½Ñ‹ Ð¿Ð¾ÐºÐ°Ð´Ñ€Ð¾Ð²Ð¾, Ð½ÐµÑÐ²Ð½Ð°Ñ Ð°Ð½Ð¸Ð¼Ð°Ñ†Ð¸Ñ Material Ð¿ÐµÑ€ÐµÐ·Ð°Ð¿ÑƒÑÐºÐ°Ð»Ð°ÑÑŒ Ð±Ñ‹
             animationDuration: Duration.zero,
           ),
           child: Text(widget.label, maxLines: 1),

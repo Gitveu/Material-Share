@@ -1,6 +1,6 @@
 [package]
 name = "nearby_core"
-version = "1.0.2757"
+version = "1.0.0"
 edition = "2021"
 description = "Cross-platform Quick Share (Google Nearby Sharing) protocol engine with C-ABI FFI"
 

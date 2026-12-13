@@ -1,8 +1,9 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:kequi/kequi.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/models.dart';
 import '../../core/nearby_controller.dart';
 import '../theme.dart';
@@ -25,6 +26,7 @@ class TransferRequestDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tr = AppStrings.of(context);
     final target = request.target;
     final meta = request.metadata;
 
@@ -52,8 +54,12 @@ class TransferRequestDialog extends StatelessWidget {
                 ),
                 Text(
                   target.forSelfShare
-                      ? 'Ваше устройство хочет отправить файлы'
-                      : 'Хочет поделиться с вами',
+                      ? (tr.isRu
+                          ? 'Ваше устройство хочет отправить файлы'
+                          : 'Your device wants to share files')
+                      : (tr.isRu
+                          ? 'Хочет поделиться с вами'
+                          : 'Wants to share with you'),
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: cs.onSurfaceVariant,
                   ),
@@ -82,7 +88,7 @@ class TransferRequestDialog extends StatelessWidget {
                     const SizedBox(width: ExpressiveSpacing.medium),
                     Expanded(
                       child: Text(
-                        'Сверьте PIN-код на обоих устройствах',
+                        tr.pinLabel,
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: cs.onPrimaryContainer,
                         ),
@@ -148,7 +154,10 @@ class TransferRequestDialog extends StatelessWidget {
                       vertical: 10,
                     ),
                     child: Text(
-                      'И ещё ${meta.attachments.length - 5} влож. · всего ${formatBytes(meta.totalBytes)}',
+                      tr.moreAttachments(
+                        meta.attachments.length - 5,
+                        formatBytes(meta.totalBytes),
+                      ),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: cs.onSurfaceVariant,
                       ),
@@ -162,12 +171,12 @@ class TransferRequestDialog extends StatelessWidget {
       actions: [
         OutlinedButton(
           onPressed: onReject,
-          child: const Text('Отклонить'),
+          child: Text(tr.reject),
         ),
         FilledButton.icon(
           onPressed: onAccept,
           icon: const Icon(Icons.download_rounded, size: 18),
-          label: const Text('Принять'),
+          label: Text(tr.accept),
         ),
       ],
     );
@@ -232,10 +241,11 @@ class _QrShareDialogState extends State<QrShareDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tr = AppStrings.of(context);
     final qrPeer = _matchedQrPeer;
 
     return AlertDialog(
-      title: const Text('Обмен по QR-коду'),
+      title: Text(tr.qrCode),
       content: SizedBox(
         width: 440,
         child: Column(
@@ -245,15 +255,15 @@ class _QrShareDialogState extends State<QrShareDialog> {
             ExpressiveConnectedButtons<int>(
               selected: _tab,
               onChanged: (v) => setState(() => _tab = v),
-              segments: const [
+              segments: [
                 ExpressiveSegment(
                   value: 0,
-                  label: 'Показать QR',
+                  label: tr.isRu ? 'Показать QR' : 'Show QR',
                   icon: Icons.qr_code_2_rounded,
                 ),
                 ExpressiveSegment(
                   value: 1,
-                  label: 'Принять по QR',
+                  label: tr.isRu ? 'Принять по QR' : 'Receive via QR',
                   icon: Icons.qr_code_scanner_rounded,
                 ),
               ],
@@ -348,11 +358,11 @@ class _QrShareDialogState extends State<QrShareDialog> {
               _qrUrl = widget.controller.generateQrCodeUrl();
             }),
             icon: const Icon(Icons.refresh_rounded, size: 18),
-            label: const Text('Обновить код'),
+            label: Text(tr.isRu ? 'Обновить код' : 'Refresh code'),
           ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Закрыть'),
+          child: Text(tr.close),
         ),
         if (_tab == 1)
           FilledButton.icon(
@@ -363,7 +373,7 @@ class _QrShareDialogState extends State<QrShareDialog> {
               }
             },
             icon: const Icon(Icons.download_rounded, size: 18),
-            label: const Text('Активировать приём'),
+            label: Text(tr.isRu ? 'Активировать приём' : 'Start receiving'),
           ),
       ],
     );
@@ -407,8 +417,9 @@ class _ComposeTextDialogState extends State<ComposeTextDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final tr = AppStrings.of(context);
     return AlertDialog(
-      title: const Text('Отправить текст или ссылку'),
+      title: Text(tr.shareTextDialogTitle),
       content: SizedBox(
         width: 440,
         child: Column(
@@ -417,17 +428,26 @@ class _ComposeTextDialogState extends State<ComposeTextDialog> {
             ExpressiveConnectedButtons<TextType>(
               selected: _type,
               onChanged: (v) => setState(() => _type = v),
-              segments: const [
-                ExpressiveSegment(value: TextType.text, label: 'Текст'),
-                ExpressiveSegment(value: TextType.url, label: 'Ссылка'),
-                ExpressiveSegment(value: TextType.phoneNumber, label: 'Телефон'),
+              segments: [
+                ExpressiveSegment(
+                  value: TextType.text,
+                  label: tr.isRu ? 'Текст' : 'Text',
+                ),
+                ExpressiveSegment(
+                  value: TextType.url,
+                  label: tr.isRu ? 'Ссылка' : 'Link',
+                ),
+                ExpressiveSegment(
+                  value: TextType.phoneNumber,
+                  label: tr.isRu ? 'Телефон' : 'Phone',
+                ),
               ],
             ),
             const SizedBox(height: ExpressiveSpacing.medium),
             TextField(
               controller: _titleCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Заголовок (необязательно)',
+              decoration: InputDecoration(
+                labelText: tr.textTitleLabel,
               ),
             ),
             const SizedBox(height: ExpressiveSpacing.medium),
@@ -435,9 +455,8 @@ class _ComposeTextDialogState extends State<ComposeTextDialog> {
               controller: _bodyCtrl,
               maxLines: 4,
               onChanged: (v) => setState(() => _detectType(v)),
-              decoration: const InputDecoration(
-                labelText: 'Содержимое',
-                hintText: 'Введите текст или URL…',
+              decoration: InputDecoration(
+                labelText: tr.textBodyLabel,
               ),
             ),
           ],
@@ -446,7 +465,7 @@ class _ComposeTextDialogState extends State<ComposeTextDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Отмена'),
+          child: Text(tr.cancel),
         ),
         FilledButton(
           onPressed: () {
@@ -454,13 +473,15 @@ class _ComposeTextDialogState extends State<ComposeTextDialog> {
             if (body.isEmpty) return;
             Navigator.of(context).pop((
               title: _titleCtrl.text.trim().isEmpty
-                  ? (_type == TextType.url ? 'Ссылка' : 'Текст')
+                  ? (_type == TextType.url
+                      ? (tr.isRu ? 'Ссылка' : 'Link')
+                      : (tr.isRu ? 'Текст' : 'Text'))
                   : _titleCtrl.text.trim(),
               body: body,
               type: _type,
             ));
           },
-          child: const Text('Добавить'),
+          child: Text(tr.isRu ? 'Добавить' : 'Add'),
         ),
       ],
     );
@@ -490,8 +511,9 @@ class _ComposeWifiDialogState extends State<ComposeWifiDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final tr = AppStrings.of(context);
     return AlertDialog(
-      title: const Text('Поделиться сетью Wi-Fi'),
+      title: Text(tr.shareWifiDialogTitle),
       content: SizedBox(
         width: 420,
         child: Column(
@@ -499,15 +521,15 @@ class _ComposeWifiDialogState extends State<ComposeWifiDialog> {
           children: [
             TextField(
               controller: _ssidCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Имя сети (SSID)',
-                prefixIcon: Icon(Icons.wifi_rounded),
+              decoration: InputDecoration(
+                labelText: tr.wifiSsidLabel,
+                prefixIcon: const Icon(Icons.wifi_rounded),
               ),
             ),
             const SizedBox(height: ExpressiveSpacing.medium),
             DropdownButtonFormField<WifiSecurityType>(
               initialValue: _security,
-              decoration: const InputDecoration(labelText: 'Тип защиты'),
+              decoration: InputDecoration(labelText: tr.wifiSecurityTitle),
               items: [
                 for (final s in [
                   WifiSecurityType.psk,
@@ -515,7 +537,7 @@ class _ComposeWifiDialogState extends State<ComposeWifiDialog> {
                   WifiSecurityType.open,
                   WifiSecurityType.wep,
                 ])
-                  DropdownMenuItem(value: s, child: Text(s.label)),
+                  DropdownMenuItem(value: s, child: Text(tr.wifiSecurityLabel(s))),
               ],
               onChanged: (v) {
                 if (v != null) setState(() => _security = v);
@@ -526,16 +548,16 @@ class _ComposeWifiDialogState extends State<ComposeWifiDialog> {
               TextField(
                 controller: _passCtrl,
                 obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Пароль',
-                  prefixIcon: Icon(Icons.lock_outline_rounded),
+                decoration: InputDecoration(
+                  labelText: tr.wifiPasswordLabel,
+                  prefixIcon: const Icon(Icons.lock_outline_rounded),
                 ),
               ),
             ],
             const SizedBox(height: ExpressiveSpacing.small),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Скрытая сеть (Hidden SSID)'),
+              title: Text(tr.wifiHiddenLabel),
               value: _hidden,
               onChanged: (v) => setState(() => _hidden = v),
             ),
@@ -545,7 +567,7 @@ class _ComposeWifiDialogState extends State<ComposeWifiDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Отмена'),
+          child: Text(tr.cancel),
         ),
         FilledButton(
           onPressed: () {
@@ -560,7 +582,7 @@ class _ComposeWifiDialogState extends State<ComposeWifiDialog> {
               hidden: _hidden,
             ));
           },
-          child: const Text('Добавить'),
+          child: Text(tr.isRu ? 'Добавить' : 'Add'),
         ),
       ],
     );

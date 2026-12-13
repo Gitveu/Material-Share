@@ -1,9 +1,8 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:androidx_graphics_shapes/material_shapes.dart';
-import 'package:androidx_graphics_shapes/shapes.dart';
-import 'package:flutter/material.dart';
+import 'package:material_3p/material_shapes.dart';
+import 'package:material_ui/material_ui.dart' hide MaterialShapes, RoundedPolygon;
 import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart';
 
@@ -32,7 +31,7 @@ class ShapeMorphCycle extends ChangeNotifier {
     MaterialShapes.oval,
   ];
 
-  // Morph сопоставляет кривые перебором, и в build или пейнтере он строился бы 60 раз в секунду
+  // Morph ÑÐ¾Ð¿Ð¾ÑÑ‚Ð°Ð²Ð»ÑÐµÑ‚ ÐºÑ€Ð¸Ð²Ñ‹Ðµ Ð¿ÐµÑ€ÐµÐ±Ð¾Ñ€Ð¾Ð¼, Ð¸ Ð² build Ð¸Ð»Ð¸ Ð¿ÐµÐ¹Ð½Ñ‚ÐµÑ€Ðµ Ð¾Ð½ ÑÑ‚Ñ€Ð¾Ð¸Ð»ÑÑ Ð±Ñ‹ 60 Ñ€Ð°Ð· Ð² ÑÐµÐºÑƒÐ½Ð´Ñƒ
   static final List<Morph> morphs = [
     for (var i = 0; i < shapes.length; i++)
       Morph(shapes[i], shapes[(i + 1) % shapes.length]),
@@ -44,7 +43,7 @@ class ShapeMorphCycle extends ChangeNotifier {
     ratio: 0.6,
   );
 
-  // unbounded: пружина перелетает за 1.0, обычный контроллер срезал бы отдачу
+  // unbounded: Ð¿Ñ€ÑƒÐ¶Ð¸Ð½Ð° Ð¿ÐµÑ€ÐµÐ»ÐµÑ‚Ð°ÐµÑ‚ Ð·Ð° 1.0, Ð¾Ð±Ñ‹Ñ‡Ð½Ñ‹Ð¹ ÐºÐ¾Ð½Ñ‚Ñ€Ð¾Ð»Ð»ÐµÑ€ ÑÑ€ÐµÐ·Ð°Ð» Ð±Ñ‹ Ð¾Ñ‚Ð´Ð°Ñ‡Ñƒ
   late final AnimationController _morph;
   late final AnimationController _rotation;
   Timer? _timer;
@@ -53,14 +52,14 @@ class ShapeMorphCycle extends ChangeNotifier {
 
   double _rotationOffset = 0;
 
-  // время планировщика: по нему тикают контроллеры, и в тестах оно идёт по pump
+  // Ð²Ñ€ÐµÐ¼Ñ Ð¿Ð»Ð°Ð½Ð¸Ñ€Ð¾Ð²Ñ‰Ð¸ÐºÐ°: Ð¿Ð¾ Ð½ÐµÐ¼Ñƒ Ñ‚Ð¸ÐºÐ°ÑŽÑ‚ ÐºÐ¾Ð½Ñ‚Ñ€Ð¾Ð»Ð»ÐµÑ€Ñ‹, Ð¸ Ð² Ñ‚ÐµÑÑ‚Ð°Ñ… Ð¾Ð½Ð¾ Ð¸Ð´Ñ‘Ñ‚ Ð¿Ð¾ pump
   static Duration get _now =>
       SchedulerBinding.instance.currentSystemFrameTimeStamp;
 
   static int _stepsNow(Duration now) =>
       now.inMilliseconds ~/ _morphIntervalMillis;
 
-  // округляем к границе: часы планировщика отстают на кадр, и floor дал бы прежний шаг
+  // Ð¾ÐºÑ€ÑƒÐ³Ð»ÑÐµÐ¼ Ðº Ð³Ñ€Ð°Ð½Ð¸Ñ†Ðµ: Ñ‡Ð°ÑÑ‹ Ð¿Ð»Ð°Ð½Ð¸Ñ€Ð¾Ð²Ñ‰Ð¸ÐºÐ° Ð¾Ñ‚ÑÑ‚Ð°ÑŽÑ‚ Ð½Ð° ÐºÐ°Ð´Ñ€, Ð¸ floor Ð´Ð°Ð» Ð±Ñ‹ Ð¿Ñ€ÐµÐ¶Ð½Ð¸Ð¹ ÑˆÐ°Ð³
   static int _stepsAtBoundary(Duration now) =>
       (now.inMilliseconds + _morphIntervalMillis ~/ 2) ~/ _morphIntervalMillis;
 
@@ -90,7 +89,7 @@ class ShapeMorphCycle extends ChangeNotifier {
         duration: _settleDuration,
         curve: Curves.easeOutCubic,
       ).whenComplete(() {
-        // TickerFuture завершается и при отмене, без проверки onDone убрал бы уже ожившую фигуру
+        // TickerFuture Ð·Ð°Ð²ÐµÑ€ÑˆÐ°ÐµÑ‚ÑÑ Ð¸ Ð¿Ñ€Ð¸ Ð¾Ñ‚Ð¼ÐµÐ½Ðµ, Ð±ÐµÐ· Ð¿Ñ€Ð¾Ð²ÐµÑ€ÐºÐ¸ onDone ÑƒÐ±Ñ€Ð°Ð» Ð±Ñ‹ ÑƒÐ¶Ðµ Ð¾Ð¶Ð¸Ð²ÑˆÑƒÑŽ Ñ„Ð¸Ð³ÑƒÑ€Ñƒ
         if (!isSettling) return;
         onDone();
       });
@@ -104,7 +103,7 @@ class ShapeMorphCycle extends ChangeNotifier {
 
   var _asleep = false;
 
-  // невидимый индикатор спит: таймер шага будил процесс и на чужой вкладке, и в свёрнутом приложении
+  // Ð½ÐµÐ²Ð¸Ð´Ð¸Ð¼Ñ‹Ð¹ Ð¸Ð½Ð´Ð¸ÐºÐ°Ñ‚Ð¾Ñ€ ÑÐ¿Ð¸Ñ‚: Ñ‚Ð°Ð¹Ð¼ÐµÑ€ ÑˆÐ°Ð³Ð° Ð±ÑƒÐ´Ð¸Ð» Ð¿Ñ€Ð¾Ñ†ÐµÑÑ Ð¸ Ð½Ð° Ñ‡ÑƒÐ¶Ð¾Ð¹ Ð²ÐºÐ»Ð°Ð´ÐºÐµ, Ð¸ Ð² ÑÐ²Ñ‘Ñ€Ð½ÑƒÑ‚Ð¾Ð¼ Ð¿Ñ€Ð¸Ð»Ð¾Ð¶ÐµÐ½Ð¸Ð¸
   set asleep(bool value) {
     if (value == _asleep) return;
     _asleep = value;
@@ -120,10 +119,10 @@ class ShapeMorphCycle extends ChangeNotifier {
 
   static final _circle = MaterialShapes.circle;
 
-  // кривой, а не пружиной: критическая пружина доезжает асимптотически, и isDone наступал на секунду позже
+  // ÐºÑ€Ð¸Ð²Ð¾Ð¹, Ð° Ð½Ðµ Ð¿Ñ€ÑƒÐ¶Ð¸Ð½Ð¾Ð¹: ÐºÑ€Ð¸Ñ‚Ð¸Ñ‡ÐµÑÐºÐ°Ñ Ð¿Ñ€ÑƒÐ¶Ð¸Ð½Ð° Ð´Ð¾ÐµÐ·Ð¶Ð°ÐµÑ‚ Ð°ÑÐ¸Ð¼Ð¿Ñ‚Ð¾Ñ‚Ð¸Ñ‡ÐµÑÐºÐ¸, Ð¸ isDone Ð½Ð°ÑÑ‚ÑƒÐ¿Ð°Ð» Ð½Ð° ÑÐµÐºÑƒÐ½Ð´Ñƒ Ð¿Ð¾Ð·Ð¶Ðµ
   static const _settleDuration = Duration(milliseconds: 320);
 
-  // фаза от общих часов: ленивые тайлы умирают вместе с циклом, и вернувшийся в кадр откатывал бы анимацию
+  // Ñ„Ð°Ð·Ð° Ð¾Ñ‚ Ð¾Ð±Ñ‰Ð¸Ñ… Ñ‡Ð°ÑÐ¾Ð²: Ð»ÐµÐ½Ð¸Ð²Ñ‹Ðµ Ñ‚Ð°Ð¹Ð»Ñ‹ ÑƒÐ¼Ð¸Ñ€Ð°ÑŽÑ‚ Ð²Ð¼ÐµÑÑ‚Ðµ Ñ Ñ†Ð¸ÐºÐ»Ð¾Ð¼, Ð¸ Ð²ÐµÑ€Ð½ÑƒÐ²ÑˆÐ¸Ð¹ÑÑ Ð² ÐºÐ°Ð´Ñ€ Ð¾Ñ‚ÐºÐ°Ñ‚Ñ‹Ð²Ð°Ð» Ð±Ñ‹ Ð°Ð½Ð¸Ð¼Ð°Ñ†Ð¸ÑŽ
   void _start() {
     final now = _now;
     final steps = _stepsNow(now);
@@ -145,7 +144,7 @@ class ShapeMorphCycle extends ChangeNotifier {
     });
   }
 
-  // номер шага от общих часов: periodic-таймеры расходятся, и соседи разъезжались бы по фигурам
+  // Ð½Ð¾Ð¼ÐµÑ€ ÑˆÐ°Ð³Ð° Ð¾Ñ‚ Ð¾Ð±Ñ‰Ð¸Ñ… Ñ‡Ð°ÑÐ¾Ð²: periodic-Ñ‚Ð°Ð¹Ð¼ÐµÑ€Ñ‹ Ñ€Ð°ÑÑ…Ð¾Ð´ÑÑ‚ÑÑ, Ð¸ ÑÐ¾ÑÐµÐ´Ð¸ Ñ€Ð°Ð·ÑŠÐµÐ·Ð¶Ð°Ð»Ð¸ÑÑŒ Ð±Ñ‹ Ð¿Ð¾ Ñ„Ð¸Ð³ÑƒÑ€Ð°Ð¼
   void _step() {
     final steps = _stepsAtBoundary(_now);
     _index = steps % morphs.length;

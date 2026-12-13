@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:cryptography/cryptography.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nearby_share/core/nearby_controller.dart';
 import 'package:nearby_share/core/nearby_ffi.dart';
@@ -142,6 +142,9 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        locale: const Locale('ru'),
+        supportedLocales: const [Locale('en'), Locale('ru')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
         home: Scaffold(
           body: UpdateDialog(info: info, controller: controller),
         ),
@@ -152,7 +155,7 @@ void main() {
     expect(find.text('Доступно обновление'), findsOneWidget);
     expect(find.textContaining('v1.0.2757 → v1.0.2758'), findsOneWidget);
     expect(find.textContaining('Улучшена скорость передачи'), findsOneWidget);
-    expect(find.text('Пропустить'), findsOneWidget);
+    expect(find.text('Пропустить версию'), findsOneWidget);
     expect(find.text('Позже'), findsOneWidget);
     expect(find.text('Обновить'), findsOneWidget);
 

@@ -1,14 +1,14 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'expressive.dart';
 import 'floating_bar.dart';
 
-// Уведомление Модерна: капля вытекает из левого края экрана, растекается в плитку над лентой и уходит обратно
-// в край. В письме справа налево капля идёт из правого края, смахивается в тот же край
+// Ð£Ð²ÐµÐ´Ð¾Ð¼Ð»ÐµÐ½Ð¸Ðµ ÐœÐ¾Ð´ÐµÑ€Ð½Ð°: ÐºÐ°Ð¿Ð»Ñ Ð²Ñ‹Ñ‚ÐµÐºÐ°ÐµÑ‚ Ð¸Ð· Ð»ÐµÐ²Ð¾Ð³Ð¾ ÐºÑ€Ð°Ñ ÑÐºÑ€Ð°Ð½Ð°, Ñ€Ð°ÑÑ‚ÐµÐºÐ°ÐµÑ‚ÑÑ Ð² Ð¿Ð»Ð¸Ñ‚ÐºÑƒ Ð½Ð°Ð´ Ð»ÐµÐ½Ñ‚Ð¾Ð¹ Ð¸ ÑƒÑ…Ð¾Ð´Ð¸Ñ‚ Ð¾Ð±Ñ€Ð°Ñ‚Ð½Ð¾
+// Ð² ÐºÑ€Ð°Ð¹. Ð’ Ð¿Ð¸ÑÑŒÐ¼Ðµ ÑÐ¿Ñ€Ð°Ð²Ð° Ð½Ð°Ð»ÐµÐ²Ð¾ ÐºÐ°Ð¿Ð»Ñ Ð¸Ð´Ñ‘Ñ‚ Ð¸Ð· Ð¿Ñ€Ð°Ð²Ð¾Ð³Ð¾ ÐºÑ€Ð°Ñ, ÑÐ¼Ð°Ñ…Ð¸Ð²Ð°ÐµÑ‚ÑÑ Ð² Ñ‚Ð¾Ñ‚ Ð¶Ðµ ÐºÑ€Ð°Ð¹
 class LiquidToast {
   const LiquidToast({
     required this.message,
@@ -29,15 +29,15 @@ class LiquidToast {
   final String? actionLabel;
   final VoidCallback? onAction;
 
-  // сменить текст стоящей капли, а не уводить её в край и выпускать заново
+  // ÑÐ¼ÐµÐ½Ð¸Ñ‚ÑŒ Ñ‚ÐµÐºÑÑ‚ ÑÑ‚Ð¾ÑÑ‰ÐµÐ¹ ÐºÐ°Ð¿Ð»Ð¸, Ð° Ð½Ðµ ÑƒÐ²Ð¾Ð´Ð¸Ñ‚ÑŒ ÐµÑ‘ Ð² ÐºÑ€Ð°Ð¹ Ð¸ Ð²Ñ‹Ð¿ÑƒÑÐºÐ°Ñ‚ÑŒ Ð·Ð°Ð½Ð¾Ð²Ð¾
   final bool inPlace;
 
   static final current = ValueNotifier<LiquidToast?>(null);
 
-  // включает главный экран, когда нижняя панель в Модерне, и всегда на ПК
+  // Ð²ÐºÐ»ÑŽÑ‡Ð°ÐµÑ‚ Ð³Ð»Ð°Ð²Ð½Ñ‹Ð¹ ÑÐºÑ€Ð°Ð½, ÐºÐ¾Ð³Ð´Ð° Ð½Ð¸Ð¶Ð½ÑÑ Ð¿Ð°Ð½ÐµÐ»ÑŒ Ð² ÐœÐ¾Ð´ÐµÑ€Ð½Ðµ, Ð¸ Ð²ÑÐµÐ³Ð´Ð° Ð½Ð° ÐŸÐš
   static bool enabled = false;
 
-  // на ПК отступ кромки, из которой вытекает капля, от края окна; на телефоне null
+  // Ð½Ð° ÐŸÐš Ð¾Ñ‚ÑÑ‚ÑƒÐ¿ ÐºÑ€Ð¾Ð¼ÐºÐ¸, Ð¸Ð· ÐºÐ¾Ñ‚Ð¾Ñ€Ð¾Ð¹ Ð²Ñ‹Ñ‚ÐµÐºÐ°ÐµÑ‚ ÐºÐ°Ð¿Ð»Ñ, Ð¾Ñ‚ ÐºÑ€Ð°Ñ Ð¾ÐºÐ½Ð°; Ð½Ð° Ñ‚ÐµÐ»ÐµÑ„Ð¾Ð½Ðµ null
   static final source = ValueNotifier<double?>(null);
 
   static void show(LiquidToast toast) => current.value = toast;
@@ -45,8 +45,8 @@ class LiquidToast {
   static void hide() => current.value = null;
 }
 
-// уведомления приложения: в Модерне капля из края, иначе прежний SnackBar; берётся до await,
-// как ScaffoldMessenger.of, после него context может быть уже не тот
+// ÑƒÐ²ÐµÐ´Ð¾Ð¼Ð»ÐµÐ½Ð¸Ñ Ð¿Ñ€Ð¸Ð»Ð¾Ð¶ÐµÐ½Ð¸Ñ: Ð² ÐœÐ¾Ð´ÐµÑ€Ð½Ðµ ÐºÐ°Ð¿Ð»Ñ Ð¸Ð· ÐºÑ€Ð°Ñ, Ð¸Ð½Ð°Ñ‡Ðµ Ð¿Ñ€ÐµÐ¶Ð½Ð¸Ð¹ SnackBar; Ð±ÐµÑ€Ñ‘Ñ‚ÑÑ Ð´Ð¾ await,
+// ÐºÐ°Ðº ScaffoldMessenger.of, Ð¿Ð¾ÑÐ»Ðµ Ð½ÐµÐ³Ð¾ context Ð¼Ð¾Ð¶ÐµÑ‚ Ð±Ñ‹Ñ‚ÑŒ ÑƒÐ¶Ðµ Ð½Ðµ Ñ‚Ð¾Ñ‚
 class AppSnack {
   AppSnack._(this._messenger, this._theme);
 
@@ -56,7 +56,7 @@ class AppSnack {
   final ScaffoldMessengerState _messenger;
   final ThemeData _theme;
 
-  // replace: итог сменяет стоящее уведомление (загрузку). SnackBar иначе встал бы в очередь за ним
+  // replace: Ð¸Ñ‚Ð¾Ð³ ÑÐ¼ÐµÐ½ÑÐµÑ‚ ÑÑ‚Ð¾ÑÑ‰ÐµÐµ ÑƒÐ²ÐµÐ´Ð¾Ð¼Ð»ÐµÐ½Ð¸Ðµ (Ð·Ð°Ð³Ñ€ÑƒÐ·ÐºÑƒ). SnackBar Ð¸Ð½Ð°Ñ‡Ðµ Ð²ÑÑ‚Ð°Ð» Ð±Ñ‹ Ð² Ð¾Ñ‡ÐµÑ€ÐµÐ´ÑŒ Ð·Ð° Ð½Ð¸Ð¼
   void showSnackBar(SnackBar bar, {bool replace = false}) {
     if (!LiquidToast.enabled) {
       if (replace) _messenger.hideCurrentSnackBar();
@@ -69,7 +69,7 @@ class AppSnack {
       LiquidToast(
         message: bar.content,
         color: color,
-        // значки в цветных уведомлениях покрашены под яркий фон, текст подстраиваем так же
+        // Ð·Ð½Ð°Ñ‡ÐºÐ¸ Ð² Ñ†Ð²ÐµÑ‚Ð½Ñ‹Ñ… ÑƒÐ²ÐµÐ´Ð¾Ð¼Ð»ÐµÐ½Ð¸ÑÑ… Ð¿Ð¾ÐºÑ€Ð°ÑˆÐµÐ½Ñ‹ Ð¿Ð¾Ð´ ÑÑ€ÐºÐ¸Ð¹ Ñ„Ð¾Ð½, Ñ‚ÐµÐºÑÑ‚ Ð¿Ð¾Ð´ÑÑ‚Ñ€Ð°Ð¸Ð²Ð°ÐµÐ¼ Ñ‚Ð°Ðº Ð¶Ðµ
         ink: color == null
             ? null
             : ThemeData.estimateBrightnessForColor(color) == Brightness.dark
@@ -103,8 +103,8 @@ class LiquidToastHost extends StatefulWidget {
 
 class _LiquidToastHostState extends State<LiquidToastHost>
     with TickerProviderStateMixin {
-  // вытекает чуть медленнее spatialSlow: 0,35 с были резковаты, теперь около 0,5 с;
-  // уходит мягко, без перелёта, как лента
+  // Ð²Ñ‹Ñ‚ÐµÐºÐ°ÐµÑ‚ Ñ‡ÑƒÑ‚ÑŒ Ð¼ÐµÐ´Ð»ÐµÐ½Ð½ÐµÐµ spatialSlow: 0,35 Ñ Ð±Ñ‹Ð»Ð¸ Ñ€ÐµÐ·ÐºÐ¾Ð²Ð°Ñ‚Ñ‹, Ñ‚ÐµÐ¿ÐµÑ€ÑŒ Ð¾ÐºÐ¾Ð»Ð¾ 0,5 Ñ;
+  // ÑƒÑ…Ð¾Ð´Ð¸Ñ‚ Ð¼ÑÐ³ÐºÐ¾, Ð±ÐµÐ· Ð¿ÐµÑ€ÐµÐ»Ñ‘Ñ‚Ð°, ÐºÐ°Ðº Ð»ÐµÐ½Ñ‚Ð°
   static const _riseSpring = SpringDescription(
     mass: 1,
     stiffness: 100,
@@ -120,17 +120,17 @@ class _LiquidToastHostState extends State<LiquidToastHost>
   static const _drop = Size(44, 36);
 
   late final AnimationController _t;
-  // насколько плитку утянули пальцем к её краю, в пикселях
+  // Ð½Ð°ÑÐºÐ¾Ð»ÑŒÐºÐ¾ Ð¿Ð»Ð¸Ñ‚ÐºÑƒ ÑƒÑ‚ÑÐ½ÑƒÐ»Ð¸ Ð¿Ð°Ð»ÑŒÑ†ÐµÐ¼ Ðº ÐµÑ‘ ÐºÑ€Ð°ÑŽ, Ð² Ð¿Ð¸ÐºÑÐµÐ»ÑÑ…
   late final AnimationController _pull;
   late final Listenable _motion;
   final ui.FragmentShader? _shader = FloatingBar.newDropShader();
   LiquidToast? _shown;
-  // лента на момент показа: спрячет её прокрутка, уведомление не прыгает
+  // Ð»ÐµÐ½Ñ‚Ð° Ð½Ð° Ð¼Ð¾Ð¼ÐµÐ½Ñ‚ Ð¿Ð¾ÐºÐ°Ð·Ð°: ÑÐ¿Ñ€ÑÑ‡ÐµÑ‚ ÐµÑ‘ Ð¿Ñ€Ð¾ÐºÑ€ÑƒÑ‚ÐºÐ°, ÑƒÐ²ÐµÐ´Ð¾Ð¼Ð»ÐµÐ½Ð¸Ðµ Ð½Ðµ Ð¿Ñ€Ñ‹Ð³Ð°ÐµÑ‚
   bool _bar = false;
   double _height = FloatingBar.height;
   Timer? _timer;
   int _generation = 0;
-  // растёт, когда капля выходит из края заново: текст прошлой не проступает сквозь новую
+  // Ñ€Ð°ÑÑ‚Ñ‘Ñ‚, ÐºÐ¾Ð³Ð´Ð° ÐºÐ°Ð¿Ð»Ñ Ð²Ñ‹Ñ…Ð¾Ð´Ð¸Ñ‚ Ð¸Ð· ÐºÑ€Ð°Ñ Ð·Ð°Ð½Ð¾Ð²Ð¾: Ñ‚ÐµÐºÑÑ‚ Ð¿Ñ€Ð¾ÑˆÐ»Ð¾Ð¹ Ð½Ðµ Ð¿Ñ€Ð¾ÑÑ‚ÑƒÐ¿Ð°ÐµÑ‚ ÑÐºÐ²Ð¾Ð·ÑŒ Ð½Ð¾Ð²ÑƒÑŽ
   int _appearance = 0;
 
   @override
@@ -207,7 +207,7 @@ class _LiquidToastHostState extends State<LiquidToastHost>
     final toast = LiquidToast.current.value;
     if (toast == null) return;
     final toEdge = (rtl ? 1 : -1) * (d.primaryVelocity ?? 0);
-    // пороги как у Dismissible: бросок от 700 px/с или сдвиг на 0,4 ширины
+    // Ð¿Ð¾Ñ€Ð¾Ð³Ð¸ ÐºÐ°Ðº Ñƒ Dismissible: Ð±Ñ€Ð¾ÑÐ¾Ðº Ð¾Ñ‚ 700 px/Ñ Ð¸Ð»Ð¸ ÑÐ´Ð²Ð¸Ð³ Ð½Ð° 0,4 ÑˆÐ¸Ñ€Ð¸Ð½Ñ‹
     final width = _width(
       MediaQuery.sizeOf(context),
       LiquidToast.source.value ?? 0,
@@ -262,18 +262,18 @@ class _LiquidToastHostState extends State<LiquidToastHost>
         (_bar ? FloatingBar.height + 12 : 0);
     final centerY = mq.size.height - restBottom - _height / 2;
     final t = _t.value.clamp(0.0, 1.0);
-    // капля выходит из-за края, а растекается в плитку уже на лету
+    // ÐºÐ°Ð¿Ð»Ñ Ð²Ñ‹Ñ…Ð¾Ð´Ð¸Ñ‚ Ð¸Ð·-Ð·Ð° ÐºÑ€Ð°Ñ, Ð° Ñ€Ð°ÑÑ‚ÐµÐºÐ°ÐµÑ‚ÑÑ Ð² Ð¿Ð»Ð¸Ñ‚ÐºÑƒ ÑƒÐ¶Ðµ Ð½Ð° Ð»ÐµÑ‚Ñƒ
     final grow = ((t - 0.2) / 0.8).clamp(0.0, 1.0);
     final size = Size.lerp(
       _drop,
       Size(width, _height),
       Curves.easeOut.transform(grow),
     )!;
-    // на ПК плитка стоит у своей кромки, на телефоне посередине
+    // Ð½Ð° ÐŸÐš Ð¿Ð»Ð¸Ñ‚ÐºÐ° ÑÑ‚Ð¾Ð¸Ñ‚ Ñƒ ÑÐ²Ð¾ÐµÐ¹ ÐºÑ€Ð¾Ð¼ÐºÐ¸, Ð½Ð° Ñ‚ÐµÐ»ÐµÑ„Ð¾Ð½Ðµ Ð¿Ð¾ÑÐµÑ€ÐµÐ´Ð¸Ð½Ðµ
     final restStart = source == null
         ? (mq.size.width - width) / 2
         : FloatingBar.margin;
-    // начало за краем на всю склейку: бугорок у края тает, а не обрывается
+    // Ð½Ð°Ñ‡Ð°Ð»Ð¾ Ð·Ð° ÐºÑ€Ð°ÐµÐ¼ Ð½Ð° Ð²ÑÑŽ ÑÐºÐ»ÐµÐ¹ÐºÑƒ: Ð±ÑƒÐ³Ð¾Ñ€Ð¾Ðº Ñƒ ÐºÑ€Ð°Ñ Ñ‚Ð°ÐµÑ‚, Ð° Ð½Ðµ Ð¾Ð±Ñ€Ñ‹Ð²Ð°ÐµÑ‚ÑÑ
     final start =
         edgeAt -
         _drop.width -
@@ -286,7 +286,7 @@ class _LiquidToastHostState extends State<LiquidToastHost>
       size.width,
       size.height,
     );
-    // склейка с краем только в пути: в покое плитка стоит отдельно, а утянутую край ловит
+    // ÑÐºÐ»ÐµÐ¹ÐºÐ° Ñ ÐºÑ€Ð°ÐµÐ¼ Ñ‚Ð¾Ð»ÑŒÐºÐ¾ Ð² Ð¿ÑƒÑ‚Ð¸: Ð² Ð¿Ð¾ÐºÐ¾Ðµ Ð¿Ð»Ð¸Ñ‚ÐºÐ° ÑÑ‚Ð¾Ð¸Ñ‚ Ð¾Ñ‚Ð´ÐµÐ»ÑŒÐ½Ð¾, Ð° ÑƒÑ‚ÑÐ½ÑƒÑ‚ÑƒÑŽ ÐºÑ€Ð°Ð¹ Ð»Ð¾Ð²Ð¸Ñ‚
     final goo = math.max(
       _goo * (t / 0.2).clamp(0.0, 1.0) * ((1 - t) / 0.25).clamp(0.0, 1.0),
       _pull.value.clamp(0.0, _goo),
@@ -337,7 +337,7 @@ class _LiquidToastHostState extends State<LiquidToastHost>
                         child: AnimatedSwitcher(
                           key: ValueKey(_appearance),
                           duration: ExpressiveMotion.durationDefault,
-                          // старый текст гаснет до того, как проявится новый: внахлёст строки читались кашей
+                          // ÑÑ‚Ð°Ñ€Ñ‹Ð¹ Ñ‚ÐµÐºÑÑ‚ Ð³Ð°ÑÐ½ÐµÑ‚ Ð´Ð¾ Ñ‚Ð¾Ð³Ð¾, ÐºÐ°Ðº Ð¿Ñ€Ð¾ÑÐ²Ð¸Ñ‚ÑÑ Ð½Ð¾Ð²Ñ‹Ð¹: Ð²Ð½Ð°Ñ…Ð»Ñ‘ÑÑ‚ ÑÑ‚Ñ€Ð¾ÐºÐ¸ Ñ‡Ð¸Ñ‚Ð°Ð»Ð¸ÑÑŒ ÐºÐ°ÑˆÐµÐ¹
                           transitionBuilder: (child, animation) =>
                               FadeTransition(
                                 opacity: CurvedAnimation(
@@ -366,7 +366,7 @@ class _LiquidToastHostState extends State<LiquidToastHost>
       ],
     );
     if (edgeAt <= 0) return drop;
-    // панель рисует себя сама: капля и текст только снаружи её кромки
+    // Ð¿Ð°Ð½ÐµÐ»ÑŒ Ñ€Ð¸ÑÑƒÐµÑ‚ ÑÐµÐ±Ñ ÑÐ°Ð¼Ð°: ÐºÐ°Ð¿Ð»Ñ Ð¸ Ñ‚ÐµÐºÑÑ‚ Ñ‚Ð¾Ð»ÑŒÐºÐ¾ ÑÐ½Ð°Ñ€ÑƒÐ¶Ð¸ ÐµÑ‘ ÐºÑ€Ð¾Ð¼ÐºÐ¸
     return ClipRect(clipper: _BeyondEdge(edgeAt, rtl), child: drop);
   }
 
@@ -422,8 +422,8 @@ class _BeyondEdge extends CustomClipper<Rect> {
   bool shouldReclip(_BeyondEdge old) => old.edge != edge || old.rtl != rtl;
 }
 
-// Кромка, из которой капля вытекает на ПК, это боковая панель. Страница поверх закрывает панель,
-// и тогда капля идёт из края окна. secondaryAnimation двигают только страницы, диалоги нет
+// ÐšÑ€Ð¾Ð¼ÐºÐ°, Ð¸Ð· ÐºÐ¾Ñ‚Ð¾Ñ€Ð¾Ð¹ ÐºÐ°Ð¿Ð»Ñ Ð²Ñ‹Ñ‚ÐµÐºÐ°ÐµÑ‚ Ð½Ð° ÐŸÐš, ÑÑ‚Ð¾ Ð±Ð¾ÐºÐ¾Ð²Ð°Ñ Ð¿Ð°Ð½ÐµÐ»ÑŒ. Ð¡Ñ‚Ñ€Ð°Ð½Ð¸Ñ†Ð° Ð¿Ð¾Ð²ÐµÑ€Ñ… Ð·Ð°ÐºÑ€Ñ‹Ð²Ð°ÐµÑ‚ Ð¿Ð°Ð½ÐµÐ»ÑŒ,
+// Ð¸ Ñ‚Ð¾Ð³Ð´Ð° ÐºÐ°Ð¿Ð»Ñ Ð¸Ð´Ñ‘Ñ‚ Ð¸Ð· ÐºÑ€Ð°Ñ Ð¾ÐºÐ½Ð°. secondaryAnimation Ð´Ð²Ð¸Ð³Ð°ÑŽÑ‚ Ñ‚Ð¾Ð»ÑŒÐºÐ¾ ÑÑ‚Ñ€Ð°Ð½Ð¸Ñ†Ñ‹, Ð´Ð¸Ð°Ð»Ð¾Ð³Ð¸ Ð½ÐµÑ‚
 class LiquidToastSource extends StatefulWidget {
   const LiquidToastSource({super.key, required this.child});
 
@@ -457,7 +457,7 @@ class _LiquidToastSourceState extends State<LiquidToastSource> {
     super.dispose();
   }
 
-  // из раскладки и сборки уведомление трогать нельзя, только после кадра
+  // Ð¸Ð· Ñ€Ð°ÑÐºÐ»Ð°Ð´ÐºÐ¸ Ð¸ ÑÐ±Ð¾Ñ€ÐºÐ¸ ÑƒÐ²ÐµÐ´Ð¾Ð¼Ð»ÐµÐ½Ð¸Ðµ Ñ‚Ñ€Ð¾Ð³Ð°Ñ‚ÑŒ Ð½ÐµÐ»ÑŒÐ·Ñ, Ñ‚Ð¾Ð»ÑŒÐºÐ¾ Ð¿Ð¾ÑÐ»Ðµ ÐºÐ°Ð´Ñ€Ð°
   void _publish() {
     if (_scheduled) return;
     _scheduled = true;

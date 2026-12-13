@@ -73,6 +73,7 @@ impl AppStorage {
             theme_mode: "system".into(),
             use_dynamic_color: false,
             seed_color_argb: 0xFF1A73E8,
+            locale_mode: "system".into(),
         })
     }
 
@@ -147,5 +148,101 @@ impl AppStorage {
         fs::write(&tmp, json).map_err(|e| e.to_string())?;
         fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::{Attachment, DeviceType, TransferStatus};
+
+    #[test]
+    fn settings_roundtrip_and_legacy_locale_default() {
+        let tmp = tempfile::tempdir().unwrap();
+        let storage = AppStorage::open(Some(tmp.path().to_path_buf()));
+
+        let mut settings = storage.load_settings();
+        assert_eq!(settings.locale_mode, "system");
+        settings.device_name = "Studio PC".into();
+        settings.locale_mode = "en".into();
+        settings.theme_mode = "dark".into();
+        storage.save_settings(&settings).unwrap();
+
+        let reloaded = storage.load_settings();
+        assert_eq!(reloaded.device_name, "Studio PC");
+        assert_eq!(reloaded.locale_mode, "en");
+        assert_eq!(reloaded.theme_mode, "dark");
+
+        // Legacy settings.json without locale_mode must deserialize with "system"
+        let legacy_json = serde_json::json!({
+            "device_name": "Legacy Box",
+            "visibility": "everyone",
+            "fallback_visibility": "your_devices",
+            "high_visibility_expiration_ms": null,
+            "custom_save_path": "/tmp",
+            "analytics_enabled": false,
+            "auto_accept_self_share": true,
+            "fast_initiation_notification": true,
+            "launch_on_startup": false,
+            "minimize_to_tray": true,
+            "onboarding_completed": true,
+            "allowed_contact_ids": [],
+            "oauth_client_id": null,
+            "oauth_client_secret": null,
+            "theme_mode": "light",
+            "use_dynamic_color": false,
+            "seed_color_argb": 4279923688u32
+        });
+        fs::write(
+            tmp.path().join("settings.json"),
+            serde_json::to_string_pretty(&legacy_json).unwrap(),
+        )
+        .unwrap();
+        let legacy = storage.load_settings();
+        assert_eq!(legacy.device_name, "Legacy Box");
+        assert_eq!(legacy.locale_mode, "system");
+    }
+
+    #[test]
+    fn backup_certificates_and_history_persist() {
+        let tmp = tempfile::tempdir().unwrap();
+        let storage = AppStorage::open(Some(tmp.path().to_path_buf()));
+
+        let mut backup = storage.load_backup_settings();
+        backup.enabled = true;
+        backup.wifi_only = false;
+        storage.save_backup_settings(&backup).unwrap();
+        let backup_reloaded = storage.load_backup_settings();
+        assert!(backup_reloaded.enabled);
+        assert!(!backup_reloaded.wifi_only);
+
+        let certs = storage.load_certificates();
+        assert!(!certs.device_id.is_empty());
+        storage.save_certificates(&certs).unwrap();
+        assert_eq!(storage.load_certificates().device_id, certs.device_id);
+
+        let item = TransferHistoryItem {
+            id: "tx-1".into(),
+            timestamp_ms: 1_700_000_000_000,
+            is_incoming: true,
+            peer_name: "Pixel".into(),
+            peer_device_type: DeviceType::Phone,
+            status: TransferStatus::Complete,
+            total_bytes: 1024,
+            destination_directory: Some("/tmp".into()),
+            attachments: vec![Attachment::File {
+                id: 1,
+                file_name: "a.bin".into(),
+                size: 1024,
+                mime_type: "application/octet-stream".into(),
+                file_type: crate::models::FileType::Unknown,
+                file_path: None,
+                parent_folder: None,
+            }],
+        };
+        storage.save_history(&[item]).unwrap();
+        let history = storage.load_history();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].peer_name, "Pixel");
     }
 }

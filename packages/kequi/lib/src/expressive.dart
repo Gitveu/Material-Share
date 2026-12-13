@@ -1,7 +1,7 @@
-// во Flutter 3.44 слоя M3 Expressive нет, токены свои
+﻿// Ð²Ð¾ Flutter 3.44 ÑÐ»Ð¾Ñ M3 Expressive Ð½ÐµÑ‚, Ñ‚Ð¾ÐºÐµÐ½Ñ‹ ÑÐ²Ð¾Ð¸
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/physics.dart';
 
 abstract final class ExpressiveShape {
@@ -36,7 +36,7 @@ abstract final class ExpressiveShape {
 
   static double pressedCorner(double corner) => switch (corner) {
     full => full,
-    // пилюля приходит радиусом 999, морфить её нельзя: почти вся анимация круглая, в конце рывок
+    // Ð¿Ð¸Ð»ÑŽÐ»Ñ Ð¿Ñ€Ð¸Ñ…Ð¾Ð´Ð¸Ñ‚ Ñ€Ð°Ð´Ð¸ÑƒÑÐ¾Ð¼ 999, Ð¼Ð¾Ñ€Ñ„Ð¸Ñ‚ÑŒ ÐµÑ‘ Ð½ÐµÐ»ÑŒÐ·Ñ: Ð¿Ð¾Ñ‡Ñ‚Ð¸ Ð²ÑÑ Ð°Ð½Ð¸Ð¼Ð°Ñ†Ð¸Ñ ÐºÑ€ÑƒÐ³Ð»Ð°Ñ, Ð² ÐºÐ¾Ð½Ñ†Ðµ Ñ€Ñ‹Ð²Ð¾Ðº
     >= _renderedFull => corner,
     >= extraLarge => largeIncreased,
     >= large => medium,
@@ -103,7 +103,7 @@ abstract final class ExpressiveMotion {
   static const spatialFast = SpringDescription(
     mass: 1,
     stiffness: 800,
-    damping: 0.6 * 2 * 28.28, // ζ≈0.6 при stiffness 800
+    damping: 0.6 * 2 * 28.28, // Î¶â‰ˆ0.6 Ð¿Ñ€Ð¸ stiffness 800
   );
   static const spatialDefault = SpringDescription(
     mass: 1,
@@ -124,7 +124,7 @@ abstract final class ExpressiveMotion {
   static const effectsFast = SpringDescription(
     mass: 1,
     stiffness: 3800,
-    damping: 2 * 61.64, // ζ=1, без перелёта
+    damping: 2 * 61.64, // Î¶=1, Ð±ÐµÐ· Ð¿ÐµÑ€ÐµÐ»Ñ‘Ñ‚Ð°
   );
   static const effectsDefault = SpringDescription(
     mass: 1,
@@ -155,8 +155,8 @@ abstract final class ExpressiveMotion {
   );
 }
 
-// пружина как кривая для неявных анимаций вроде AnimatedSize, которым нужны длительность и кривая;
-// длительность берётся с запасом на успокоение, иначе в конце будет скачок
+// Ð¿Ñ€ÑƒÐ¶Ð¸Ð½Ð° ÐºÐ°Ðº ÐºÑ€Ð¸Ð²Ð°Ñ Ð´Ð»Ñ Ð½ÐµÑÐ²Ð½Ñ‹Ñ… Ð°Ð½Ð¸Ð¼Ð°Ñ†Ð¸Ð¹ Ð²Ñ€Ð¾Ð´Ðµ AnimatedSize, ÐºÐ¾Ñ‚Ð¾Ñ€Ñ‹Ð¼ Ð½ÑƒÐ¶Ð½Ñ‹ Ð´Ð»Ð¸Ñ‚ÐµÐ»ÑŒÐ½Ð¾ÑÑ‚ÑŒ Ð¸ ÐºÑ€Ð¸Ð²Ð°Ñ;
+// Ð´Ð»Ð¸Ñ‚ÐµÐ»ÑŒÐ½Ð¾ÑÑ‚ÑŒ Ð±ÐµÑ€Ñ‘Ñ‚ÑÑ Ñ Ð·Ð°Ð¿Ð°ÑÐ¾Ð¼ Ð½Ð° ÑƒÑÐ¿Ð¾ÐºÐ¾ÐµÐ½Ð¸Ðµ, Ð¸Ð½Ð°Ñ‡Ðµ Ð² ÐºÐ¾Ð½Ñ†Ðµ Ð±ÑƒÐ´ÐµÑ‚ ÑÐºÐ°Ñ‡Ð¾Ðº
 class SpringCurve extends Curve {
   const SpringCurve(this.spring, this.duration);
 
@@ -427,7 +427,7 @@ buildExpressiveComponentThemes(ColorScheme scheme) {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       ),
     ),
-    // флаг устаревший, но без него виджеты рисуются по спеке 2023
+    // Ñ„Ð»Ð°Ð³ ÑƒÑÑ‚Ð°Ñ€ÐµÐ²ÑˆÐ¸Ð¹, Ð½Ð¾ Ð±ÐµÐ· Ð½ÐµÐ³Ð¾ Ð²Ð¸Ð´Ð¶ÐµÑ‚Ñ‹ Ñ€Ð¸ÑÑƒÑŽÑ‚ÑÑ Ð¿Ð¾ ÑÐ¿ÐµÐºÐµ 2023
     // ignore: deprecated_member_use
     progressIndicator: const ProgressIndicatorThemeData(year2023: false),
     // ignore: deprecated_member_use

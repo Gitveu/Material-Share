@@ -12,7 +12,7 @@ import 'models.dart';
 import 'release_signature.dart';
 
 /// Current Material Share version (kept in sync with `pubspec.yaml` and `material_share.iss`).
-const String currentAppVersion = '1.0.2757';
+const String currentAppVersion = '1.0.0';
 
 class UpdateInfo {
   const UpdateInfo({
@@ -58,7 +58,7 @@ class UpdateCheckException implements Exception {
 }
 
 /// Cross-platform GitHub Releases updater modeled after `keqdroid`:
-/// - Checks `https://api.github.com/repos/Gitveu/MaterialShare/releases/latest`
+/// - Checks `https://api.github.com/repos/Gitveu/Material-Share/releases/latest`
 /// - Picks platform asset automatically (Windows Inno Setup vs Portable ZIP, macOS DMG, Linux tar.gz)
 /// - Downloads with live progress and applies silently on Windows (relaunching the app afterwards)
 /// - Persists skipped versions & auto-prompt cooldown in `<appSupport>/update_state.json`
@@ -66,7 +66,7 @@ class UpdateService {
   UpdateService._();
 
   static const owner = 'Gitveu';
-  static const repo = 'MaterialShare';
+  static const repo = 'Material-Share';
 
   static final _releaseTagPattern = RegExp(
     r'^v?\d+\.\d+(?:\.\d+){0,2}(?:-[\w.]+)?$',

@@ -3,11 +3,12 @@ import 'dart:ui' as ui;
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:kequi/kequi.dart';
 import 'package:path/path.dart' as p;
 
+import '../../core/app_strings.dart';
 import '../../core/desktop_shell.dart';
 import '../../core/models.dart';
 import '../../core/nearby_controller.dart';
@@ -65,16 +66,16 @@ class _SharePageState extends State<SharePage> {
   }
 
   Future<void> _pickFiles() async {
-    final result = await FilePicker.platform.pickFiles(allowMultiple: true);
-    if (result == null) return;
-    final paths = result.paths.whereType<String>().toList();
+    final files = await FilePicker.pickFiles();
+    final paths = files.map((f) => f.path).whereType<String>().toList();
     if (paths.isNotEmpty) {
       widget.controller.addFiles(paths);
     }
   }
 
   Future<void> _pickFolder() async {
-    final dir = await FilePicker.platform.getDirectoryPath();
+    final uri = await FilePicker.pickDirectory();
+    final dir = uri?.toFilePath();
     if (dir != null && dir.isNotEmpty) {
       widget.controller.addFiles([dir]);
     }
@@ -164,6 +165,7 @@ class _SharePageState extends State<SharePage> {
     BuildContext context,
   ) {
     final cs = Theme.of(context).colorScheme;
+    final tr = AppStrings.of(context);
     return [
       PopupMenuItem(
         value: _SelectSource.files,
@@ -172,7 +174,7 @@ class _SharePageState extends State<SharePage> {
             Icon(Icons.insert_drive_file_outlined,
                 size: 18, color: cs.onSurfaceVariant),
             const SizedBox(width: 12),
-            const Text('Файлы'),
+            Text(tr.isRu ? 'Файлы' : 'Files'),
           ],
         ),
       ),
@@ -182,7 +184,7 @@ class _SharePageState extends State<SharePage> {
           children: [
             Icon(Icons.folder_outlined, size: 18, color: cs.onSurfaceVariant),
             const SizedBox(width: 12),
-            const Text('Папка'),
+            Text(tr.isRu ? 'Папка' : 'Folder'),
           ],
         ),
       ),
@@ -194,7 +196,7 @@ class _SharePageState extends State<SharePage> {
             Icon(Icons.text_fields_rounded,
                 size: 18, color: cs.onSurfaceVariant),
             const SizedBox(width: 12),
-            const Text('Текст или ссылка'),
+            Text(tr.shareText),
           ],
         ),
       ),
@@ -205,7 +207,7 @@ class _SharePageState extends State<SharePage> {
             Icon(Icons.content_paste_rounded,
                 size: 18, color: cs.onSurfaceVariant),
             const SizedBox(width: 12),
-            const Text('Из буфера обмена'),
+            Text(tr.isRu ? 'Из буфера обмена' : 'From clipboard'),
           ],
         ),
       ),
@@ -215,7 +217,7 @@ class _SharePageState extends State<SharePage> {
           children: [
             Icon(Icons.wifi_rounded, size: 18, color: cs.onSurfaceVariant),
             const SizedBox(width: 12),
-            const Text('Сеть Wi-Fi'),
+            Text(tr.shareWifi),
           ],
         ),
       ),
@@ -226,7 +228,7 @@ class _SharePageState extends State<SharePage> {
           children: [
             Icon(Icons.qr_code_2_rounded, size: 18, color: cs.onSurfaceVariant),
             const SizedBox(width: 12),
-            const Text('Обмен по QR-коду'),
+            Text(tr.qrCode),
           ],
         ),
       ),
@@ -294,7 +296,9 @@ class _SharePageState extends State<SharePage> {
                   ),
                   const SizedBox(width: 6),
                   PopupMenuButton<_TopMenuAction>(
-                    tooltip: 'Справка и инструменты',
+                    tooltip: AppStrings.of(context).isRu
+                        ? 'Справка и инструменты'
+                        : 'Help & tools',
                     icon: Icon(
                       Icons.help_outline_rounded,
                       size: 22,
@@ -303,6 +307,7 @@ class _SharePageState extends State<SharePage> {
                     onSelected: _handleTopMenu,
                     itemBuilder: (ctx) {
                       final menuCs = Theme.of(ctx).colorScheme;
+                      final tr = AppStrings.of(ctx);
                       return [
                         PopupMenuItem(
                           value: _TopMenuAction.history,
@@ -311,7 +316,7 @@ class _SharePageState extends State<SharePage> {
                               Icon(Icons.history_rounded,
                                   size: 18, color: menuCs.onSurfaceVariant),
                               const SizedBox(width: 12),
-                              const Text('История передач'),
+                              Text(tr.historyTitle),
                             ],
                           ),
                         ),
@@ -322,7 +327,7 @@ class _SharePageState extends State<SharePage> {
                               Icon(Icons.backup_outlined,
                                   size: 18, color: menuCs.onSurfaceVariant),
                               const SizedBox(width: 12),
-                              const Text('Синхронизация и бэкап'),
+                              Text(tr.backupTitle),
                             ],
                           ),
                         ),
@@ -333,7 +338,7 @@ class _SharePageState extends State<SharePage> {
                               Icon(Icons.qr_code_2_rounded,
                                   size: 18, color: menuCs.onSurfaceVariant),
                               const SizedBox(width: 12),
-                              const Text('Обмен по QR-коду'),
+                              Text(tr.qrCode),
                             ],
                           ),
                         ),
@@ -345,7 +350,7 @@ class _SharePageState extends State<SharePage> {
                               Icon(Icons.monitor_heart_outlined,
                                   size: 18, color: menuCs.onSurfaceVariant),
                               const SizedBox(width: 12),
-                              const Text('Диагностика сети'),
+                              Text(tr.diagnosticsTitle),
                             ],
                           ),
                         ),
@@ -356,7 +361,9 @@ class _SharePageState extends State<SharePage> {
                               Icon(Icons.refresh_rounded,
                                   size: 18, color: menuCs.onSurfaceVariant),
                               const SizedBox(width: 12),
-                              const Text('Обновить статус сети'),
+                              Text(tr.isRu
+                                  ? 'Обновить статус сети'
+                                  : 'Refresh network status'),
                             ],
                           ),
                         ),
@@ -364,7 +371,7 @@ class _SharePageState extends State<SharePage> {
                     },
                   ),
                   IconButton(
-                    tooltip: 'Настройки',
+                    tooltip: AppStrings.of(context).settingsTooltip,
                     icon: Icon(
                       Icons.settings_outlined,
                       size: 22,
@@ -405,11 +412,10 @@ class _SharePageState extends State<SharePage> {
                   color: cs.error,
                   icon: Icons.wifi_off_rounded,
                   outlined: true,
-                  text:
-                      'Локальная сеть Wi-Fi / LAN не обнаружена. Подключитесь к сети для быстрого обмена.',
+                  text: AppStrings.of(context).lanDisabledBanner,
                   action: TextButton(
                     onPressed: () => DesktopShell.openSystemSettings('network'),
-                    child: const Text('Настройки сети'),
+                    child: Text(AppStrings.of(context).osNetworkSettingsTitle),
                   ),
                 ),
               ),
@@ -461,6 +467,7 @@ class _SharePageState extends State<SharePage> {
   Widget _buildIdleDropzone(BuildContext context, NearbyController ctrl) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tr = AppStrings.of(context);
     final targets = ctrl.discoveredTargets;
 
     return Padding(
@@ -505,9 +512,7 @@ class _SharePageState extends State<SharePage> {
                   ),
                   const SizedBox(height: 18),
                   Text(
-                    _dragging
-                        ? 'Отпустите, чтобы отправить'
-                        : 'Перетащите файлы или папки',
+                    _dragging ? tr.dropHereNow : tr.dropFilesHint,
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                       color: cs.onSurface,
@@ -516,7 +521,7 @@ class _SharePageState extends State<SharePage> {
                   ),
                   const SizedBox(height: 8),
                   PopupMenuButton<_SelectSource>(
-                    tooltip: 'Выбрать файлы или данные',
+                    tooltip: tr.selectFiles,
                     onSelected: _handleSelectSource,
                     itemBuilder: _buildSelectMenuItems,
                     child: Padding(
@@ -534,7 +539,7 @@ class _SharePageState extends State<SharePage> {
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            'Выбрать',
+                            tr.isRu ? 'Выбрать' : 'Select',
                             style: theme.textTheme.labelLarge?.copyWith(
                               color: cs.primary,
                               fontWeight: FontWeight.w500,
@@ -577,8 +582,12 @@ class _SharePageState extends State<SharePage> {
                         Flexible(
                           child: Text(
                             targets.length == 1
-                                ? 'Рядом: ${targets.first.deviceName}'
-                                : 'Рядом устройств: ${targets.length}',
+                                ? (tr.isRu
+                                    ? 'Рядом: ${targets.first.deviceName}'
+                                    : 'Nearby: ${targets.first.deviceName}')
+                                : (tr.isRu
+                                    ? 'Рядом устройств: ${targets.length}'
+                                    : 'Nearby devices: ${targets.length}'),
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: cs.onSurfaceVariant,
                             ),
@@ -759,8 +768,8 @@ class _SharePageState extends State<SharePage> {
               const SizedBox(height: 16),
               Text(
                 item.isIncoming
-                    ? 'Получено от ${item.peerName}'
-                    : 'Отправлено на ${item.peerName}',
+                    ? '${AppStrings.of(context).receivedFrom} ${item.peerName}'
+                    : '${AppStrings.of(context).sentTo} ${item.peerName}',
                 style: theme.textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
@@ -768,7 +777,7 @@ class _SharePageState extends State<SharePage> {
               ),
               const SizedBox(height: 6),
               Text(
-                '${item.attachments.length} влож. · ${formatBytes(item.totalBytes)}',
+                '${AppStrings.of(context).attachmentsCount(item.attachments.length)} · ${formatBytes(item.totalBytes)}',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: cs.onSurfaceVariant,
                   fontFeatures: const [FontFeature.tabularFigures()],
@@ -856,45 +865,49 @@ class _SharePageState extends State<SharePage> {
                       onPressed: () =>
                           DesktopShell.openPathInFileManager(destDir),
                       icon: const Icon(Icons.folder_open_rounded, size: 18),
-                      label: const Text('Открыть папку'),
+                      label: Text(AppStrings.of(context).openFolder),
                     ),
                   if (item.isIncoming && firstUrl != null)
                     FilledButton.tonalIcon(
                       onPressed: () => DesktopShell.openUrl(firstUrl),
                       icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                      label: const Text('Открыть ссылку'),
+                      label: Text(AppStrings.of(context).openLink),
                     ),
                   if (item.isIncoming && firstText != null)
                     FilledButton.tonalIcon(
                       onPressed: () {
+                        final tr = AppStrings.of(context);
                         Clipboard.setData(ClipboardData(text: firstText));
                         LiquidToast.show(
-                          const LiquidToast(
+                          LiquidToast(
                             icon: Icons.copy_rounded,
-                            message: Text('Текст скопирован'),
+                            message: Text(tr.copied),
                           ),
                         );
                       },
                       icon: const Icon(Icons.copy_rounded, size: 18),
-                      label: const Text('Скопировать текст'),
+                      label: Text(AppStrings.of(context).copy),
                     ),
                   if (item.isIncoming && firstWifiPass != null)
                     FilledButton.tonalIcon(
                       onPressed: () {
+                        final tr = AppStrings.of(context);
                         Clipboard.setData(ClipboardData(text: firstWifiPass));
                         LiquidToast.show(
-                          const LiquidToast(
+                          LiquidToast(
                             icon: Icons.wifi_password_rounded,
-                            message: Text('Пароль Wi-Fi скопирован'),
+                            message: Text(tr.copied),
                           ),
                         );
                       },
                       icon: const Icon(Icons.wifi_password_rounded, size: 18),
-                      label: const Text('Скопировать пароль Wi-Fi'),
+                      label: Text(AppStrings.of(context).isRu
+                          ? 'Скопировать пароль Wi-Fi'
+                          : 'Copy Wi-Fi password'),
                     ),
                   OutlinedButton(
                     onPressed: ctrl.clearLastCompletedTransfer,
-                    child: const Text('Готово'),
+                    child: Text(AppStrings.of(context).done),
                   ),
                 ],
               ),
@@ -908,6 +921,7 @@ class _SharePageState extends State<SharePage> {
   Widget _buildStagedColumn(BuildContext context, NearbyController ctrl) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tr = AppStrings.of(context);
     final summary = _stagedSummaryLabel(ctrl);
 
     return Column(
@@ -920,7 +934,7 @@ class _SharePageState extends State<SharePage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Готово к отправке',
+                    tr.stagingTitle,
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                     ),
@@ -938,7 +952,7 @@ class _SharePageState extends State<SharePage> {
             ),
             TextButton(
               onPressed: ctrl.clearAllStaged,
-              child: const Text('Очистить'),
+              child: Text(tr.clearSelection),
             ),
           ],
         ),
@@ -954,7 +968,7 @@ class _SharePageState extends State<SharePage> {
           runSpacing: 8,
           children: [
             PopupMenuButton<_SelectSource>(
-              tooltip: 'Добавить вложения',
+              tooltip: tr.selectFiles,
               onSelected: _handleSelectSource,
               itemBuilder: _buildSelectMenuItems,
               child: Container(
@@ -972,7 +986,7 @@ class _SharePageState extends State<SharePage> {
                     Icon(Icons.add_rounded, size: 18, color: cs.primary),
                     const SizedBox(width: 6),
                     Text(
-                      'Добавить',
+                      tr.isRu ? 'Добавить' : 'Add',
                       style: theme.textTheme.labelLarge?.copyWith(
                         color: cs.primary,
                       ),
@@ -984,7 +998,7 @@ class _SharePageState extends State<SharePage> {
             OutlinedButton.icon(
               onPressed: _openQrDialog,
               icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-              label: const Text('QR-код'),
+              label: Text(tr.qrCode),
             ),
           ],
         ),
@@ -998,20 +1012,21 @@ class _SharePageState extends State<SharePage> {
   ) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tr = AppStrings.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
             Text(
-              'Готово к отправке',
+              tr.stagingTitle,
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w600,
               ),
             ),
             const Spacer(),
             PopupMenuButton<_SelectSource>(
-              tooltip: 'Добавить вложения',
+              tooltip: tr.selectFiles,
               onSelected: _handleSelectSource,
               itemBuilder: _buildSelectMenuItems,
               child: Padding(
@@ -1022,7 +1037,7 @@ class _SharePageState extends State<SharePage> {
                     Icon(Icons.add_rounded, size: 18, color: cs.primary),
                     const SizedBox(width: 4),
                     Text(
-                      'Добавить',
+                      tr.isRu ? 'Добавить' : 'Add',
                       style: theme.textTheme.labelLarge?.copyWith(
                         color: cs.primary,
                       ),
@@ -1033,7 +1048,7 @@ class _SharePageState extends State<SharePage> {
             ),
             TextButton(
               onPressed: ctrl.clearAllStaged,
-              child: const Text('Очистить'),
+              child: Text(tr.clearSelection),
             ),
           ],
         ),
@@ -1251,11 +1266,12 @@ class _SharePageState extends State<SharePage> {
     NearbyController ctrl,
   ) {
     final theme = Theme.of(context);
+    final tr = AppStrings.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Активные передачи',
+          tr.isRu ? 'Активные передачи' : 'Active transfers',
           style: theme.textTheme.titleMedium?.copyWith(
             fontWeight: FontWeight.w600,
           ),
@@ -1284,6 +1300,7 @@ class _SharePageState extends State<SharePage> {
   ) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tr = AppStrings.of(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1291,7 +1308,7 @@ class _SharePageState extends State<SharePage> {
         Row(
           children: [
             Text(
-              'Устройства рядом',
+              tr.nearbyDevices,
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w600,
               ),
@@ -1300,7 +1317,7 @@ class _SharePageState extends State<SharePage> {
             const ShapeLoadingIndicator(size: 16),
             const SizedBox(width: 8),
             Text(
-              'Поиск…',
+              tr.isRu ? 'Поиск…' : 'Scanning…',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: cs.onSurfaceVariant,
               ),
@@ -1320,7 +1337,7 @@ class _SharePageState extends State<SharePage> {
                 const ShapeLoadingIndicator(size: 38),
                 const SizedBox(height: 14),
                 Text(
-                  'Поиск устройств поблизости…',
+                  tr.searchingDevices,
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w600,
                   ),
@@ -1328,7 +1345,7 @@ class _SharePageState extends State<SharePage> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Убедитесь, что оба устройства подключены к одной сети Wi-Fi, или отправьте по QR-коду.',
+                  tr.noDevicesHint,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: cs.onSurfaceVariant,
                   ),
@@ -1386,43 +1403,44 @@ class _VisibilityDropdownPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tr = AppStrings.of(context);
     final isHidden = visibility == VisibilityMode.noOne;
     final current = _currentChoice;
 
     final label = remaining != null
-        ? '${visibility.label} · ${remaining!.inMinutes}:${(remaining!.inSeconds % 60).toString().padLeft(2, '0')}'
-        : visibility.label;
+        ? '${tr.visibilityLabel(visibility)} · ${remaining!.inMinutes}:${(remaining!.inSeconds % 60).toString().padLeft(2, '0')}'
+        : tr.visibilityLabel(visibility);
 
-    const options = [
+    final options = [
       (
         choice: _VisibilityChoice.noOne,
         icon: Icons.visibility_off_outlined,
-        label: 'Скрыто',
+        label: tr.visibilityLabel(VisibilityMode.noOne),
       ),
       (
         choice: _VisibilityChoice.yourDevices,
         icon: Icons.devices_rounded,
-        label: 'Ваши устройства',
+        label: tr.visibilityLabel(VisibilityMode.yourDevices),
       ),
       (
         choice: _VisibilityChoice.contacts,
         icon: Icons.contacts_outlined,
-        label: 'Контакты',
+        label: tr.visibilityLabel(VisibilityMode.allContacts),
       ),
       (
         choice: _VisibilityChoice.everyone,
         icon: Icons.people_alt_outlined,
-        label: 'Все рядом',
+        label: tr.visibilityLabel(VisibilityMode.everyone),
       ),
       (
         choice: _VisibilityChoice.everyone10Min,
         icon: Icons.people_alt_outlined,
-        label: 'Все рядом на 10 минут',
+        label: tr.trayTemp10,
       ),
     ];
 
     return PopupMenuButton<_VisibilityChoice>(
-      tooltip: 'Видимость устройства',
+      tooltip: tr.visibilityTitle,
       position: PopupMenuPosition.under,
       offset: const Offset(0, 6),
       padding: EdgeInsets.zero,
@@ -1602,12 +1620,13 @@ class _DiscoveredTargetTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tr = AppStrings.of(context);
 
     final subtitleParts = <String>[
       if (target.forSelfShare)
-        'Ваше устройство'
+        tr.yourDeviceBadge
       else if (target.isKnown)
-        'Контакт',
+        tr.knownContactBadge,
       if (target.ipAddress != null) target.ipAddress!,
     ];
 
@@ -1645,7 +1664,7 @@ class _DiscoveredTargetTile extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   activeMeta != null
-                      ? activeMeta!.status.label
+                      ? tr.transferStatusLabel(activeMeta!.status)
                       : subtitleParts.join(' · '),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: cs.onSurfaceVariant,
@@ -1657,7 +1676,7 @@ class _DiscoveredTargetTile extends StatelessWidget {
           FilledButton.tonalIcon(
             onPressed: canSend ? onTap : null,
             icon: const Icon(Icons.send_rounded, size: 16),
-            label: const Text('Отправить'),
+            label: Text(tr.sendTo),
           ),
         ],
       ),
@@ -1680,7 +1699,11 @@ class _ActiveTransferTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final peerName = target?.deviceName ?? 'Устройство #${meta.shareTargetId}';
+    final tr = AppStrings.of(context);
+    final peerName = target?.deviceName ??
+        (tr.isRu
+            ? 'Устройство #${meta.shareTargetId}'
+            : 'Device #${meta.shareTargetId}');
     final incoming = target?.isIncoming ?? false;
     final showPin = meta.token != null &&
         meta.token!.isNotEmpty &&
@@ -1714,7 +1737,7 @@ class _ActiveTransferTile extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '$peerName · ${meta.status.label}',
+                      '$peerName · ${tr.transferStatusLabel(meta.status)}',
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
@@ -1743,7 +1766,7 @@ class _ActiveTransferTile extends StatelessWidget {
                   ),
                 ),
               IconButton(
-                tooltip: 'Отменить передачу',
+                tooltip: tr.cancel,
                 onPressed: onCancel,
                 icon: const Icon(Icons.close_rounded, size: 18),
               ),

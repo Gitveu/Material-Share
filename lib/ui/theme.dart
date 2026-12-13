@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:kequi/kequi.dart';
 
 /// Default Quick Share Google Blue seed color.

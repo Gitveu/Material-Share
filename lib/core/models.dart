@@ -467,7 +467,7 @@ class SystemHealth {
         adminMode: j['admin_mode'] as bool? ?? false,
         osName: j['os_name'] as String? ?? '',
         osVersion: j['os_version'] as String? ?? '',
-        appVersion: j['app_version'] as String? ?? '1.0.2757',
+        appVersion: j['app_version'] as String? ?? '1.0.0',
       );
 }
 
@@ -490,6 +490,7 @@ class AppSettings {
     required this.themeMode,
     required this.useDynamicColor,
     required this.seedColorArgb,
+    this.localeMode = 'system',
   });
 
   final String deviceName;
@@ -509,6 +510,7 @@ class AppSettings {
   final String themeMode;
   final bool useDynamicColor;
   final int seedColorArgb;
+  final String localeMode;
 
   AppSettings copyWith({
     String? deviceName,
@@ -529,6 +531,7 @@ class AppSettings {
     String? themeMode,
     bool? useDynamicColor,
     int? seedColorArgb,
+    String? localeMode,
   }) =>
       AppSettings(
         deviceName: deviceName ?? this.deviceName,
@@ -551,6 +554,7 @@ class AppSettings {
         themeMode: themeMode ?? this.themeMode,
         useDynamicColor: useDynamicColor ?? this.useDynamicColor,
         seedColorArgb: seedColorArgb ?? this.seedColorArgb,
+        localeMode: localeMode ?? this.localeMode,
       );
 
   Map<String, dynamic> toJson() => {
@@ -571,6 +575,7 @@ class AppSettings {
         'theme_mode': themeMode,
         'use_dynamic_color': useDynamicColor,
         'seed_color_argb': seedColorArgb,
+        'locale_mode': localeMode,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> j) => AppSettings(
@@ -596,6 +601,7 @@ class AppSettings {
         themeMode: j['theme_mode'] as String? ?? 'system',
         useDynamicColor: j['use_dynamic_color'] as bool? ?? false,
         seedColorArgb: (j['seed_color_argb'] as num?)?.toInt() ?? 0xFF1A73E8,
+        localeMode: j['locale_mode'] as String? ?? 'system',
       );
 
   factory AppSettings.defaults() => const AppSettings(
@@ -613,6 +619,7 @@ class AppSettings {
         themeMode: 'system',
         useDynamicColor: false,
         seedColorArgb: 0xFF1A73E8,
+        localeMode: 'system',
       );
 }
 

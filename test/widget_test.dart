@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nearby_share/core/desktop_shell.dart';
 import 'package:nearby_share/core/models.dart';
@@ -13,7 +13,11 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(1000, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    final controller = NearbyController(backend: MockNearbyCoreBackend());
+    final backend = MockNearbyCoreBackend();
+    backend.updateSettings(
+      AppSettings.defaults().copyWith(localeMode: 'ru'),
+    );
+    final controller = NearbyController(backend: backend);
     await controller.start();
 
     await tester.pumpWidget(NearbyApp(controller: controller));
@@ -22,13 +26,13 @@ void main() {
     // Main screen: device name, visibility pill, full dropzone
     expect(find.text('Nearby Desktop'), findsOneWidget);
     expect(find.text('Все рядом'), findsOneWidget);
-    expect(find.text('Перетащите файлы или папки'), findsOneWidget);
+    expect(find.text('Перетащите файлы, папки или текст сюда'), findsOneWidget);
     expect(find.text('Выбрать'), findsOneWidget);
 
     // Open visibility dropdown via top-bar pill and switch to Hidden directly
     await tester.tap(find.text('Все рядом'));
     await tester.pumpAndSettle();
-    expect(find.text('Все рядом на 10 минут'), findsOneWidget);
+    expect(find.text('Всем на 10 минут'), findsOneWidget);
     expect(find.text('Ваши устройства'), findsOneWidget);
 
     await tester.tap(find.text('Скрыто'));
@@ -41,7 +45,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Настройки'), findsOneWidget);
     expect(find.text('Имя устройства'), findsOneWidget);
-    expect(find.text('Видимость устройства'), findsOneWidget);
+    expect(find.text('Доступность устройства'), findsOneWidget);
     expect(find.text('Сохранять полученные файлы в'), findsOneWidget);
     expect(find.text('Запускать автоматически при входе'), findsOneWidget);
     expect(find.text('Отправлять данные диагностики'), findsNothing);
@@ -53,6 +57,7 @@ void main() {
     await tester.tap(find.text('О приложении Material Share'));
     await tester.pumpAndSettle();
     expect(find.text('Войти в аккаунт Google'), findsOneWidget);
+    expect(find.text('Язык интерфейса'), findsOneWidget);
     expect(find.text('Автор'), findsOneWidget);
     expect(find.text('Репозиторий'), findsOneWidget);
     expect(find.text('Лицензия'), findsNothing);
@@ -60,14 +65,14 @@ void main() {
     await tester.ensureVisible(find.text('История передач'));
     await tester.tap(find.text('История передач'));
     await tester.pumpAndSettle();
-    expect(find.text('История передач пока пуста'), findsOneWidget);
+    expect(find.text('История передач пуста'), findsOneWidget);
 
     // Return back to SharePage
     await tester.tap(find.byTooltip('Назад'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Назад'));
     await tester.pumpAndSettle();
-    expect(find.text('Перетащите файлы или папки'), findsOneWidget);
+    expect(find.text('Перетащите файлы, папки или текст сюда'), findsOneWidget);
 
     // Staging text switches dropzone into send workspace
     controller.setStagedText(
@@ -90,7 +95,10 @@ void main() {
 
     final backend = MockNearbyCoreBackend();
     backend.updateSettings(
-      AppSettings.defaults().copyWith(onboardingCompleted: false),
+      AppSettings.defaults().copyWith(
+        onboardingCompleted: false,
+        localeMode: 'ru',
+      ),
     );
     final controller = NearbyController(backend: backend);
     await controller.start();
@@ -106,7 +114,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(controller.settings.onboardingCompleted, isTrue);
-    expect(find.text('Перетащите файлы или папки'), findsOneWidget);
+    expect(find.text('Перетащите файлы, папки или текст сюда'), findsOneWidget);
 
     controller.dispose();
   });
@@ -128,6 +136,9 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     final backend = _CompletingMockBackend();
+    backend.updateSettings(
+      AppSettings.defaults().copyWith(localeMode: 'ru'),
+    );
     final controller = NearbyController(backend: backend);
     await controller.start();
 
@@ -141,7 +152,7 @@ void main() {
 
     await tester.tap(find.text('Готово'));
     await tester.pump(const Duration(milliseconds: 350));
-    expect(find.text('Перетащите файлы или папки'), findsOneWidget);
+    expect(find.text('Перетащите файлы, папки или текст сюда'), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 5));
     controller.dispose();

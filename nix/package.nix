@@ -25,7 +25,7 @@ stdenv.mkDerivation (finalAttrs: {
   inherit (source) version;
 
   src = fetchurl {
-    url = "https://github.com/${source.owner}/${source.repo}/releases/download/v${finalAttrs.version}/MaterialShare-Linux-x64.tar.gz";
+    url = "https://github.com/${source.owner}/${source.repo}/releases/download/${source.tag or "v${finalAttrs.version}"}/MaterialShare-Linux-x64.tar.gz";
     inherit (source) hash;
   };
 

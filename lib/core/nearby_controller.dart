@@ -309,7 +309,10 @@ class NearbyController extends ChangeNotifier {
             _settings = AppSettings.fromJson(
               ev.raw['settings'] as Map<String, dynamic>,
             );
-            DesktopShell.updateTrayMenu(_settings.visibility);
+            DesktopShell.updateTrayMenu(
+              _settings.visibility,
+              localeMode: _settings.localeMode,
+            );
             DesktopShell.setMinimizeToTray(_settings.minimizeToTray);
           case 'history_updated':
             final item = TransferHistoryItem.fromJson(
@@ -518,6 +521,7 @@ class NearbyController extends ChangeNotifier {
     final prevTray = _settings.minimizeToTray;
     final prevVis = _settings.visibility;
     final prevTheme = _settings.themeMode;
+    final prevLocale = _settings.localeMode;
     try {
       _settings = _backend.updateSettings(updated);
       if (_settings.launchOnStartup != prevStartup) {
@@ -526,8 +530,12 @@ class NearbyController extends ChangeNotifier {
       if (_settings.minimizeToTray != prevTray) {
         DesktopShell.setMinimizeToTray(_settings.minimizeToTray);
       }
-      if (_settings.visibility != prevVis) {
-        DesktopShell.updateTrayMenu(_settings.visibility);
+      if (_settings.visibility != prevVis ||
+          _settings.localeMode != prevLocale) {
+        DesktopShell.updateTrayMenu(
+          _settings.visibility,
+          localeMode: _settings.localeMode,
+        );
       }
       if (_settings.themeMode != prevTheme) {
         DesktopShell.syncThemeMode(_settings.themeMode);

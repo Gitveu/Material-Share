@@ -1,6 +1,6 @@
-import 'dart:async';
+﻿import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'expressive.dart';
 import 'floating_bar.dart';
@@ -41,7 +41,7 @@ class _ScrollJumpOverlayState extends State<ScrollJumpOverlay> {
 
   bool _up = false;
 
-  // в Модерне стрелку рисует лента, снизу или сбоку, список только говорит, когда и куда
+  // Ð² ÐœÐ¾Ð´ÐµÑ€Ð½Ðµ ÑÑ‚Ñ€ÐµÐ»ÐºÑƒ Ñ€Ð¸ÑÑƒÐµÑ‚ Ð»ÐµÐ½Ñ‚Ð°, ÑÐ½Ð¸Ð·Ñƒ Ð¸Ð»Ð¸ ÑÐ±Ð¾ÐºÑƒ, ÑÐ¿Ð¸ÑÐ¾Ðº Ñ‚Ð¾Ð»ÑŒÐºÐ¾ Ð³Ð¾Ð²Ð¾Ñ€Ð¸Ñ‚, ÐºÐ¾Ð³Ð´Ð° Ð¸ ÐºÑƒÐ´Ð°
   bool _external = false;
 
   void _sync() {
@@ -143,7 +143,7 @@ class _ScrollJumpOverlayState extends State<ScrollJumpOverlay> {
             left: 0,
             right: 0,
             bottom: widget.bottomInset,
-            // невидимая кнопка иначе ловила бы тапы по тайлу под собой
+            // Ð½ÐµÐ²Ð¸Ð´Ð¸Ð¼Ð°Ñ ÐºÐ½Ð¾Ð¿ÐºÐ° Ð¸Ð½Ð°Ñ‡Ðµ Ð»Ð¾Ð²Ð¸Ð»Ð° Ð±Ñ‹ Ñ‚Ð°Ð¿Ñ‹ Ð¿Ð¾ Ñ‚Ð°Ð¹Ð»Ñƒ Ð¿Ð¾Ð´ ÑÐ¾Ð±Ð¾Ð¹
             child: IgnorePointer(
               ignoring: !_visible,
               child: Center(

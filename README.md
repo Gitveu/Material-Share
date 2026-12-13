@@ -61,7 +61,7 @@ flutter run -d windows   # или linux / macos
   - `material-share-<ver>-1-x86_64.pkg.tar.zst` + `PKGBUILD` / `.SRCINFO` (Arch Linux / AUR)
   - `MaterialShare-Linux-x64.tar.gz` (portable + источник для AUR и NixOS)
 - **NixOS (`flake.nix`):**
-  Подключите флейк `inputs.material-share.url = "github:Gitveu/MaterialShare";` и включите модуль `programs.material-share.enable = true;` (модуль автоматически открывает mDNS UDP 5353 в firewall, управляется опцией `programs.material-share.openFirewall`).
+  Подключите флейк `inputs.material-share.url = "github:Gitveu/Material-Share";` и включите модуль `programs.material-share.enable = true;` (модуль автоматически открывает mDNS UDP 5353 в firewall, управляется опцией `programs.material-share.openFirewall`).
 - **GitHub Actions (автосборка подписанных релизов):** [release.yml](.github/workflows/release.yml) собирает Windows `.exe` + `.zip`, macOS `arm64` + `x86_64` `.dmg`, Linux `.deb` + Arch `.pkg.tar.zst` + `PKGBUILD` + `.tar.gz`, считает `SHA256SUMS` и подписывает `SHA256SUMS.sig` ключом Ed25519 (`RELEASE_SIGNING_KEY`).
 
 ## Лицензия

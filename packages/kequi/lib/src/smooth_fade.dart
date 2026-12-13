@@ -1,15 +1,15 @@
-import 'dart:ui' as ui;
+﻿import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'kequi_platform.dart';
 import 'shader_asset.dart';
 
-// кривая прозрачности из двух отрезков Эрмита: значения и наклоны в точках 0, mid и 1
+// ÐºÑ€Ð¸Ð²Ð°Ñ Ð¿Ñ€Ð¾Ð·Ñ€Ð°Ñ‡Ð½Ð¾ÑÑ‚Ð¸ Ð¸Ð· Ð´Ð²ÑƒÑ… Ð¾Ñ‚Ñ€ÐµÐ·ÐºÐ¾Ð² Ð­Ñ€Ð¼Ð¸Ñ‚Ð°: Ð·Ð½Ð°Ñ‡ÐµÐ½Ð¸Ñ Ð¸ Ð½Ð°ÐºÐ»Ð¾Ð½Ñ‹ Ð² Ñ‚Ð¾Ñ‡ÐºÐ°Ñ… 0, mid Ð¸ 1
 class FadeCurve {
   FadeCurve._(this.alphas, this.mid, this.slopes);
 
-  // ровно стоит до start, потом мягко входит и мягко выходит
+  // Ñ€Ð¾Ð²Ð½Ð¾ ÑÑ‚Ð¾Ð¸Ñ‚ Ð´Ð¾ start, Ð¿Ð¾Ñ‚Ð¾Ð¼ Ð¼ÑÐ³ÐºÐ¾ Ð²Ñ…Ð¾Ð´Ð¸Ñ‚ Ð¸ Ð¼ÑÐ³ÐºÐ¾ Ð²Ñ‹Ñ…Ð¾Ð´Ð¸Ñ‚
   factory FadeCurve.eased(double from, double to, {double start = 0}) =>
       FadeCurve._([from, from, to], start, const [0, 0, 0]);
 
@@ -18,11 +18,11 @@ class FadeCurve {
     return FadeCurve._([from, (from + to) / 2, to], 0.5, [slope, slope, slope]);
   }
 
-  // начинает как прямая и гаснет к концу без излома
+  // Ð½Ð°Ñ‡Ð¸Ð½Ð°ÐµÑ‚ ÐºÐ°Ðº Ð¿Ñ€ÑÐ¼Ð°Ñ Ð¸ Ð³Ð°ÑÐ½ÐµÑ‚ Ðº ÐºÐ¾Ð½Ñ†Ñƒ Ð±ÐµÐ· Ð¸Ð·Ð»Ð¾Ð¼Ð°
   factory FadeCurve.settle(double from, double to) =>
       FadeCurve._([from, to, to], 1, [to - from, 0, 0]);
 
-  // через три точки, в средней без излома
+  // Ñ‡ÐµÑ€ÐµÐ· Ñ‚Ñ€Ð¸ Ñ‚Ð¾Ñ‡ÐºÐ¸, Ð² ÑÑ€ÐµÐ´Ð½ÐµÐ¹ Ð±ÐµÐ· Ð¸Ð·Ð»Ð¾Ð¼Ð°
   factory FadeCurve.through(List<double> alphas, double mid) {
     final left = (alphas[1] - alphas[0]) / mid;
     final right = (alphas[2] - alphas[1]) / (1 - mid);
@@ -80,8 +80,8 @@ class FadeCurve {
   }
 }
 
-// затухания считаются по пикселю с шумом в один пиксель: LinearGradient в 8 битах
-// распадается на полосы тона, а на стыках отрезков глаз видит ступеньку
+// Ð·Ð°Ñ‚ÑƒÑ…Ð°Ð½Ð¸Ñ ÑÑ‡Ð¸Ñ‚Ð°ÑŽÑ‚ÑÑ Ð¿Ð¾ Ð¿Ð¸ÐºÑÐµÐ»ÑŽ Ñ ÑˆÑƒÐ¼Ð¾Ð¼ Ð² Ð¾Ð´Ð¸Ð½ Ð¿Ð¸ÐºÑÐµÐ»ÑŒ: LinearGradient Ð² 8 Ð±Ð¸Ñ‚Ð°Ñ…
+// Ñ€Ð°ÑÐ¿Ð°Ð´Ð°ÐµÑ‚ÑÑ Ð½Ð° Ð¿Ð¾Ð»Ð¾ÑÑ‹ Ñ‚Ð¾Ð½Ð°, Ð° Ð½Ð° ÑÑ‚Ñ‹ÐºÐ°Ñ… Ð¾Ñ‚Ñ€ÐµÐ·ÐºÐ¾Ð² Ð³Ð»Ð°Ð· Ð²Ð¸Ð´Ð¸Ñ‚ ÑÑ‚ÑƒÐ¿ÐµÐ½ÑŒÐºÑƒ
 abstract final class SmoothFade {
   static ui.FragmentProgram? _fade;
   static ui.FragmentProgram? _edge;
@@ -233,7 +233,7 @@ class _SmoothFadePainter extends CustomPainter {
       old.devicePixelRatio != devicePixelRatio;
 }
 
-// края содержимого уходят в прозрачность: полоса цвета фона поверх читалась прямоугольником
+// ÐºÑ€Ð°Ñ ÑÐ¾Ð´ÐµÑ€Ð¶Ð¸Ð¼Ð¾Ð³Ð¾ ÑƒÑ…Ð¾Ð´ÑÑ‚ Ð² Ð¿Ñ€Ð¾Ð·Ñ€Ð°Ñ‡Ð½Ð¾ÑÑ‚ÑŒ: Ð¿Ð¾Ð»Ð¾ÑÐ° Ñ†Ð²ÐµÑ‚Ð° Ñ„Ð¾Ð½Ð° Ð¿Ð¾Ð²ÐµÑ€Ñ… Ñ‡Ð¸Ñ‚Ð°Ð»Ð°ÑÑŒ Ð¿Ñ€ÑÐ¼Ð¾ÑƒÐ³Ð¾Ð»ÑŒÐ½Ð¸ÐºÐ¾Ð¼
 class EdgeFadeMask extends StatefulWidget {
   const EdgeFadeMask({
     super.key,
@@ -248,11 +248,11 @@ class EdgeFadeMask extends StatefulWidget {
   final double top;
   final double bottom;
 
-  // полностью скрытая полоса под нижним затуханием
+  // Ð¿Ð¾Ð»Ð½Ð¾ÑÑ‚ÑŒÑŽ ÑÐºÑ€Ñ‹Ñ‚Ð°Ñ Ð¿Ð¾Ð»Ð¾ÑÐ° Ð¿Ð¾Ð´ Ð½Ð¸Ð¶Ð½Ð¸Ð¼ Ð·Ð°Ñ‚ÑƒÑ…Ð°Ð½Ð¸ÐµÐ¼
   final double bottomHidden;
   final double side;
 
-  // что стоит над краем: затухание идёт по его контуру, а не прямой линией
+  // Ñ‡Ñ‚Ð¾ ÑÑ‚Ð¾Ð¸Ñ‚ Ð½Ð°Ð´ ÐºÑ€Ð°ÐµÐ¼: Ð·Ð°Ñ‚ÑƒÑ…Ð°Ð½Ð¸Ðµ Ð¸Ð´Ñ‘Ñ‚ Ð¿Ð¾ ÐµÐ³Ð¾ ÐºÐ¾Ð½Ñ‚ÑƒÑ€Ñƒ, Ð° Ð½Ðµ Ð¿Ñ€ÑÐ¼Ð¾Ð¹ Ð»Ð¸Ð½Ð¸ÐµÐ¹
   final EdgeFadeOutline? topOutline;
   final Widget child;
 
@@ -319,8 +319,8 @@ class _EdgeFadeMaskState extends State<EdgeFadeMask> {
                 ],
         ).createShader(bounds);
       },
-      // край маски на дробном пикселе Impeller сглаживает, и в половинке строки маска не действует:
-      // со счётчиками под шапкой горела строка карточек; срез на 1 dp внутри
+      // ÐºÑ€Ð°Ð¹ Ð¼Ð°ÑÐºÐ¸ Ð½Ð° Ð´Ñ€Ð¾Ð±Ð½Ð¾Ð¼ Ð¿Ð¸ÐºÑÐµÐ»Ðµ Impeller ÑÐ³Ð»Ð°Ð¶Ð¸Ð²Ð°ÐµÑ‚, Ð¸ Ð² Ð¿Ð¾Ð»Ð¾Ð²Ð¸Ð½ÐºÐµ ÑÑ‚Ñ€Ð¾ÐºÐ¸ Ð¼Ð°ÑÐºÐ° Ð½Ðµ Ð´ÐµÐ¹ÑÑ‚Ð²ÑƒÐµÑ‚:
+      // ÑÐ¾ ÑÑ‡Ñ‘Ñ‚Ñ‡Ð¸ÐºÐ°Ð¼Ð¸ Ð¿Ð¾Ð´ ÑˆÐ°Ð¿ÐºÐ¾Ð¹ Ð³Ð¾Ñ€ÐµÐ»Ð° ÑÑ‚Ñ€Ð¾ÐºÐ° ÐºÐ°Ñ€Ñ‚Ð¾Ñ‡ÐµÐº; ÑÑ€ÐµÐ· Ð½Ð° 1 dp Ð²Ð½ÑƒÑ‚Ñ€Ð¸
       child: ClipRect(
         clipper: EdgeFadeInset(
           EdgeInsets.fromLTRB(
@@ -336,7 +336,7 @@ class _EdgeFadeMaskState extends State<EdgeFadeMask> {
   }
 }
 
-// карточка над краем: отступ от боков, скругление нижних углов, зазор до края
+// ÐºÐ°Ñ€Ñ‚Ð¾Ñ‡ÐºÐ° Ð½Ð°Ð´ ÐºÑ€Ð°ÐµÐ¼: Ð¾Ñ‚ÑÑ‚ÑƒÐ¿ Ð¾Ñ‚ Ð±Ð¾ÐºÐ¾Ð², ÑÐºÑ€ÑƒÐ³Ð»ÐµÐ½Ð¸Ðµ Ð½Ð¸Ð¶Ð½Ð¸Ñ… ÑƒÐ³Ð»Ð¾Ð², Ð·Ð°Ð·Ð¾Ñ€ Ð´Ð¾ ÐºÑ€Ð°Ñ
 class EdgeFadeOutline {
   const EdgeFadeOutline({
     required this.inset,
@@ -362,7 +362,7 @@ class EdgeFadeInset extends CustomClipper<Rect> {
   bool shouldReclip(EdgeFadeInset oldClipper) => oldClipper.inset != inset;
 }
 
-// верх списка гаснет, только когда под край что-то уехало: в покое первая строка видна целиком
+// Ð²ÐµÑ€Ñ… ÑÐ¿Ð¸ÑÐºÐ° Ð³Ð°ÑÐ½ÐµÑ‚, Ñ‚Ð¾Ð»ÑŒÐºÐ¾ ÐºÐ¾Ð³Ð´Ð° Ð¿Ð¾Ð´ ÐºÑ€Ð°Ð¹ Ñ‡Ñ‚Ð¾-Ñ‚Ð¾ ÑƒÐµÑ…Ð°Ð»Ð¾: Ð² Ð¿Ð¾ÐºÐ¾Ðµ Ð¿ÐµÑ€Ð²Ð°Ñ ÑÑ‚Ñ€Ð¾ÐºÐ° Ð²Ð¸Ð´Ð½Ð° Ñ†ÐµÐ»Ð¸ÐºÐ¾Ð¼
 class ScrollEdgeFade extends StatefulWidget {
   const ScrollEdgeFade({
     super.key,
@@ -387,7 +387,7 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
     return false;
   }
 
-  // содержимое стало короче окна (свернули карточку): позиция встаёт в 0 без прокрутки, приходит только это
+  // ÑÐ¾Ð´ÐµÑ€Ð¶Ð¸Ð¼Ð¾Ðµ ÑÑ‚Ð°Ð»Ð¾ ÐºÐ¾Ñ€Ð¾Ñ‡Ðµ Ð¾ÐºÐ½Ð° (ÑÐ²ÐµÑ€Ð½ÑƒÐ»Ð¸ ÐºÐ°Ñ€Ñ‚Ð¾Ñ‡ÐºÑƒ): Ð¿Ð¾Ð·Ð¸Ñ†Ð¸Ñ Ð²ÑÑ‚Ð°Ñ‘Ñ‚ Ð² 0 Ð±ÐµÐ· Ð¿Ñ€Ð¾ÐºÑ€ÑƒÑ‚ÐºÐ¸, Ð¿Ñ€Ð¸Ñ…Ð¾Ð´Ð¸Ñ‚ Ñ‚Ð¾Ð»ÑŒÐºÐ¾ ÑÑ‚Ð¾
   bool _onMetrics(ScrollMetricsNotification n) {
     _follow(n.depth, n.metrics);
     return false;

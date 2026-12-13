@@ -1,6 +1,6 @@
-library;
+﻿library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'app_theme.dart';
 import 'expressive.dart';
@@ -65,7 +65,7 @@ class ExpressiveGroup extends StatelessWidget {
   }
 }
 
-// строка группы там, где саму группу одним Column не собрать: в списке с переносом
+// ÑÑ‚Ñ€Ð¾ÐºÐ° Ð³Ñ€ÑƒÐ¿Ð¿Ñ‹ Ñ‚Ð°Ð¼, Ð³Ð´Ðµ ÑÐ°Ð¼Ñƒ Ð³Ñ€ÑƒÐ¿Ð¿Ñƒ Ð¾Ð´Ð½Ð¸Ð¼ Column Ð½Ðµ ÑÐ¾Ð±Ñ€Ð°Ñ‚ÑŒ: Ð² ÑÐ¿Ð¸ÑÐºÐµ Ñ Ð¿ÐµÑ€ÐµÐ½Ð¾ÑÐ¾Ð¼
 class ExpressiveGroupSegment extends StatelessWidget {
   const ExpressiveGroupSegment({
     super.key,
@@ -83,7 +83,7 @@ class ExpressiveGroupSegment extends StatelessWidget {
   final double outerCorner;
   final double innerCorner;
 
-  // углы в движении, когда место в группе их уже не задаёт
+  // ÑƒÐ³Ð»Ñ‹ Ð² Ð´Ð²Ð¸Ð¶ÐµÐ½Ð¸Ð¸, ÐºÐ¾Ð³Ð´Ð° Ð¼ÐµÑÑ‚Ð¾ Ð² Ð³Ñ€ÑƒÐ¿Ð¿Ðµ Ð¸Ñ… ÑƒÐ¶Ðµ Ð½Ðµ Ð·Ð°Ð´Ð°Ñ‘Ñ‚
   final BorderRadius? radius;
 
   @override
@@ -158,7 +158,7 @@ class ExpressiveSectionHeader extends StatelessWidget {
   }
 }
 
-// внутри Material: ListTile рисует всплеск на ближайшем Material-предке
+// Ð²Ð½ÑƒÑ‚Ñ€Ð¸ Material: ListTile Ñ€Ð¸ÑÑƒÐµÑ‚ Ð²ÑÐ¿Ð»ÐµÑÐº Ð½Ð° Ð±Ð»Ð¸Ð¶Ð°Ð¹ÑˆÐµÐ¼ Material-Ð¿Ñ€ÐµÐ´ÐºÐµ
 class ExpressiveCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -302,7 +302,7 @@ class _ExpressiveGroupScope extends InheritedWidget {
       oldWidget.radius != radius;
 }
 
-// unbounded: SpringSimulation перелетает цель, bounded-контроллер срезал бы отскок
+// unbounded: SpringSimulation Ð¿ÐµÑ€ÐµÐ»ÐµÑ‚Ð°ÐµÑ‚ Ñ†ÐµÐ»ÑŒ, bounded-ÐºÐ¾Ð½Ñ‚Ñ€Ð¾Ð»Ð»ÐµÑ€ ÑÑ€ÐµÐ·Ð°Ð» Ð±Ñ‹ Ð¾Ñ‚ÑÐºÐ¾Ðº
 class ExpressiveGroupTile extends StatefulWidget {
   final Widget child;
   final VoidCallback? onTap;
@@ -426,7 +426,7 @@ class ExpressiveListSegment extends StatefulWidget {
     this.highlightColor,
   });
 
-  // начало и конец, а не лево и право: в фарси сетка зеркалится
+  // Ð½Ð°Ñ‡Ð°Ð»Ð¾ Ð¸ ÐºÐ¾Ð½ÐµÑ†, Ð° Ð½Ðµ Ð»ÐµÐ²Ð¾ Ð¸ Ð¿Ñ€Ð°Ð²Ð¾: Ð² Ñ„Ð°Ñ€ÑÐ¸ ÑÐµÑ‚ÐºÐ° Ð·ÐµÑ€ÐºÐ°Ð»Ð¸Ñ‚ÑÑ
   static BorderRadiusDirectional segmentRadius({
     required int index,
     required int count,
@@ -456,7 +456,7 @@ class ExpressiveListSegment extends StatefulWidget {
     );
   }
 
-  // поля тоже направленные, иначе в фарси зазор между колонками двоится
+  // Ð¿Ð¾Ð»Ñ Ñ‚Ð¾Ð¶Ðµ Ð½Ð°Ð¿Ñ€Ð°Ð²Ð»ÐµÐ½Ð½Ñ‹Ðµ, Ð¸Ð½Ð°Ñ‡Ðµ Ð² Ñ„Ð°Ñ€ÑÐ¸ Ð·Ð°Ð·Ð¾Ñ€ Ð¼ÐµÐ¶Ð´Ñƒ ÐºÐ¾Ð»Ð¾Ð½ÐºÐ°Ð¼Ð¸ Ð´Ð²Ð¾Ð¸Ñ‚ÑÑ
   static EdgeInsetsDirectional segmentMargin({
     required int index,
     int columns = 1,

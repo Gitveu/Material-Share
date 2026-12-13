@@ -1,11 +1,11 @@
-import 'dart:math' as math;
+﻿import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../kequi_platform.dart';
 
-// подмена только внутри этой границы: значки общие на всё приложение, и без неё
-// сеть в настройках LAN тоже стала бы амулетом
+// Ð¿Ð¾Ð´Ð¼ÐµÐ½Ð° Ñ‚Ð¾Ð»ÑŒÐºÐ¾ Ð²Ð½ÑƒÑ‚Ñ€Ð¸ ÑÑ‚Ð¾Ð¹ Ð³Ñ€Ð°Ð½Ð¸Ñ†Ñ‹: Ð·Ð½Ð°Ñ‡ÐºÐ¸ Ð¾Ð±Ñ‰Ð¸Ðµ Ð½Ð° Ð²ÑÑ‘ Ð¿Ñ€Ð¸Ð»Ð¾Ð¶ÐµÐ½Ð¸Ðµ, Ð¸ Ð±ÐµÐ· Ð½ÐµÑ‘
+// ÑÐµÑ‚ÑŒ Ð² Ð½Ð°ÑÑ‚Ñ€Ð¾Ð¹ÐºÐ°Ñ… LAN Ñ‚Ð¾Ð¶Ðµ ÑÑ‚Ð°Ð»Ð° Ð±Ñ‹ Ð°Ð¼ÑƒÐ»ÐµÑ‚Ð¾Ð¼
 class SeasonalIconScope extends InheritedWidget {
   const SeasonalIconScope({
     super.key,
@@ -19,7 +19,7 @@ class SeasonalIconScope extends InheritedWidget {
   bool updateShouldNotify(SeasonalIconScope old) => old.enabled != enabled;
 }
 
-// замены нарисованы контурами: алхимических знаков Unicode нет во многих системных шрифтах Android
+// Ð·Ð°Ð¼ÐµÐ½Ñ‹ Ð½Ð°Ñ€Ð¸ÑÐ¾Ð²Ð°Ð½Ñ‹ ÐºÐ¾Ð½Ñ‚ÑƒÑ€Ð°Ð¼Ð¸: Ð°Ð»Ñ…Ð¸Ð¼Ð¸Ñ‡ÐµÑÐºÐ¸Ñ… Ð·Ð½Ð°ÐºÐ¾Ð² Unicode Ð½ÐµÑ‚ Ð²Ð¾ Ð¼Ð½Ð¾Ð³Ð¸Ñ… ÑÐ¸ÑÑ‚ÐµÐ¼Ð½Ñ‹Ñ… ÑˆÑ€Ð¸Ñ„Ñ‚Ð°Ñ… Android
 class SeasonalIcon extends StatelessWidget {
   const SeasonalIcon(
     this.icon, {
@@ -50,7 +50,7 @@ class SeasonalIcon extends StatelessWidget {
     if (color == null && theme.opacity != null) {
       ink = ink.withValues(alpha: ink.a * theme.opacity!);
     }
-    // знак по центру, как у Icon: узкая боковая панель на ПК растягивает рамку на всю ячейку
+    // Ð·Ð½Ð°Ðº Ð¿Ð¾ Ñ†ÐµÐ½Ñ‚Ñ€Ñƒ, ÐºÐ°Ðº Ñƒ Icon: ÑƒÐ·ÐºÐ°Ñ Ð±Ð¾ÐºÐ¾Ð²Ð°Ñ Ð¿Ð°Ð½ÐµÐ»ÑŒ Ð½Ð° ÐŸÐš Ñ€Ð°ÑÑ‚ÑÐ³Ð¸Ð²Ð°ÐµÑ‚ Ñ€Ð°Ð¼ÐºÑƒ Ð½Ð° Ð²ÑÑŽ ÑÑ‡ÐµÐ¹ÐºÑƒ
     final mark = SizedBox.square(
       dimension: side,
       child: CustomPaint(painter: _GlyphPainter(glyph, ink)),
@@ -65,13 +65,13 @@ class SeasonalIcon extends StatelessWidget {
   }
 }
 
-// шестерёнка настроек и пуск/пауза в строке сервера остаются своими: замена мешала узнаванию
+// ÑˆÐµÑÑ‚ÐµÑ€Ñ‘Ð½ÐºÐ° Ð½Ð°ÑÑ‚Ñ€Ð¾ÐµÐº Ð¸ Ð¿ÑƒÑÐº/Ð¿Ð°ÑƒÐ·Ð° Ð² ÑÑ‚Ñ€Ð¾ÐºÐµ ÑÐµÑ€Ð²ÐµÑ€Ð° Ð¾ÑÑ‚Ð°ÑŽÑ‚ÑÑ ÑÐ²Ð¾Ð¸Ð¼Ð¸: Ð·Ð°Ð¼ÐµÐ½Ð° Ð¼ÐµÑˆÐ°Ð»Ð° ÑƒÐ·Ð½Ð°Ð²Ð°Ð½Ð¸ÑŽ
 _Glyph? _glyphFor(IconData d) {
   if (d == Icons.arrow_upward_rounded) return _Glyph.air;
   if (d == Icons.arrow_downward_rounded) return _Glyph.earth;
   if (d == Icons.data_usage_rounded) return _Glyph.cauldron;
   if (d == Icons.schedule_rounded) return _Glyph.hourglass;
-  // на телефоне так выглядит раздел Серверы, на ПК режим Proxy
+  // Ð½Ð° Ñ‚ÐµÐ»ÐµÑ„Ð¾Ð½Ðµ Ñ‚Ð°Ðº Ð²Ñ‹Ð³Ð»ÑÐ´Ð¸Ñ‚ Ñ€Ð°Ð·Ð´ÐµÐ» Ð¡ÐµÑ€Ð²ÐµÑ€Ñ‹, Ð½Ð° ÐŸÐš Ñ€ÐµÐ¶Ð¸Ð¼ Proxy
   if (d == Icons.lan_rounded) {
     return KequiPlatform.isDesktop ? _Glyph.amulet : _Glyph.crystalBall;
   }
@@ -281,7 +281,7 @@ class _GlyphPainter extends CustomPainter {
           );
         }
       case _Glyph.eye:
-        // без треугольника вокруг, чтобы не вышло всевидящее око
+        // Ð±ÐµÐ· Ñ‚Ñ€ÐµÑƒÐ³Ð¾Ð»ÑŒÐ½Ð¸ÐºÐ° Ð²Ð¾ÐºÑ€ÑƒÐ³, Ñ‡Ñ‚Ð¾Ð±Ñ‹ Ð½Ðµ Ð²Ñ‹ÑˆÐ»Ð¾ Ð²ÑÐµÐ²Ð¸Ð´ÑÑ‰ÐµÐµ Ð¾ÐºÐ¾
         canvas.drawPath(
           Path()
             ..moveTo(3, 12)

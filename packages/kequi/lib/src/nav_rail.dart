@@ -1,6 +1,6 @@
-import 'dart:ui' show lerpDouble;
+﻿import 'dart:ui' show lerpDouble;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'bottom_nav.dart';
 import 'expressive.dart';
@@ -27,7 +27,7 @@ class KequiNavRail extends StatefulWidget {
 
 class _KequiNavRailState extends State<KequiNavRail>
     with TickerProviderStateMixin {
-  // unbounded: пружина должна перелетать за цель
+  // unbounded: Ð¿Ñ€ÑƒÐ¶Ð¸Ð½Ð° Ð´Ð¾Ð»Ð¶Ð½Ð° Ð¿ÐµÑ€ÐµÐ»ÐµÑ‚Ð°Ñ‚ÑŒ Ð·Ð° Ñ†ÐµÐ»ÑŒ
   late List<AnimationController> _ctrls = _createCtrls(
     widget.destinations.length,
   );
@@ -135,7 +135,7 @@ class _RailItem extends StatelessWidget {
     final shape = ExpressiveShape.border(ExpressiveShape.full);
     final tc = t.clamp(0.0, 1.0);
 
-    // внешний детектор ловит поля, InkWell выигрывает спор на индикаторе, двойного нажатия нет
+    // Ð²Ð½ÐµÑˆÐ½Ð¸Ð¹ Ð´ÐµÑ‚ÐµÐºÑ‚Ð¾Ñ€ Ð»Ð¾Ð²Ð¸Ñ‚ Ð¿Ð¾Ð»Ñ, InkWell Ð²Ñ‹Ð¸Ð³Ñ€Ñ‹Ð²Ð°ÐµÑ‚ ÑÐ¿Ð¾Ñ€ Ð½Ð° Ð¸Ð½Ð´Ð¸ÐºÐ°Ñ‚Ð¾Ñ€Ðµ, Ð´Ð²Ð¾Ð¹Ð½Ð¾Ð³Ð¾ Ð½Ð°Ð¶Ð°Ñ‚Ð¸Ñ Ð½ÐµÑ‚
     return MergeSemantics(
       child: Semantics(
         selected: selected,

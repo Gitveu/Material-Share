@@ -4,7 +4,7 @@ use chrono::Utc;
 
 use crate::models::{AppSettings, RadioStatus, SystemHealth};
 
-pub const APP_VERSION: &str = "1.0.2757";
+pub const APP_VERSION: &str = "1.0.0";
 
 const VIRTUAL_IFACE_PATTERNS: &[&str] = &[
     "vmware",
@@ -200,11 +200,38 @@ pub fn generate_dump_report(
         settings.visibility,
         settings.custom_save_path,
         settings.analytics_enabled,
-        signed_in_email.unwrap_or("Signed out"),
+        if signed_in_email.is_some() {
+            "Signed in"
+        } else {
+            "Signed out"
+        },
         radio.wifi_lan_enabled,
         radio.local_ips,
         radio.listening_port,
         radio.bluetooth_present,
         radio.bluetooth_enabled,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::AppStorage;
+
+    #[test]
+    fn system_health_and_dump_include_app_version() {
+        let health = collect_system_health(12345);
+        assert_eq!(health.app_version, APP_VERSION);
+        assert!(!health.os_name.is_empty());
+
+        let tmp = tempfile::tempdir().unwrap();
+        let storage = AppStorage::open(Some(tmp.path().to_path_buf()));
+        let settings = storage.load_settings();
+        let radio = probe_radio_status(12345);
+        let dump = generate_dump_report(&settings, &radio, 3, 0, Some("user@example.com"), 2, 1);
+        assert!(dump.contains(APP_VERSION));
+        assert!(dump.contains("Account: Signed in"));
+        assert!(!dump.contains("user@example.com"));
+        assert!(dump.contains("TCP Listening Port: 12345"));
+    }
 }

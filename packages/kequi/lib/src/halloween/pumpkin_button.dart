@@ -1,13 +1,13 @@
-import 'dart:math' as math;
+﻿import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../haptics.dart';
 import '../tv_focus.dart';
 
-// движение и тайминги перенесены из согласованного прототипа один в один
+// Ð´Ð²Ð¸Ð¶ÐµÐ½Ð¸Ðµ Ð¸ Ñ‚Ð°Ð¹Ð¼Ð¸Ð½Ð³Ð¸ Ð¿ÐµÑ€ÐµÐ½ÐµÑÐµÐ½Ñ‹ Ð¸Ð· ÑÐ¾Ð³Ð»Ð°ÑÐ¾Ð²Ð°Ð½Ð½Ð¾Ð³Ð¾ Ð¿Ñ€Ð¾Ñ‚Ð¾Ñ‚Ð¸Ð¿Ð° Ð¾Ð´Ð¸Ð½ Ð² Ð¾Ð´Ð¸Ð½
 class PumpkinConnectButton extends StatefulWidget {
   const PumpkinConnectButton({
     super.key,
@@ -22,7 +22,7 @@ class PumpkinConnectButton extends StatefulWidget {
   final bool isError;
   final VoidCallback? onTap;
 
-  // сторона как у обычной кнопки, иначе шапка прыгает при смене оформления
+  // ÑÑ‚Ð¾Ñ€Ð¾Ð½Ð° ÐºÐ°Ðº Ñƒ Ð¾Ð±Ñ‹Ñ‡Ð½Ð¾Ð¹ ÐºÐ½Ð¾Ð¿ÐºÐ¸, Ð¸Ð½Ð°Ñ‡Ðµ ÑˆÐ°Ð¿ÐºÐ° Ð¿Ñ€Ñ‹Ð³Ð°ÐµÑ‚ Ð¿Ñ€Ð¸ ÑÐ¼ÐµÐ½Ðµ Ð¾Ñ„Ð¾Ñ€Ð¼Ð»ÐµÐ½Ð¸Ñ
   static const double size = 136;
 
   @override
@@ -44,7 +44,7 @@ class _PumpkinConnectButtonState extends State<PumpkinConnectButton>
   late final Ticker _ticker = createTicker(_onTick);
   final _frame = ValueNotifier<int>(0);
 
-  // без границ, иначе при отпускании срежется перелёт пружинистой кривой
+  // Ð±ÐµÐ· Ð³Ñ€Ð°Ð½Ð¸Ñ†, Ð¸Ð½Ð°Ñ‡Ðµ Ð¿Ñ€Ð¸ Ð¾Ñ‚Ð¿ÑƒÑÐºÐ°Ð½Ð¸Ð¸ ÑÑ€ÐµÐ¶ÐµÑ‚ÑÑ Ð¿ÐµÑ€ÐµÐ»Ñ‘Ñ‚ Ð¿Ñ€ÑƒÐ¶Ð¸Ð½Ð¸ÑÑ‚Ð¾Ð¹ ÐºÑ€Ð¸Ð²Ð¾Ð¹
   late final AnimationController _press = AnimationController.unbounded(
     vsync: this,
   )..addListener(_repaint);
@@ -53,8 +53,8 @@ class _PumpkinConnectButtonState extends State<PumpkinConnectButton>
   Duration _tick = Duration.zero;
   Duration _entry = Duration.zero;
 
-  // значения на входе в состояние: переход начинается с застигнутого кадра,
-  // иначе мигание и покачивание обрывались бы скачком
+  // Ð·Ð½Ð°Ñ‡ÐµÐ½Ð¸Ñ Ð½Ð° Ð²Ñ…Ð¾Ð´Ðµ Ð² ÑÐ¾ÑÑ‚Ð¾ÑÐ½Ð¸Ðµ: Ð¿ÐµÑ€ÐµÑ…Ð¾Ð´ Ð½Ð°Ñ‡Ð¸Ð½Ð°ÐµÑ‚ÑÑ Ñ Ð·Ð°ÑÑ‚Ð¸Ð³Ð½ÑƒÑ‚Ð¾Ð³Ð¾ ÐºÐ°Ð´Ñ€Ð°,
+  // Ð¸Ð½Ð°Ñ‡Ðµ Ð¼Ð¸Ð³Ð°Ð½Ð¸Ðµ Ð¸ Ð¿Ð¾ÐºÐ°Ñ‡Ð¸Ð²Ð°Ð½Ð¸Ðµ Ð¾Ð±Ñ€Ñ‹Ð²Ð°Ð»Ð¸ÑÑŒ Ð±Ñ‹ ÑÐºÐ°Ñ‡ÐºÐ¾Ð¼
   List<double> _faceFrom = _Face.sleep;
   Color? _tintFrom;
   double _opacityFrom = 1;
@@ -75,7 +75,7 @@ class _PumpkinConnectButtonState extends State<PumpkinConnectButton>
   @override
   void initState() {
     super.initState();
-    // первый кадр сразу в нужном состоянии: открытый экран не зажигает заново горящую тыкву
+    // Ð¿ÐµÑ€Ð²Ñ‹Ð¹ ÐºÐ°Ð´Ñ€ ÑÑ€Ð°Ð·Ñƒ Ð² Ð½ÑƒÐ¶Ð½Ð¾Ð¼ ÑÐ¾ÑÑ‚Ð¾ÑÐ½Ð¸Ð¸: Ð¾Ñ‚ÐºÑ€Ñ‹Ñ‚Ñ‹Ð¹ ÑÐºÑ€Ð°Ð½ Ð½Ðµ Ð·Ð°Ð¶Ð¸Ð³Ð°ÐµÑ‚ Ð·Ð°Ð½Ð¾Ð²Ð¾ Ð³Ð¾Ñ€ÑÑ‰ÑƒÑŽ Ñ‚Ñ‹ÐºÐ²Ñƒ
     _mode = _targetMode;
     _faceFrom = _faceTarget(_mode);
     _litFrom = _mode == _Mode.on ? 1 : 0;
@@ -88,8 +88,8 @@ class _PumpkinConnectButtonState extends State<PumpkinConnectButton>
     super.didUpdateWidget(old);
     final next = _targetMode;
     if (next == _mode) return;
-    // системный диалог разрешения VPN забирает окно, и отпускание пальца может не дойти:
-    // тыква осталась бы сплющенной до следующего касания
+    // ÑÐ¸ÑÑ‚ÐµÐ¼Ð½Ñ‹Ð¹ Ð´Ð¸Ð°Ð»Ð¾Ð³ Ñ€Ð°Ð·Ñ€ÐµÑˆÐµÐ½Ð¸Ñ VPN Ð·Ð°Ð±Ð¸Ñ€Ð°ÐµÑ‚ Ð¾ÐºÐ½Ð¾, Ð¸ Ð¾Ñ‚Ð¿ÑƒÑÐºÐ°Ð½Ð¸Ðµ Ð¿Ð°Ð»ÑŒÑ†Ð° Ð¼Ð¾Ð¶ÐµÑ‚ Ð½Ðµ Ð´Ð¾Ð¹Ñ‚Ð¸:
+    // Ñ‚Ñ‹ÐºÐ²Ð° Ð¾ÑÑ‚Ð°Ð»Ð°ÑÑŒ Ð±Ñ‹ ÑÐ¿Ð»ÑŽÑ‰ÐµÐ½Ð½Ð¾Ð¹ Ð´Ð¾ ÑÐ»ÐµÐ´ÑƒÑŽÑ‰ÐµÐ³Ð¾ ÐºÐ°ÑÐ°Ð½Ð¸Ñ
     _setPressed(false);
     final t = _sinceEntry;
     _faceFrom = _faceAt(t);
@@ -119,7 +119,7 @@ class _PumpkinConnectButtonState extends State<PumpkinConnectButton>
   void _onTick(Duration elapsed) {
     _tick = elapsed;
     _repaint();
-    // тикер только для бесконечных анимаций, иначе неподвижная тыква жгла бы батарею
+    // Ñ‚Ð¸ÐºÐµÑ€ Ñ‚Ð¾Ð»ÑŒÐºÐ¾ Ð´Ð»Ñ Ð±ÐµÑÐºÐ¾Ð½ÐµÑ‡Ð½Ñ‹Ñ… Ð°Ð½Ð¸Ð¼Ð°Ñ†Ð¸Ð¹, Ð¸Ð½Ð°Ñ‡Ðµ Ð½ÐµÐ¿Ð¾Ð´Ð²Ð¸Ð¶Ð½Ð°Ñ Ñ‚Ñ‹ÐºÐ²Ð° Ð¶Ð³Ð»Ð° Ð±Ñ‹ Ð±Ð°Ñ‚Ð°Ñ€ÐµÑŽ
     final endless = !_calm && (_mode == _Mode.connecting || _mode == _Mode.on);
     if (!endless && _sinceEntry > 1600) _ticker.stop();
   }
@@ -263,13 +263,13 @@ class _PumpkinConnectButtonState extends State<PumpkinConnectButton>
 
   @override
   Widget build(BuildContext context) {
-    // цвета снаружи обёртки фокуса: внутри тело спящей тыквы инвертировалось бы в цвет самой заливки
+    // Ñ†Ð²ÐµÑ‚Ð° ÑÐ½Ð°Ñ€ÑƒÐ¶Ð¸ Ð¾Ð±Ñ‘Ñ€Ñ‚ÐºÐ¸ Ñ„Ð¾ÐºÑƒÑÐ°: Ð²Ð½ÑƒÑ‚Ñ€Ð¸ Ñ‚ÐµÐ»Ð¾ ÑÐ¿ÑÑ‰ÐµÐ¹ Ñ‚Ñ‹ÐºÐ²Ñ‹ Ð¸Ð½Ð²ÐµÑ€Ñ‚Ð¸Ñ€Ð¾Ð²Ð°Ð»Ð¾ÑÑŒ Ð±Ñ‹ Ð² Ñ†Ð²ÐµÑ‚ ÑÐ°Ð¼Ð¾Ð¹ Ð·Ð°Ð»Ð¸Ð²ÐºÐ¸
     final scheme = Theme.of(context).colorScheme;
     _sleepInk = scheme.onSurfaceVariant;
     final enabled = widget.onTap != null;
     return TvFocusHighlight(
       radius: BorderRadius.circular(PumpkinConnectButton.size / 2),
-      // на одном GestureDetector фокус не вставал, и пультом Android TV тыква не включалась
+      // Ð½Ð° Ð¾Ð´Ð½Ð¾Ð¼ GestureDetector Ñ„Ð¾ÐºÑƒÑ Ð½Ðµ Ð²ÑÑ‚Ð°Ð²Ð°Ð», Ð¸ Ð¿ÑƒÐ»ÑŒÑ‚Ð¾Ð¼ Android TV Ñ‚Ñ‹ÐºÐ²Ð° Ð½Ðµ Ð²ÐºÐ»ÑŽÑ‡Ð°Ð»Ð°ÑÑŒ
       child: FocusableActionDetector(
         enabled: enabled,
         actions: {
@@ -339,7 +339,7 @@ abstract final class _Keys {
   static double candle(double p) =>
       _smooth(p, const [(0, 1), (.4, .86), (.55, .97), (.7, .9), (1, 1)]);
 
-  // в градусах
+  // Ð² Ð³Ñ€Ð°Ð´ÑƒÑÐ°Ñ…
   static double wobble(double p) =>
       _smooth(p, const [(0, -1.5), (.5, 1.5), (1, -1.5)]);
 
@@ -368,8 +368,8 @@ abstract final class _Keys {
   }
 }
 
-// лица перетекают по точкам, поэтому набор команд пути у всех трёх одинаков,
-// иначе при засыпании глаза закручиваются крючками; последнее число толщина обводки
+// Ð»Ð¸Ñ†Ð° Ð¿ÐµÑ€ÐµÑ‚ÐµÐºÐ°ÑŽÑ‚ Ð¿Ð¾ Ñ‚Ð¾Ñ‡ÐºÐ°Ð¼, Ð¿Ð¾ÑÑ‚Ð¾Ð¼Ñƒ Ð½Ð°Ð±Ð¾Ñ€ ÐºÐ¾Ð¼Ð°Ð½Ð´ Ð¿ÑƒÑ‚Ð¸ Ñƒ Ð²ÑÐµÑ… Ñ‚Ñ€Ñ‘Ñ… Ð¾Ð´Ð¸Ð½Ð°ÐºÐ¾Ð²,
+// Ð¸Ð½Ð°Ñ‡Ðµ Ð¿Ñ€Ð¸ Ð·Ð°ÑÑ‹Ð¿Ð°Ð½Ð¸Ð¸ Ð³Ð»Ð°Ð·Ð° Ð·Ð°ÐºÑ€ÑƒÑ‡Ð¸Ð²Ð°ÑŽÑ‚ÑÑ ÐºÑ€ÑŽÑ‡ÐºÐ°Ð¼Ð¸; Ð¿Ð¾ÑÐ»ÐµÐ´Ð½ÐµÐµ Ñ‡Ð¸ÑÐ»Ð¾ Ñ‚Ð¾Ð»Ñ‰Ð¸Ð½Ð° Ð¾Ð±Ð²Ð¾Ð´ÐºÐ¸
 @visibleForTesting
 bool debugPumpkinFacesShareShape() => _Face.sameShape;
 
@@ -514,7 +514,7 @@ class _PumpkinPainter extends CustomPainter {
         ..color = Color.lerp(idleRibs, _Colors.ribs, lit)!,
     );
 
-    // лицо одним слоем с общей прозрачностью, иначе обводка и заливка темнеют на перекрытии
+    // Ð»Ð¸Ñ†Ð¾ Ð¾Ð´Ð½Ð¸Ð¼ ÑÐ»Ð¾ÐµÐ¼ Ñ Ð¾Ð±Ñ‰ÐµÐ¹ Ð¿Ñ€Ð¾Ð·Ñ€Ð°Ñ‡Ð½Ð¾ÑÑ‚ÑŒÑŽ, Ð¸Ð½Ð°Ñ‡Ðµ Ð¾Ð±Ð²Ð¾Ð´ÐºÐ° Ð¸ Ð·Ð°Ð»Ð¸Ð²ÐºÐ° Ñ‚ÐµÐ¼Ð½ÐµÑŽÑ‚ Ð½Ð° Ð¿ÐµÑ€ÐµÐºÑ€Ñ‹Ñ‚Ð¸Ð¸
     final path = _Face.path(face);
     final stroke = face.last;
     final layer = opacity < 1;

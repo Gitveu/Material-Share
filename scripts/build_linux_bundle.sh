@@ -15,7 +15,7 @@ APP_PKG="material-share"
 APP_BIN="material_share"
 APP_ID="dev.materialshare.app"
 GH_OWNER="Gitveu"
-GH_REPO="MaterialShare"
+GH_REPO="Material-Share"
 MAINTAINER="Gitveu <168861277+Gitveu@users.noreply.github.com>"
 PKGDESC="Material Share — cross-platform Quick Share client with Material 3 Expressive UI"
 
@@ -227,8 +227,12 @@ ARCH_PKG_OUT="$DIST_DIR/${APP_PKG}-${VERSION}-1-x86_64.pkg.tar.zst"
 )
 echo "  -> $(basename "$ARCH_PKG_OUT")"
 
+RELEASE_TAG="v${VERSION}"
+if [[ "${GITHUB_REF_NAME:-}" == v* ]]; then
+  RELEASE_TAG="${GITHUB_REF_NAME}"
+fi
 SOURCE_NAME="${APP_PKG}-bin-${VERSION}.tar.gz"
-SOURCE_URL="https://github.com/$GH_OWNER/$GH_REPO/releases/download/v${VERSION}/MaterialShare-Linux-x64.tar.gz"
+SOURCE_URL="https://github.com/$GH_OWNER/$GH_REPO/releases/download/${RELEASE_TAG}/MaterialShare-Linux-x64.tar.gz"
 
 cat > "$DIST_DIR/PKGBUILD" <<EOF
 # Maintainer: $MAINTAINER
@@ -247,7 +251,7 @@ optdepends=(
 )
 provides=('$APP_PKG')
 conflicts=('$APP_PKG')
-source=("\$pkgname-\$pkgver.tar.gz::https://github.com/$GH_OWNER/$GH_REPO/releases/download/v\$pkgver/MaterialShare-Linux-x64.tar.gz")
+source=("\$pkgname-\$pkgver.tar.gz::$SOURCE_URL")
 sha256sums=('$TAR_SHA')
 
 package() {

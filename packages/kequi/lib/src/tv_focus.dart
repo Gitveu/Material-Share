@@ -1,8 +1,8 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'expressive.dart';
@@ -20,7 +20,7 @@ abstract final class TvFocus {
     child: Builder(builder: builder),
   );
 
-  // по умолчанию Slider забирает себе и стрелки вверх-вниз, и пульт не мог уйти с ползунка
+  // Ð¿Ð¾ ÑƒÐ¼Ð¾Ð»Ñ‡Ð°Ð½Ð¸ÑŽ Slider Ð·Ð°Ð±Ð¸Ñ€Ð°ÐµÑ‚ ÑÐµÐ±Ðµ Ð¸ ÑÑ‚Ñ€ÐµÐ»ÐºÐ¸ Ð²Ð²ÐµÑ€Ñ…-Ð²Ð½Ð¸Ð·, Ð¸ Ð¿ÑƒÐ»ÑŒÑ‚ Ð½Ðµ Ð¼Ð¾Ð³ ÑƒÐ¹Ñ‚Ð¸ Ñ Ð¿Ð¾Ð»Ð·ÑƒÐ½ÐºÐ°
   static Widget slider(Widget slider) => enabled
       ? Builder(
           builder: (context) => MediaQuery(
@@ -101,7 +101,7 @@ abstract final class TvFocus {
     );
   }
 
-  // цвет здесь: Icon и IconButton.color перебивают фокус, и тёмный значок терялся на тёмной заливке
+  // Ñ†Ð²ÐµÑ‚ Ð·Ð´ÐµÑÑŒ: Icon Ð¸ IconButton.color Ð¿ÐµÑ€ÐµÐ±Ð¸Ð²Ð°ÑŽÑ‚ Ñ„Ð¾ÐºÑƒÑ, Ð¸ Ñ‚Ñ‘Ð¼Ð½Ñ‹Ð¹ Ð·Ð½Ð°Ñ‡Ð¾Ðº Ñ‚ÐµÑ€ÑÐ»ÑÑ Ð½Ð° Ñ‚Ñ‘Ð¼Ð½Ð¾Ð¹ Ð·Ð°Ð»Ð¸Ð²ÐºÐµ
   static ButtonStyle iconButtonStyle(
     BuildContext context, {
     Color? color,
@@ -113,7 +113,7 @@ abstract final class TvFocus {
     return enabled ? buttonStyle(Theme.of(context).colorScheme, style) : style;
   }
 
-  // ленивый список не строит кнопки дальше cacheExtent, поэтому когда рядом цели нет, стрелка листает сам список
+  // Ð»ÐµÐ½Ð¸Ð²Ñ‹Ð¹ ÑÐ¿Ð¸ÑÐ¾Ðº Ð½Ðµ ÑÑ‚Ñ€Ð¾Ð¸Ñ‚ ÐºÐ½Ð¾Ð¿ÐºÐ¸ Ð´Ð°Ð»ÑŒÑˆÐµ cacheExtent, Ð¿Ð¾ÑÑ‚Ð¾Ð¼Ñƒ ÐºÐ¾Ð³Ð´Ð° Ñ€ÑÐ´Ð¾Ð¼ Ñ†ÐµÐ»Ð¸ Ð½ÐµÑ‚, ÑÑ‚Ñ€ÐµÐ»ÐºÐ° Ð»Ð¸ÑÑ‚Ð°ÐµÑ‚ ÑÐ°Ð¼ ÑÐ¿Ð¸ÑÐ¾Ðº
   static bool moveFocus(TraversalDirection direction) {
     final focus = FocusManager.instance.primaryFocus;
     if (focus == null || focus.context == null) return false;
@@ -307,7 +307,7 @@ abstract final class TvFocus {
         current.context != null && _inPinnedAppBar(current.context!);
     var candidates = scope.traversalDescendants.where((node) {
       if (node == current || node.context == null) return false;
-      // прибитая шапка висит наверху экрана и перехватила бы подъём раньше верхних строк списка
+      // Ð¿Ñ€Ð¸Ð±Ð¸Ñ‚Ð°Ñ ÑˆÐ°Ð¿ÐºÐ° Ð²Ð¸ÑÐ¸Ñ‚ Ð½Ð°Ð²ÐµÑ€Ñ…Ñƒ ÑÐºÑ€Ð°Ð½Ð° Ð¸ Ð¿ÐµÑ€ÐµÑ…Ð²Ð°Ñ‚Ð¸Ð»Ð° Ð±Ñ‹ Ð¿Ð¾Ð´ÑŠÑ‘Ð¼ Ñ€Ð°Ð½ÑŒÑˆÐµ Ð²ÐµÑ€Ñ…Ð½Ð¸Ñ… ÑÑ‚Ñ€Ð¾Ðº ÑÐ¿Ð¸ÑÐºÐ°
       if (!wantDown &&
           canScroll &&
           !currentInBar &&
@@ -381,8 +381,8 @@ class TvDirectionalFocusAction extends DirectionalFocusAction {
   }
 }
 
-// на ТВ голый TextField сразу зовёт клавиатуру и запирает стрелки внутри строки, а Назад закрывает весь экран;
-// здесь поле берёт фокус как кнопка, ввод открывает по OK, стрелки на краю текста и Назад выводят наружу
+// Ð½Ð° Ð¢Ð’ Ð³Ð¾Ð»Ñ‹Ð¹ TextField ÑÑ€Ð°Ð·Ñƒ Ð·Ð¾Ð²Ñ‘Ñ‚ ÐºÐ»Ð°Ð²Ð¸Ð°Ñ‚ÑƒÑ€Ñƒ Ð¸ Ð·Ð°Ð¿Ð¸Ñ€Ð°ÐµÑ‚ ÑÑ‚Ñ€ÐµÐ»ÐºÐ¸ Ð²Ð½ÑƒÑ‚Ñ€Ð¸ ÑÑ‚Ñ€Ð¾ÐºÐ¸, Ð° ÐÐ°Ð·Ð°Ð´ Ð·Ð°ÐºÑ€Ñ‹Ð²Ð°ÐµÑ‚ Ð²ÐµÑÑŒ ÑÐºÑ€Ð°Ð½;
+// Ð·Ð´ÐµÑÑŒ Ð¿Ð¾Ð»Ðµ Ð±ÐµÑ€Ñ‘Ñ‚ Ñ„Ð¾ÐºÑƒÑ ÐºÐ°Ðº ÐºÐ½Ð¾Ð¿ÐºÐ°, Ð²Ð²Ð¾Ð´ Ð¾Ñ‚ÐºÑ€Ñ‹Ð²Ð°ÐµÑ‚ Ð¿Ð¾ OK, ÑÑ‚Ñ€ÐµÐ»ÐºÐ¸ Ð½Ð° ÐºÑ€Ð°ÑŽ Ñ‚ÐµÐºÑÑ‚Ð° Ð¸ ÐÐ°Ð·Ð°Ð´ Ð²Ñ‹Ð²Ð¾Ð´ÑÑ‚ Ð½Ð°Ñ€ÑƒÐ¶Ñƒ
 class TvTextField extends StatefulWidget {
   const TvTextField({
     super.key,
@@ -548,7 +548,7 @@ class _TvTextFieldState extends State<TvTextField> {
       return KeyEventResult.ignored;
     }
 
-    // кнопки suffixIcon лежат внутри прямоугольника поля, и штатный фильтр right их не видит
+    // ÐºÐ½Ð¾Ð¿ÐºÐ¸ suffixIcon Ð»ÐµÐ¶Ð°Ñ‚ Ð²Ð½ÑƒÑ‚Ñ€Ð¸ Ð¿Ñ€ÑÐ¼Ð¾ÑƒÐ³Ð¾Ð»ÑŒÐ½Ð¸ÐºÐ° Ð¿Ð¾Ð»Ñ, Ð¸ ÑˆÑ‚Ð°Ñ‚Ð½Ñ‹Ð¹ Ñ„Ð¸Ð»ÑŒÑ‚Ñ€ right Ð¸Ñ… Ð½Ðµ Ð²Ð¸Ð´Ð¸Ñ‚
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final toEnd = rtl
         ? LogicalKeyboardKey.arrowLeft
@@ -617,7 +617,7 @@ class _TvTextFieldState extends State<TvTextField> {
   }
 }
 
-// у голого GestureDetector фокуса нет: пульт его обходит, и OK ничего не нажимает
+// Ñƒ Ð³Ð¾Ð»Ð¾Ð³Ð¾ GestureDetector Ñ„Ð¾ÐºÑƒÑÐ° Ð½ÐµÑ‚: Ð¿ÑƒÐ»ÑŒÑ‚ ÐµÐ³Ð¾ Ð¾Ð±Ñ…Ð¾Ð´Ð¸Ñ‚, Ð¸ OK Ð½Ð¸Ñ‡ÐµÐ³Ð¾ Ð½Ðµ Ð½Ð°Ð¶Ð¸Ð¼Ð°ÐµÑ‚
 class TvTappable extends StatelessWidget {
   const TvTappable({
     super.key,
@@ -649,8 +649,8 @@ class TvTappable extends StatelessWidget {
   }
 }
 
-// у кнопок Flutter OK пульта только нажимает, и на каждом повторе клавиши заново (Flutter 3.44);
-// долгое нажатие решается по отпусканию, иначе посреди удержания повторы нажали бы то, что встало на место кнопки
+// Ñƒ ÐºÐ½Ð¾Ð¿Ð¾Ðº Flutter OK Ð¿ÑƒÐ»ÑŒÑ‚Ð° Ñ‚Ð¾Ð»ÑŒÐºÐ¾ Ð½Ð°Ð¶Ð¸Ð¼Ð°ÐµÑ‚, Ð¸ Ð½Ð° ÐºÐ°Ð¶Ð´Ð¾Ð¼ Ð¿Ð¾Ð²Ñ‚Ð¾Ñ€Ðµ ÐºÐ»Ð°Ð²Ð¸ÑˆÐ¸ Ð·Ð°Ð½Ð¾Ð²Ð¾ (Flutter 3.44);
+// Ð´Ð¾Ð»Ð³Ð¾Ðµ Ð½Ð°Ð¶Ð°Ñ‚Ð¸Ðµ Ñ€ÐµÑˆÐ°ÐµÑ‚ÑÑ Ð¿Ð¾ Ð¾Ñ‚Ð¿ÑƒÑÐºÐ°Ð½Ð¸ÑŽ, Ð¸Ð½Ð°Ñ‡Ðµ Ð¿Ð¾ÑÑ€ÐµÐ´Ð¸ ÑƒÐ´ÐµÑ€Ð¶Ð°Ð½Ð¸Ñ Ð¿Ð¾Ð²Ñ‚Ð¾Ñ€Ñ‹ Ð½Ð°Ð¶Ð°Ð»Ð¸ Ð±Ñ‹ Ñ‚Ð¾, Ñ‡Ñ‚Ð¾ Ð²ÑÑ‚Ð°Ð»Ð¾ Ð½Ð° Ð¼ÐµÑÑ‚Ð¾ ÐºÐ½Ð¾Ð¿ÐºÐ¸
 class TvLongPress extends StatefulWidget {
   const TvLongPress({
     super.key,
@@ -726,10 +726,10 @@ class TvFocusHighlight extends StatefulWidget {
 
   final BorderRadiusGeometry? radius;
 
-  // заливка по фигуре, а не по скруглённому прямоугольнику
+  // Ð·Ð°Ð»Ð¸Ð²ÐºÐ° Ð¿Ð¾ Ñ„Ð¸Ð³ÑƒÑ€Ðµ, Ð° Ð½Ðµ Ð¿Ð¾ ÑÐºÑ€ÑƒÐ³Ð»Ñ‘Ð½Ð½Ð¾Ð¼Ñƒ Ð¿Ñ€ÑÐ¼Ð¾ÑƒÐ³Ð¾Ð»ÑŒÐ½Ð¸ÐºÑƒ
   final ShapeBorder? shape;
 
-  // свой фокус у вложенного поля или строки внутри составной карточки группы
+  // ÑÐ²Ð¾Ð¹ Ñ„Ð¾ÐºÑƒÑ Ñƒ Ð²Ð»Ð¾Ð¶ÐµÐ½Ð½Ð¾Ð³Ð¾ Ð¿Ð¾Ð»Ñ Ð¸Ð»Ð¸ ÑÑ‚Ñ€Ð¾ÐºÐ¸ Ð²Ð½ÑƒÑ‚Ñ€Ð¸ ÑÐ¾ÑÑ‚Ð°Ð²Ð½Ð¾Ð¹ ÐºÐ°Ñ€Ñ‚Ð¾Ñ‡ÐºÐ¸ Ð³Ñ€ÑƒÐ¿Ð¿Ñ‹
   final bool own;
 
   final bool suppressed;
@@ -743,7 +743,7 @@ class TvFocusHighlight extends StatefulWidget {
 
 class _TvFocusHighlightState extends State<TvFocusHighlight>
     with SingleTickerProviderStateMixin {
-  // не late: ленивое поле создалось бы в dispose посреди размонтирования и упало ассертом
+  // Ð½Ðµ late: Ð»ÐµÐ½Ð¸Ð²Ð¾Ðµ Ð¿Ð¾Ð»Ðµ ÑÐ¾Ð·Ð´Ð°Ð»Ð¾ÑÑŒ Ð±Ñ‹ Ð² dispose Ð¿Ð¾ÑÑ€ÐµÐ´Ð¸ Ñ€Ð°Ð·Ð¼Ð¾Ð½Ñ‚Ð¸Ñ€Ð¾Ð²Ð°Ð½Ð¸Ñ Ð¸ ÑƒÐ¿Ð°Ð»Ð¾ Ð°ÑÑÐµÑ€Ñ‚Ð¾Ð¼
   AnimationController? _lift;
   bool _subtreeFocused = false;
   bool _shown = false;
@@ -823,7 +823,7 @@ class _TvFocusHighlightState extends State<TvFocusHighlight>
   Widget build(BuildContext context) {
     final lift = _lift;
     if (lift == null) return widget.child;
-    // вложенная пара подняла и залила бы элемент дважды
+    // Ð²Ð»Ð¾Ð¶ÐµÐ½Ð½Ð°Ñ Ð¿Ð°Ñ€Ð° Ð¿Ð¾Ð´Ð½ÑÐ»Ð° Ð¸ Ð·Ð°Ð»Ð¸Ð»Ð° Ð±Ñ‹ ÑÐ»ÐµÐ¼ÐµÐ½Ñ‚ Ð´Ð²Ð°Ð¶Ð´Ñ‹
     if (!widget.own &&
         context.findAncestorStateOfType<_TvFocusHighlightState>() != null) {
       return widget.child;
@@ -832,7 +832,7 @@ class _TvFocusHighlightState extends State<TvFocusHighlight>
     final scheme = theme.colorScheme;
     final inverted = _shown ? TvFocus.invert(scheme) : null;
 
-    // структура одна в обоих состояниях: перестройка дерева на фокусе увела бы сам фокус
+    // ÑÑ‚Ñ€ÑƒÐºÑ‚ÑƒÑ€Ð° Ð¾Ð´Ð½Ð° Ð² Ð¾Ð±Ð¾Ð¸Ñ… ÑÐ¾ÑÑ‚Ð¾ÑÐ½Ð¸ÑÑ…: Ð¿ÐµÑ€ÐµÑÑ‚Ñ€Ð¾Ð¹ÐºÐ° Ð´ÐµÑ€ÐµÐ²Ð° Ð½Ð° Ñ„Ð¾ÐºÑƒÑÐµ ÑƒÐ²ÐµÐ»Ð° Ð±Ñ‹ ÑÐ°Ð¼ Ñ„Ð¾ÐºÑƒÑ
     final content = _TvFocusScope(
       container: _shown ? scheme.inverseSurface : null,
       child: Theme(

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:material_ui/material_ui.dart';
 
 import 'expressive.dart';
 import 'halloween/seasonal_icons.dart';
@@ -39,8 +39,8 @@ class ExpressiveConnectedButtons<T> extends StatelessWidget {
 
   static const double _innerCorner = ExpressiveShape.small;
 
-  // половина высоты, а не full: лерп от 999 почти всю дорогу держится выше потолка,
-  // и форма возвращается рывком
+  // Ð¿Ð¾Ð»Ð¾Ð²Ð¸Ð½Ð° Ð²Ñ‹ÑÐ¾Ñ‚Ñ‹, Ð° Ð½Ðµ full: Ð»ÐµÑ€Ð¿ Ð¾Ñ‚ 999 Ð¿Ð¾Ñ‡Ñ‚Ð¸ Ð²ÑÑŽ Ð´Ð¾Ñ€Ð¾Ð³Ñƒ Ð´ÐµÑ€Ð¶Ð¸Ñ‚ÑÑ Ð²Ñ‹ÑˆÐµ Ð¿Ð¾Ñ‚Ð¾Ð»ÐºÐ°,
+  // Ð¸ Ñ„Ð¾Ñ€Ð¼Ð° Ð²Ð¾Ð·Ð²Ñ€Ð°Ñ‰Ð°ÐµÑ‚ÑÑ Ñ€Ñ‹Ð²ÐºÐ¾Ð¼
   static double _pillCorner(double height) => height / 2;
 
   static BorderRadius _restRadius(
@@ -199,7 +199,7 @@ class _SegmentState<T> extends State<_Segment<T>>
             ),
             shape: shape,
             clipBehavior: Clip.antiAlias,
-            // форму и цвет меняем покадрово, неявная анимация Material только перезапускалась бы
+            // Ñ„Ð¾Ñ€Ð¼Ñƒ Ð¸ Ñ†Ð²ÐµÑ‚ Ð¼ÐµÐ½ÑÐµÐ¼ Ð¿Ð¾ÐºÐ°Ð´Ñ€Ð¾Ð²Ð¾, Ð½ÐµÑÐ²Ð½Ð°Ñ Ð°Ð½Ð¸Ð¼Ð°Ñ†Ð¸Ñ Material Ñ‚Ð¾Ð»ÑŒÐºÐ¾ Ð¿ÐµÑ€ÐµÐ·Ð°Ð¿ÑƒÑÐºÐ°Ð»Ð°ÑÑŒ Ð±Ñ‹
             animationDuration: Duration.zero,
             child: InkWell(
               onTap: widget.onTap,

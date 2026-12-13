@@ -2,9 +2,10 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dynamic_color/dynamic_color.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:kequi/kequi.dart';
 
+import 'core/app_strings.dart';
 import 'core/desktop_shell.dart';
 import 'core/models.dart';
 import 'core/nearby_controller.dart';
@@ -62,6 +63,7 @@ Future<void> main(List<String> args) async {
   await DesktopShell.configureTray(
     minimizeToTray: controller.settings.minimizeToTray,
     visibility: controller.settings.visibility,
+    localeMode: controller.settings.localeMode,
     onShow: DesktopShell.showAndFocus,
     onSetVisibility: (mode) => controller.setVisibility(mode),
     onTempEveryone: () => controller.setVisibility(
@@ -129,6 +131,12 @@ class _NearbyAppState extends State<NearbyApp> {
               navigatorKey: _navigatorKey,
               title: 'Material Share',
               debugShowCheckedModeBanner: false,
+              locale: AppStrings.localeForMode(s.localeMode),
+              supportedLocales: const [
+                Locale('en'),
+                Locale('ru'),
+              ],
+              localizationsDelegates: GlobalMaterialLocalizations.delegates,
               themeMode: mode,
               theme: lightTheme,
               darkTheme: darkTheme,

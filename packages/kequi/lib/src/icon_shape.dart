@@ -1,8 +1,7 @@
-import 'package:androidx_graphics_shapes/material_shapes.dart';
-import 'package:androidx_graphics_shapes/shapes.dart';
-import 'package:flutter/material.dart';
+﻿import 'package:material_3p/material_shapes.dart';
+import 'package:material_ui/material_ui.dart' hide MaterialShapes, RoundedPolygon;
 
-// id лежат в настройках, переименование сбросит выбор на круг
+// id Ð»ÐµÐ¶Ð°Ñ‚ Ð² Ð½Ð°ÑÑ‚Ñ€Ð¾Ð¹ÐºÐ°Ñ…, Ð¿ÐµÑ€ÐµÐ¸Ð¼ÐµÐ½Ð¾Ð²Ð°Ð½Ð¸Ðµ ÑÐ±Ñ€Ð¾ÑÐ¸Ñ‚ Ð²Ñ‹Ð±Ð¾Ñ€ Ð½Ð° ÐºÑ€ÑƒÐ³
 enum IconShape {
   circle('circle'),
   square('square'),

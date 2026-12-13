@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:kequi/kequi.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/models.dart';
 import '../../core/nearby_controller.dart';
 import '../../core/update_service.dart';
@@ -60,16 +61,16 @@ class _UpdateDialogState extends State<UpdateDialog> {
 
   double get _progress => _total > 0 ? (_received / _total).clamp(0.0, 1.0) : 0;
 
-  String _statusLabel() {
-    if (_applying) return 'Применяем обновление…';
+  String _statusLabel(AppStrings tr) {
+    if (_applying) return tr.updateInstalling;
     if (_total > 0) {
       final pct = (_progress * 100).toInt();
       return '$pct% · ${formatBytes(_received)} / ${formatBytes(_total)}';
     }
     if (_received > 0) {
-      return 'Скачивание · ${formatBytes(_received)}';
+      return '${tr.updateDownloading} · ${formatBytes(_received)}';
     }
-    return 'Подготовка загрузки…';
+    return tr.updateDownloading;
   }
 
   Future<void> _downloadAndInstall() async {
@@ -123,6 +124,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tr = AppStrings.of(context);
     final notes = widget.info.releaseNotes != null
         ? sanitizeReleaseNotes(widget.info.releaseNotes!)
         : '';
@@ -154,7 +156,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Доступно обновление',
+                    tr.updateAvailableTitle,
                     style: theme.textTheme.titleLarge?.copyWith(
                       fontWeight: FontWeight.w600,
                       fontSize: 19,
@@ -205,7 +207,9 @@ class _UpdateDialogState extends State<UpdateDialog> {
                 )
               else
                 Text(
-                  'Вышла новая версия Material Share (${widget.info.displayLatestVersion}).',
+                  tr.isRu
+                      ? 'Вышла новая версия Material Share (${widget.info.displayLatestVersion}).'
+                      : 'A new version of Material Share (${widget.info.displayLatestVersion}) is available.',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: cs.onSurfaceVariant,
                   ),
@@ -221,7 +225,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  _statusLabel(),
+                  _statusLabel(tr),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: cs.onSurfaceVariant,
                     fontFeatures: const [FontFeature.tabularFigures()],
@@ -240,18 +244,18 @@ class _UpdateDialogState extends State<UpdateDialog> {
                     if (context.mounted) Navigator.of(context).pop();
                   },
             child: Text(
-              'Пропустить',
+              tr.updateSkip,
               style: TextStyle(color: cs.onSurfaceVariant),
             ),
           ),
           TextButton(
             onPressed: _downloading ? null : () => Navigator.of(context).pop(),
-            child: const Text('Позже'),
+            child: Text(tr.updateLater),
           ),
           FilledButton(
             onPressed: _downloading ? null : _downloadAndInstall,
             child: Text(
-              widget.info.openInBrowser ? 'Открыть загрузку' : 'Обновить',
+              widget.info.openInBrowser ? tr.updateOpenRelease : tr.updateNow,
             ),
           ),
         ],

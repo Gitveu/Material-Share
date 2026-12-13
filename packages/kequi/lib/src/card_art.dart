@@ -1,11 +1,10 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:androidx_graphics_shapes/material_shapes.dart';
-import 'package:androidx_graphics_shapes/shapes.dart';
+import 'package:material_3p/material_shapes.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart' hide MaterialShapes, RoundedPolygon;
 import 'package:material_color_utilities/material_color_utilities.dart';
 
 enum CardArt {
@@ -32,7 +31,7 @@ class CachedCardArt extends StatelessWidget {
   Widget build(BuildContext context) {
     final scale = MediaQuery.devicePixelRatioOf(context);
     final fallback = CustomPaint(painter: painter);
-    // при дробном масштабе растровая подложка смягчает края точек и контуров
+    // Ð¿Ñ€Ð¸ Ð´Ñ€Ð¾Ð±Ð½Ð¾Ð¼ Ð¼Ð°ÑÑˆÑ‚Ð°Ð±Ðµ Ñ€Ð°ÑÑ‚Ñ€Ð¾Ð²Ð°Ñ Ð¿Ð¾Ð´Ð»Ð¾Ð¶ÐºÐ° ÑÐ¼ÑÐ³Ñ‡Ð°ÐµÑ‚ ÐºÑ€Ð°Ñ Ñ‚Ð¾Ñ‡ÐµÐº Ð¸ ÐºÐ¾Ð½Ñ‚ÑƒÑ€Ð¾Ð²
     if (scale != scale.roundToDouble()) return fallback;
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -180,12 +179,12 @@ class CardArtPainter extends CustomPainter {
   final CardArt art;
   final ColorScheme scheme;
 
-  // текст карточки с начала строки, в RTL он справа
+  // Ñ‚ÐµÐºÑÑ‚ ÐºÐ°Ñ€Ñ‚Ð¾Ñ‡ÐºÐ¸ Ñ Ð½Ð°Ñ‡Ð°Ð»Ð° ÑÑ‚Ñ€Ð¾ÐºÐ¸, Ð² RTL Ð¾Ð½ ÑÐ¿Ñ€Ð°Ð²Ð°
   final bool rtl;
 
   bool get _dark => scheme.brightness == Brightness.dark;
 
-  // полупрозрачный цвет темы на сером фоне карточки выходит серым, поэтому тот же оттенок плотнее и насыщеннее
+  // Ð¿Ð¾Ð»ÑƒÐ¿Ñ€Ð¾Ð·Ñ€Ð°Ñ‡Ð½Ñ‹Ð¹ Ñ†Ð²ÐµÑ‚ Ñ‚ÐµÐ¼Ñ‹ Ð½Ð° ÑÐµÑ€Ð¾Ð¼ Ñ„Ð¾Ð½Ðµ ÐºÐ°Ñ€Ñ‚Ð¾Ñ‡ÐºÐ¸ Ð²Ñ‹Ñ…Ð¾Ð´Ð¸Ñ‚ ÑÐµÑ€Ñ‹Ð¼, Ð¿Ð¾ÑÑ‚Ð¾Ð¼Ñƒ Ñ‚Ð¾Ñ‚ Ð¶Ðµ Ð¾Ñ‚Ñ‚ÐµÐ½Ð¾Ðº Ð¿Ð»Ð¾Ñ‚Ð½ÐµÐµ Ð¸ Ð½Ð°ÑÑ‹Ñ‰ÐµÐ½Ð½ÐµÐµ
   Color _tone(Color of, double chroma, double tone) {
     final hct = Hct.fromInt(of.toARGB32());
     return Color(Hct.from(hct.hue, chroma, tone).toInt());
@@ -225,7 +224,7 @@ class CardArtPainter extends CustomPainter {
     canvas.restore();
   }
 
-  // в боковой панели ПК подложка выше самой плашки (320), фигуры по высоте разрослись бы на всю панель
+  // Ð² Ð±Ð¾ÐºÐ¾Ð²Ð¾Ð¹ Ð¿Ð°Ð½ÐµÐ»Ð¸ ÐŸÐš Ð¿Ð¾Ð´Ð»Ð¾Ð¶ÐºÐ° Ð²Ñ‹ÑˆÐµ ÑÐ°Ð¼Ð¾Ð¹ Ð¿Ð»Ð°ÑˆÐºÐ¸ (320), Ñ„Ð¸Ð³ÑƒÑ€Ñ‹ Ð¿Ð¾ Ð²Ñ‹ÑÐ¾Ñ‚Ðµ Ñ€Ð°Ð·Ñ€Ð¾ÑÐ»Ð¸ÑÑŒ Ð±Ñ‹ Ð½Ð° Ð²ÑÑŽ Ð¿Ð°Ð½ÐµÐ»ÑŒ
   double _unit(Size size) => math.min(size.height, size.width * 0.57);
 
   double _surface(
@@ -251,7 +250,7 @@ class CardArtPainter extends CustomPainter {
       ..close();
   }
 
-  // RoundedPolygonBorder строит контур на каждый вызов, а узору их нужны десятки за кадр, пока карточка сворачивается
+  // RoundedPolygonBorder ÑÑ‚Ñ€Ð¾Ð¸Ñ‚ ÐºÐ¾Ð½Ñ‚ÑƒÑ€ Ð½Ð° ÐºÐ°Ð¶Ð´Ñ‹Ð¹ Ð²Ñ‹Ð·Ð¾Ð², Ð° ÑƒÐ·Ð¾Ñ€Ñƒ Ð¸Ñ… Ð½ÑƒÐ¶Ð½Ñ‹ Ð´ÐµÑÑÑ‚ÐºÐ¸ Ð·Ð° ÐºÐ°Ð´Ñ€, Ð¿Ð¾ÐºÐ° ÐºÐ°Ñ€Ñ‚Ð¾Ñ‡ÐºÐ° ÑÐ²Ð¾Ñ€Ð°Ñ‡Ð¸Ð²Ð°ÐµÑ‚ÑÑ
   static final Map<RoundedPolygon, Path> _unitPaths = {};
 
   Path _shape(
@@ -281,7 +280,7 @@ class CardArtPainter extends CustomPainter {
     ..strokeJoin = StrokeJoin.round
     ..color = c;
 
-  // растр и узор лежат под одной волной и тают к тексту
+  // Ñ€Ð°ÑÑ‚Ñ€ Ð¸ ÑƒÐ·Ð¾Ñ€ Ð»ÐµÐ¶Ð°Ñ‚ Ð¿Ð¾Ð´ Ð¾Ð´Ð½Ð¾Ð¹ Ð²Ð¾Ð»Ð½Ð¾Ð¹ Ð¸ Ñ‚Ð°ÑŽÑ‚ Ðº Ñ‚ÐµÐºÑÑ‚Ñƒ
   (double, double) _under(double x, double y, Size size) {
     final surface = _surface(
       x,
@@ -356,7 +355,7 @@ class CardArtPainter extends CustomPainter {
     ];
     final waves = _memoize(_depthWaves, size, () {
       final h = size.height;
-      // дальние волны короче и ниже
+      // Ð´Ð°Ð»ÑŒÐ½Ð¸Ðµ Ð²Ð¾Ð»Ð½Ñ‹ ÐºÐ¾Ñ€Ð¾Ñ‡Ðµ Ð¸ Ð½Ð¸Ð¶Ðµ
       const specs = [
         (0.38, 1.6, 60.0, 0.5),
         (0.52, 2.4, 80.0, 2.0),
