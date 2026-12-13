@@ -4,15 +4,23 @@ use prost::Message;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 use thiserror::Error;
 
-use crate::proto::identity::{
-    AccountInfoProto, DeleteBindingRequest, GetAccountInfoRequest, IdentityDevice,
-    InitiateBindingRequest, InitiateBindingResponse, JoinBindingRequest, ListBindingsRequest,
-    ListBindingsResponse, PublishDeviceRequest, PublishDeviceResponse,
-    QuerySharedCredentialsRequest, QuerySharedCredentialsResponse,
-    QuerySharedCredentialsWithBindingIdsRequest, SharedCredential,
+use crate::{
+    crypto::certificates::{PrivateCertificate, PublicCertificate},
+    models::Visibility,
+    proto::{
+        identity::{
+            AccountInfoProto, DeleteBindingRequest, GetAccountInfoRequest, GetAccountInfoResponse,
+            IdentityDevice, InitiateBindingRequest, InitiateBindingResponse, JoinBindingRequest,
+            ListBindingsRequest, ListBindingsResponse, PerVisibilitySharedCredentials,
+            PublishDeviceRequest, PublishDeviceResponse, QuerySharedCredentialsRequest,
+            QuerySharedCredentialsResponse, QuerySharedCredentialsWithBindingIdsRequest,
+            SharedCredential,
+        },
+        wire::{ProtoTimestamp, PublicCertificateProto},
+    },
 };
 
-/// Exact Google Nearby Identity v1 gRPC endpoint verified in `nearby_share.exe`.
+/// Exact Google Nearby Identity v1 gRPC endpoint verified in `nearby_share.exe` (`sub_140369D60`).
 pub const NEARBY_GRPC_BASE: &str = "https://nearby.googleapis.com";
 
 #[derive(Debug, Error)]
@@ -109,71 +117,140 @@ impl NearbyIdentityClient {
         Ok(Resp::decode(&bytes[5..5 + msg_len])?)
     }
 
-    pub async fn get_account_info(&self, access_token: &str) -> Result<AccountInfoProto, RpcError> {
-        self.unary(
-            "/google.nearby.identity.v1.NearbyService/GetAccountInfo",
-            access_token,
-            &GetAccountInfoRequest {
-                name: "users/me".into(),
-            },
-        )
-        .await
+    pub async fn get_account_info(
+        &self,
+        access_token: &str,
+    ) -> Result<Option<AccountInfoProto>, RpcError> {
+        let resp: GetAccountInfoResponse = self
+            .unary(
+                "/google.nearby.identity.v1.NearbyService/GetAccountInfo",
+                access_token,
+                &GetAccountInfoRequest {},
+            )
+            .await?;
+        Ok(resp.account_info)
     }
 
-    pub async fn publish_device(
+    /// Uploads local private certificates (converted to `PublicCertificateProto` inside
+    /// `PerVisibilitySharedCredentials` for `VISIBILITY_SELF` and `VISIBILITY_CONTACTS`),
+    /// matching `NearbyShareCertificateManagerImpl::UploadDeviceCertificatesInExecutor`.
+    pub async fn publish_device_certificates(
         &self,
         access_token: &str,
         device_id: &str,
         display_name: &str,
-        device_type: i32,
-        credentials: Vec<SharedCredential>,
+        private_certs: &[PrivateCertificate],
+        force_update_contacts: bool,
     ) -> Result<PublishDeviceResponse, RpcError> {
+        let mut self_creds = Vec::new();
+        let mut contacts_creds = Vec::new();
+
+        for cert in private_certs {
+            let pub_proto = cert.to_public_certificate_proto();
+            let cred = SharedCredential {
+                id: cert.shared_credential_id(),
+                data_type: SharedCredential::DATA_TYPE_PUBLIC_CERTIFICATE,
+                data: pub_proto.encode_to_vec(),
+                expiration_time: pub_proto.end_time.clone().or(Some(ProtoTimestamp {
+                    seconds: cert.not_after_ms / 1000,
+                    nanos: 0,
+                })),
+            };
+            if cert.visibility == Visibility::YourDevices {
+                self_creds.push(cred);
+            } else if matches!(
+                cert.visibility,
+                Visibility::AllContacts | Visibility::SelectedContacts
+            ) {
+                contacts_creds.push(cred);
+            }
+        }
+
+        let per_vis = vec![
+            PerVisibilitySharedCredentials {
+                visibility: PerVisibilitySharedCredentials::VISIBILITY_SELF,
+                shared_credentials: self_creds,
+            },
+            PerVisibilitySharedCredentials {
+                visibility: PerVisibilitySharedCredentials::VISIBILITY_CONTACTS,
+                shared_credentials: contacts_creds,
+            },
+        ];
+
+        let contact = if force_update_contacts {
+            IdentityDevice::CONTACT_GOOGLE_CONTACT_LATEST
+        } else {
+            IdentityDevice::CONTACT_GOOGLE_CONTACT
+        };
+
         self.unary(
             "/google.nearby.identity.v1.NearbyService/PublishDevice",
             access_token,
             &PublishDeviceRequest {
                 device: Some(IdentityDevice {
-                    name: format!("users/me/devices/{device_id}"),
+                    name: format!("devices/{device_id}"),
                     display_name: display_name.to_string(),
-                    device_type,
+                    contact,
+                    per_visibility_shared_credentials: per_vis,
                 }),
-                shared_credentials: credentials,
             },
         )
         .await
     }
 
-    pub async fn query_shared_credentials(
+    /// Downloads all pages of remote devices' & contacts' `PublicCertificate`s from
+    /// `QuerySharedCredentials` (`devices/{device_id}`).
+    pub async fn download_public_certificates(
         &self,
         access_token: &str,
         device_id: &str,
-        page_token: String,
-    ) -> Result<QuerySharedCredentialsResponse, RpcError> {
-        self.unary(
-            "/google.nearby.identity.v1.NearbyService/QuerySharedCredentials",
-            access_token,
-            &QuerySharedCredentialsRequest {
-                name: format!("users/me/devices/{device_id}"),
-                page_size: 100,
-                page_token,
-            },
-        )
-        .await
+    ) -> Result<Vec<PublicCertificate>, RpcError> {
+        let mut out = Vec::new();
+        let mut page_token = String::new();
+        for _ in 0..20 {
+            let resp: QuerySharedCredentialsResponse = self
+                .unary(
+                    "/google.nearby.identity.v1.NearbyService/QuerySharedCredentials",
+                    access_token,
+                    &QuerySharedCredentialsRequest {
+                        name: format!("devices/{device_id}"),
+                        page_size: 100,
+                        page_token: page_token.clone(),
+                    },
+                )
+                .await?;
+            for cred in resp.shared_credentials {
+                if cred.data_type != SharedCredential::DATA_TYPE_PUBLIC_CERTIFICATE {
+                    continue;
+                }
+                if let Ok(proto) = PublicCertificateProto::decode(cred.data.as_slice()) {
+                    if let Some(cert) = PublicCertificate::from_proto(proto) {
+                        out.push(cert);
+                    }
+                }
+            }
+            if resp.next_page_token.is_empty() {
+                break;
+            }
+            page_token = resp.next_page_token;
+        }
+        Ok(out)
     }
 
     pub async fn query_shared_credentials_with_binding_ids(
         &self,
         access_token: &str,
         device_id: &str,
-        binding_ids: Vec<String>,
+        page_token: String,
     ) -> Result<QuerySharedCredentialsResponse, RpcError> {
         self.unary(
             "/google.nearby.identity.v1.NearbyService/QuerySharedCredentialsWithBindingIds",
             access_token,
             &QuerySharedCredentialsWithBindingIdsRequest {
-                name: format!("users/me/devices/{device_id}"),
-                binding_ids,
-                page_token: String::new(),
+                name: format!("devices/{device_id}"),
+                page_size: 100,
+                page_token,
+                join_binding_time: None,
             },
         )
         .await
@@ -183,14 +260,12 @@ impl NearbyIdentityClient {
         &self,
         access_token: &str,
         device_id: &str,
-        target_device_id: &str,
     ) -> Result<InitiateBindingResponse, RpcError> {
         self.unary(
             "/google.nearby.identity.v1.NearbyService/InitiateBinding",
             access_token,
             &InitiateBindingRequest {
-                name: format!("users/me/devices/{device_id}"),
-                target_device_id: target_device_id.to_string(),
+                name: format!("devices/{device_id}"),
             },
         )
         .await
@@ -207,33 +282,42 @@ impl NearbyIdentityClient {
                 "/google.nearby.identity.v1.NearbyService/JoinBinding",
                 access_token,
                 &JoinBindingRequest {
-                    name: format!("users/me/devices/{device_id}"),
-                    binding_id: binding_id.to_string(),
+                    name: format!("devices/{device_id}/bindings/{binding_id}"),
                 },
             )
             .await?;
         Ok(())
     }
 
-    pub async fn delete_binding(&self, access_token: &str, binding_id: &str) -> Result<(), RpcError> {
+    pub async fn delete_binding(
+        &self,
+        access_token: &str,
+        device_id: &str,
+        binding_id: &str,
+    ) -> Result<(), RpcError> {
         let _: () = self
             .unary(
                 "/google.nearby.identity.v1.NearbyService/DeleteBinding",
                 access_token,
                 &DeleteBindingRequest {
-                    name: format!("users/me/bindings/{binding_id}"),
+                    name: format!("devices/{device_id}/bindings/{binding_id}"),
                 },
             )
             .await?;
         Ok(())
     }
 
-    pub async fn list_bindings(&self, access_token: &str) -> Result<ListBindingsResponse, RpcError> {
+    pub async fn list_bindings(
+        &self,
+        access_token: &str,
+        device_id: &str,
+    ) -> Result<ListBindingsResponse, RpcError> {
         self.unary(
             "/google.nearby.identity.v1.NearbyService/ListBindings",
             access_token,
             &ListBindingsRequest {
-                parent: "users/me".into(),
+                parent: format!("devices/{device_id}"),
+                binding_time: None,
             },
         )
         .await

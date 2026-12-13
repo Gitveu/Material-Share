@@ -30,7 +30,6 @@ use crate::{
         RadioStatus, SendRequest, ShareTarget, SyncBinding, SystemHealth, TransferHistoryItem,
         TransferMetadata, TransferStatus, Visibility,
     },
-    proto::identity::SharedCredential,
     protocol::{
         ble::BleManager,
         endpoint_info::{generate_endpoint_id, EndpointInfo, SharingAdvertisement},
@@ -56,6 +55,8 @@ struct CoreState {
     certs: CertificateStoreData,
     history: Vec<TransferHistoryItem>,
     discovered_targets: HashMap<i64, ShareTarget>,
+    discovered_endpoints: HashMap<i64, EndpointInfo>,
+    target_public_certs: HashMap<i64, PublicCertificate>,
     fullname_to_target_id: HashMap<String, i64>,
     active_transfers: HashMap<i64, TransferMetadata>,
     session_controls: HashMap<i64, ActiveSessionControl>,
@@ -131,6 +132,8 @@ impl NearbyService {
             certs,
             history,
             discovered_targets: HashMap::new(),
+            discovered_endpoints: HashMap::new(),
+            target_public_certs: HashMap::new(),
             fullname_to_target_id: HashMap::new(),
             active_transfers: HashMap::new(),
             session_controls: HashMap::new(),
@@ -222,6 +225,7 @@ impl NearbyService {
                                 IncomingSessionConfig {
                                     local_endpoint_id: st.local_endpoint_id.clone(),
                                     local_device_name: st.settings.device_name.clone(),
+                                    local_visibility: st.settings.visibility,
                                     save_dir: PathBuf::from(&st.settings.custom_save_path),
                                     auto_accept_self_share: st.settings.auto_accept_self_share,
                                     private_certs: st.certs.private_certs.clone(),
@@ -277,6 +281,10 @@ impl NearbyService {
 
         // Start advertising if visibility != NoOne
         svc.refresh_advertising();
+        // Auto-sync certificates with nearby.googleapis.com when already signed in
+        if svc.state.lock().unwrap().tokens.is_some() {
+            svc.spawn_cloud_sync();
+        }
         Ok(svc)
     }
 
@@ -296,7 +304,7 @@ impl NearbyService {
         if new_settings.device_name.len() > 64 {
             new_settings.device_name.truncate(64);
         }
-        {
+        let should_sync = {
             let mut st = self.state.lock().unwrap();
             let name_changed = st.settings.device_name != new_settings.device_name;
             st.settings = new_settings.clone();
@@ -314,8 +322,12 @@ impl NearbyService {
             st.events.push_back(CoreEvent::SettingsChanged {
                 settings: settings_snapshot,
             });
-        }
+            name_changed && st.tokens.is_some()
+        };
         self.refresh_advertising();
+        if should_sync {
+            self.spawn_cloud_sync();
+        }
         Ok(new_settings)
     }
 
@@ -493,6 +505,7 @@ impl NearbyService {
                             image_url,
                             mut is_known,
                             for_self_share,
+                            matched_cert,
                         ) = resolve_target_identity(&endpoint_info, &st.certs.public_certs);
 
                         let mut medium = "WIFI_LAN".to_string();
@@ -535,12 +548,18 @@ impl NearbyService {
                             for_self_share,
                             vendor_id: endpoint_info.advertisement.vendor_id,
                             receive_disabled: false,
-                            endpoint_id: endpoint_info.endpoint_id,
+                            endpoint_id: endpoint_info.endpoint_id.clone(),
                             ip_address: Some(ip.to_string()),
                             port: Some(port),
                             medium,
                         };
 
+                        st.discovered_endpoints.insert(target_id, endpoint_info);
+                        if let Some(cert) = matched_cert {
+                            st.target_public_certs.insert(target_id, cert);
+                        } else {
+                            st.target_public_certs.remove(&target_id);
+                        }
                         st.discovered_targets.insert(target_id, target.clone());
                         if is_update {
                             st.events.push_back(CoreEvent::ShareTargetUpdated {
@@ -560,6 +579,8 @@ impl NearbyService {
                         let mut st = state_clone.lock().unwrap();
                         if let Some(target_id) = st.fullname_to_target_id.remove(&fullname) {
                             st.discovered_targets.remove(&target_id);
+                            st.discovered_endpoints.remove(&target_id);
+                            st.target_public_certs.remove(&target_id);
                             st.events
                                 .push_back(CoreEvent::ShareTargetLost { target_id });
                             if st.pairing_active {
@@ -581,6 +602,8 @@ impl NearbyService {
             let mut st = self.state.lock().unwrap();
             st.send_surface_registered = false;
             st.discovered_targets.clear();
+            st.discovered_endpoints.clear();
+            st.target_public_certs.clear();
             st.fullname_to_target_id.clear();
         }
         self.mdns.lock().unwrap().stop_browsing();
@@ -668,11 +691,15 @@ impl NearbyService {
                 None
             };
 
+            let target_public_cert = st.target_public_certs.get(&req.target_id).cloned();
+
             OutgoingSessionConfig {
                 local_endpoint_id: st.local_endpoint_id.clone(),
                 local_device_name: st.settings.device_name.clone(),
                 local_device_type: DeviceType::Laptop,
+                local_visibility: st.settings.visibility,
                 target,
+                target_public_cert,
                 attachments,
                 private_certs: st.certs.private_certs.clone(),
                 public_certs: st.certs.public_certs.clone(),
@@ -789,12 +816,14 @@ impl NearbyService {
 
         let state_clone = Arc::clone(&self.state);
         let storage_clone = Arc::clone(&self.storage);
+        let mdns_clone = Arc::clone(&self.mdns);
+        let ble_clone = Arc::clone(&self.ble);
         self.runtime.spawn(async move {
             match handle.await {
                 Ok(Ok(mut tokens)) => {
                     // Best-effort cloud enrichment via nearby.googleapis.com
                     if let Ok(rpc) = NearbyIdentityClient::new() {
-                        if let Ok(info) = rpc.get_account_info(&tokens.access_token).await {
+                        if let Ok(Some(info)) = rpc.get_account_info(&tokens.access_token).await {
                             if !info.current_dusi.is_empty() {
                                 tokens.account.current_dusi = Some(info.current_dusi);
                             }
@@ -816,6 +845,12 @@ impl NearbyService {
                             account: Some(account),
                         });
                     }
+                    // Immediately publish our certificates and download peer certificates
+                    // so "Your Devices" and "Contacts" modes work right after sign-in.
+                    match run_cloud_sync(state_clone, storage_clone, mdns_clone, ble_clone).await {
+                        Ok(summary) => info!("Post-login cloud sync completed: {summary}"),
+                        Err(e) => warn!("Post-login cloud sync failed: {e}"),
+                    }
                 }
                 Ok(Err(e)) => {
                     let mut st = state_clone.lock().unwrap();
@@ -835,6 +870,19 @@ impl NearbyService {
         Ok(auth_url)
     }
 
+    fn spawn_cloud_sync(&self) {
+        let state = Arc::clone(&self.state);
+        let storage = Arc::clone(&self.storage);
+        let mdns = Arc::clone(&self.mdns);
+        let ble = Arc::clone(&self.ble);
+        self.runtime.spawn(async move {
+            match run_cloud_sync(state, storage, mdns, ble).await {
+                Ok(summary) => info!("Background cloud sync completed: {summary}"),
+                Err(e) => warn!("Background cloud sync failed: {e}"),
+            }
+        });
+    }
+
     pub fn logout(&self) -> Result<(), String> {
         {
             let mut st = self.state.lock().unwrap();
@@ -852,82 +900,12 @@ impl NearbyService {
     /// Synchronizes local private certificates to `nearby.googleapis.com` (`PublishDevice`)
     /// and downloads shared contact / own-device credentials (`QuerySharedCredentials`) & bindings.
     pub fn sync_cloud_credentials(&self) -> Result<String, String> {
-        let (tokens, settings, certs) = {
-            let st = self.state.lock().unwrap();
-            (st.tokens.clone(), st.settings.clone(), st.certs.clone())
-        };
-        let mut tokens = tokens.ok_or_else(|| "Not signed in to a Google account".to_string())?;
-
-        if tokens.is_expired() {
-            let cfg = OAuthClientConfig::resolve(
-                settings.oauth_client_id.as_deref(),
-                settings.oauth_client_secret.as_deref(),
-                Some(self.storage.data_dir()),
-            )
-            .map_err(|e| e.to_string())?;
-            tokens = self
-                .runtime
-                .block_on(refresh_access_token(&cfg, &tokens))
-                .map_err(|e| e.to_string())?;
-            let _ = self.storage.save_oauth_tokens(Some(&tokens));
-            self.state.lock().unwrap().tokens = Some(tokens.clone());
-        }
-
-        if !tokens.scope.is_empty() && !tokens.scope.contains("nearbysharing-pa") {
-            return Ok(
-                "Профиль Google синхронизирован локально (облачный RPC nearbysharing-pa доступен только с OAuth-клиентом Quick Share)."
-                    .to_string(),
-            );
-        }
-
-        let rpc = NearbyIdentityClient::new().map_err(|e| e.to_string())?;
-        let creds: Vec<SharedCredential> = certs
-            .private_certs
-            .iter()
-            .map(|c| SharedCredential {
-                secret_id: c.id.clone(),
-                data: c.encrypted_metadata_bytes.clone(),
-                credential_type: c.visibility.as_i32(),
-                start_time_millis: c.not_before_ms,
-                end_time_millis: c.not_after_ms,
-            })
-            .collect();
-
-        let summary = self.runtime.block_on(async move {
-            let mut notes = Vec::new();
-            match rpc
-                .publish_device(
-                    &tokens.access_token,
-                    &certs.device_id,
-                    &settings.device_name,
-                    DeviceType::Laptop.as_u8() as i32,
-                    creds,
-                )
-                .await
-            {
-                Ok(_) => notes.push("Device published".to_string()),
-                Err(e) => notes.push(format!("PublishDevice: {e}")),
-            }
-
-            match rpc
-                .query_shared_credentials(&tokens.access_token, &certs.device_id, String::new())
-                .await
-            {
-                Ok(resp) => notes.push(format!(
-                    "Fetched {} shared credentials",
-                    resp.shared_credentials.len()
-                )),
-                Err(e) => notes.push(format!("QuerySharedCredentials: {e}")),
-            }
-
-            match rpc.list_bindings(&tokens.access_token).await {
-                Ok(resp) => notes.push(format!("Fetched {} cloud bindings", resp.bindings.len())),
-                Err(e) => notes.push(format!("ListBindings: {e}")),
-            }
-            notes.join("; ")
-        });
-
-        Ok(summary)
+        let state = Arc::clone(&self.state);
+        let storage = Arc::clone(&self.storage);
+        let mdns = Arc::clone(&self.mdns);
+        let ble = Arc::clone(&self.ble);
+        self.runtime
+            .block_on(run_cloud_sync(state, storage, mdns, ble))
     }
 
     // ---- Backup & Pairing (1:1 with `StartPairingClientDart` / `SaveBackupSettingsDart`) ----
@@ -1129,14 +1107,153 @@ fn build_local_endpoint_info(st: &CoreState) -> EndpointInfo {
     EndpointInfo::new(st.local_endpoint_id.clone(), adv)
 }
 
+async fn run_cloud_sync(
+    state: Arc<Mutex<CoreState>>,
+    storage: Arc<AppStorage>,
+    mdns: Arc<Mutex<MdnsManager>>,
+    ble: Arc<Mutex<BleManager>>,
+) -> Result<String, String> {
+    let (mut tokens, settings, certs) = {
+        let mut st = state.lock().unwrap();
+        let tokens = st
+            .tokens
+            .clone()
+            .ok_or_else(|| "Not signed in to a Google account".to_string())?;
+        let dev_name = st.settings.device_name.clone();
+        ensure_private_certificates(&mut st.certs, &dev_name, Some(&tokens.account));
+        let _ = storage.save_certificates(&st.certs);
+        (tokens, st.settings.clone(), st.certs.clone())
+    };
+
+    if tokens.is_expired() {
+        let cfg = OAuthClientConfig::resolve(
+            settings.oauth_client_id.as_deref(),
+            settings.oauth_client_secret.as_deref(),
+            Some(storage.data_dir()),
+        )
+        .map_err(|e| e.to_string())?;
+        tokens = refresh_access_token(&cfg, &tokens)
+            .await
+            .map_err(|e| e.to_string())?;
+        let _ = storage.save_oauth_tokens(Some(&tokens));
+        state.lock().unwrap().tokens = Some(tokens.clone());
+    }
+
+    if !tokens.scope.is_empty() && !tokens.scope.contains("nearbysharing-pa") {
+        return Ok(
+            "Профиль Google синхронизирован локально (облачный RPC nearbysharing-pa доступен только с OAuth-клиентом Quick Share)."
+                .to_string(),
+        );
+    }
+
+    let rpc = NearbyIdentityClient::new().map_err(|e| e.to_string())?;
+    let mut notes = Vec::new();
+
+    match rpc
+        .publish_device_certificates(
+            &tokens.access_token,
+            &certs.device_id,
+            &settings.device_name,
+            &certs.private_certs,
+            true,
+        )
+        .await
+    {
+        Ok(_) => notes.push(format!(
+            "Опубликовано {} сертификатов устройства",
+            certs.private_certs.len()
+        )),
+        Err(e) => notes.push(format!("PublishDevice: {e}")),
+    }
+
+    match rpc
+        .download_public_certificates(&tokens.access_token, &certs.device_id)
+        .await
+    {
+        Ok(downloaded) => {
+            let total = downloaded.len();
+            let self_count = downloaded.iter().filter(|c| c.for_self_share).count();
+            let (ep_info, port, should_adv) = {
+                let mut st = state.lock().unwrap();
+                st.certs.public_certs = downloaded;
+                let _ = storage.save_certificates(&st.certs);
+
+                // Immediately re-resolve any already-discovered mDNS targets using new certificates
+                let endpoints_snapshot: Vec<(i64, EndpointInfo)> = st
+                    .discovered_endpoints
+                    .iter()
+                    .map(|(&id, ep)| (id, ep.clone()))
+                    .collect();
+                for (tid, ep) in endpoints_snapshot {
+                    let (dev_name, full_name, image_url, is_known, for_self_share, matched_cert) =
+                        resolve_target_identity(&ep, &st.certs.public_certs);
+                    if let Some(cert) = matched_cert {
+                        st.target_public_certs.insert(tid, cert);
+                    }
+                    if let Some(existing) = st.discovered_targets.get_mut(&tid) {
+                        let changed = existing.device_name != dev_name
+                            || existing.is_known != is_known
+                            || existing.for_self_share != for_self_share;
+                        existing.device_name = dev_name;
+                        existing.full_name = full_name;
+                        existing.image_url = image_url;
+                        existing.is_known = is_known;
+                        existing.for_self_share = for_self_share;
+                        let updated = existing.clone();
+                        if changed {
+                            st.events.push_back(CoreEvent::ShareTargetUpdated {
+                                target: updated,
+                            });
+                        }
+                    }
+                }
+
+                let should_adv = st.settings.visibility.is_advertising()
+                    || st
+                        .active_qr
+                        .as_ref()
+                        .is_some_and(|q| q.role == QrSessionRole::Receiver);
+                (build_local_endpoint_info(&st), st.listening_port, should_adv)
+            };
+
+            if should_adv {
+                let mut mdns_guard = mdns.lock().unwrap();
+                let mut ble_guard = ble.lock().unwrap();
+                let _ = mdns_guard.start_advertising(&ep_info, port);
+                ble_guard.start_nearby_advertising(&ep_info);
+            }
+
+            notes.push(format!(
+                "Загружено {total} сертификатов ({self_count} — ваши устройства)"
+            ));
+        }
+        Err(e) => notes.push(format!("QuerySharedCredentials: {e}")),
+    }
+
+    match rpc.list_bindings(&tokens.access_token, &certs.device_id).await {
+        Ok(resp) => notes.push(format!("Привязок: {}", resp.bindings.len())),
+        Err(e) => notes.push(format!("ListBindings: {e}")),
+    }
+
+    Ok(notes.join("; "))
+}
+
 fn resolve_target_identity(
     ep: &EndpointInfo,
     public_certs: &[PublicCertificate],
-) -> (String, Option<String>, Option<String>, bool, bool) {
-    if let Some(ref name) = ep.advertisement.device_name {
-        return (name.clone(), None, None, false, false);
-    }
+) -> (
+    String,
+    Option<String>,
+    Option<String>,
+    bool,
+    bool,
+    Option<PublicCertificate>,
+) {
+    let now_ms = Utc::now().timestamp_millis();
     for cert in public_certs {
+        if !cert.is_valid_at(now_ms) {
+            continue;
+        }
         if let Ok(Some(dec)) = cert.try_decrypt_advertisement(
             &ep.advertisement.salt,
             &ep.advertisement.encrypted_metadata_key,
@@ -1147,8 +1264,12 @@ fn resolve_target_identity(
                 dec.icon_url,
                 true,
                 dec.for_self_share,
+                Some(cert.clone()),
             );
         }
+    }
+    if let Some(ref name) = ep.advertisement.device_name {
+        return (name.clone(), None, None, false, false, None);
     }
     (
         format!("Nearby Device ({})", ep.endpoint_id),
@@ -1156,6 +1277,7 @@ fn resolve_target_identity(
         None,
         false,
         false,
+        None,
     )
 }
 
@@ -1164,9 +1286,34 @@ fn ensure_private_certificates(
     device_name: &str,
     account: Option<&AccountInfo>,
 ) {
+    // Normalize device_id to clean alphanumeric format matching `devices/{device}` resource rules
+    if store.device_id.is_empty() || store.device_id.contains('-') {
+        let cleaned: String = store
+            .device_id
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .take(16)
+            .collect();
+        store.device_id = if cleaned.len() >= 8 {
+            cleaned
+        } else {
+            uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
+        };
+    }
+
     let now = Utc::now().timestamp_millis();
-    store.private_certs.retain(|c| c.is_valid_at(now));
-    if store.private_certs.is_empty() {
+    store
+        .private_certs
+        .retain(|c| c.is_valid_at(now) && c.has_valid_crypto_format());
+    let has_self = store
+        .private_certs
+        .iter()
+        .any(|c| c.visibility == Visibility::YourDevices);
+    let has_contacts = store
+        .private_certs
+        .iter()
+        .any(|c| c.visibility == Visibility::AllContacts);
+    if !has_self || !has_contacts {
         regenerate_private_certificates(store, device_name, account);
     }
 }

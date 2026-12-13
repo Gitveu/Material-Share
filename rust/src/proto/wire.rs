@@ -166,21 +166,38 @@ impl PairedKeyResultFrame {
 }
 
 #[derive(Clone, PartialEq, Message)]
+pub struct ProtoTimestamp {
+    #[prost(int64, tag = "1")]
+    pub seconds: i64,
+    #[prost(int32, tag = "2")]
+    pub nanos: i32,
+}
+
+/// `nearby.sharing.proto.PublicCertificate` (`sharing/proto/rpc_resources.proto`)
+#[derive(Clone, PartialEq, Message)]
 pub struct PublicCertificateProto {
-    #[prost(bytes = "vec", optional, tag = "1")]
-    pub secret_id: Option<Vec<u8>>,
-    #[prost(bytes = "vec", optional, tag = "2")]
-    pub authenticity_key: Option<Vec<u8>>,
-    #[prost(bytes = "vec", optional, tag = "3")]
-    pub public_key: Option<Vec<u8>>,
-    #[prost(int64, optional, tag = "4")]
-    pub start_time: Option<i64>,
-    #[prost(int64, optional, tag = "5")]
-    pub end_time: Option<i64>,
-    #[prost(bytes = "vec", optional, tag = "6")]
-    pub encrypted_metadata_bytes: Option<Vec<u8>>,
-    #[prost(bytes = "vec", optional, tag = "7")]
-    pub metadata_encryption_key_tag: Option<Vec<u8>>,
+    #[prost(bytes = "vec", tag = "1")]
+    pub secret_id: Vec<u8>,
+    #[prost(bytes = "vec", tag = "2")]
+    pub secret_key: Vec<u8>,
+    #[prost(bytes = "vec", tag = "3")]
+    pub public_key: Vec<u8>,
+    #[prost(message, optional, tag = "4")]
+    pub start_time: Option<ProtoTimestamp>,
+    #[prost(message, optional, tag = "5")]
+    pub end_time: Option<ProtoTimestamp>,
+    #[prost(bool, tag = "6")]
+    pub for_selected_contacts: bool,
+    #[prost(bytes = "vec", tag = "7")]
+    pub metadata_encryption_key: Vec<u8>,
+    #[prost(bytes = "vec", tag = "8")]
+    pub encrypted_metadata_bytes: Vec<u8>,
+    #[prost(bytes = "vec", tag = "9")]
+    pub metadata_encryption_key_tag: Vec<u8>,
+    #[prost(bool, tag = "10")]
+    pub for_self_share: bool,
+    #[prost(string, tag = "12")]
+    pub binding_id: String,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -220,4 +237,10 @@ pub struct EncryptedMetadata {
     pub obfuscated_gaia_id: Option<String>,
     #[prost(string, optional, tag = "6")]
     pub account_name: Option<String>,
+    #[prost(string, optional, tag = "7")]
+    pub model_name: Option<String>,
+    #[prost(int32, optional, tag = "8")]
+    pub vendor_id: Option<i32>,
+    #[prost(string, optional, tag = "9")]
+    pub icon_token: Option<String>,
 }

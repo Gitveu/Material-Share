@@ -23,7 +23,7 @@ use crate::{
     },
     models::{
         Attachment, DeviceType, FileType, ShareTarget, TextType, TransferMetadata, TransferStatus,
-        WifiSecurityType,
+        Visibility, WifiSecurityType,
     },
     proto::{
         offline::{
@@ -79,6 +79,7 @@ pub enum LocalDecision {
 pub struct IncomingSessionConfig {
     pub local_endpoint_id: String,
     pub local_device_name: String,
+    pub local_visibility: Visibility,
     pub save_dir: PathBuf,
     pub auto_accept_self_share: bool,
     pub private_certs: Vec<PrivateCertificate>,
@@ -91,7 +92,9 @@ pub struct OutgoingSessionConfig {
     pub local_endpoint_id: String,
     pub local_device_name: String,
     pub local_device_type: DeviceType,
+    pub local_visibility: Visibility,
     pub target: ShareTarget,
+    pub target_public_cert: Option<PublicCertificate>,
     pub attachments: Vec<Attachment>,
     pub private_certs: Vec<PrivateCertificate>,
     pub public_certs: Vec<PublicCertificate>,
@@ -286,22 +289,54 @@ async fn read_sharing_frame(
 
 fn build_paired_key_frame(
     auth_string: &[u8],
+    local_is_incoming: bool,
+    local_visibility: Visibility,
     private_certs: &[PrivateCertificate],
+    peer_public_cert: Option<&PublicCertificate>,
     active_qr: Option<&QrCodeSession>,
 ) -> PairedKeyEncryptionFrame {
-    // Android Quick Share expects 6-byte `secret_id_hash` and ~72-byte `signed_data`.
+    // Matches `PairedKeyVerificationRunner::SendPairedKeyEncryptionFrame`:
+    // - `signed_data`: ECDSA-P256 DER signature over `[0x01/0x02] || auth_string`
+    //   using our primary private certificate (or 72 random bytes when unsigned).
+    // - `optional_signed_data`: secondary visibility private certificate signature.
+    // - `secret_id_hash`: 6-byte HKDF(salt=peer_public_cert.secret_key, ikm=auth_string)
+    //   when the peer is a known device/contact (or 6 random bytes otherwise).
     let mut signed_data = vec![0u8; 72];
     let mut secret_id_hash = vec![0u8; 6];
     OsRng.fill(&mut signed_data[..]);
     OsRng.fill(&mut secret_id_hash[..]);
 
-    if let Some(cert) = private_certs.first() {
-        if let Ok(sig) = cert.sign(auth_string) {
+    let primary_vis = match local_visibility {
+        Visibility::AllContacts => Visibility::AllContacts,
+        Visibility::SelectedContacts => Visibility::SelectedContacts,
+        _ => Visibility::YourDevices,
+    };
+    let secondary_vis = if primary_vis == Visibility::YourDevices {
+        Visibility::AllContacts
+    } else {
+        Visibility::YourDevices
+    };
+
+    let primary_cert = private_certs
+        .iter()
+        .find(|c| c.visibility == primary_vis)
+        .or_else(|| private_certs.first());
+    if let Some(cert) = primary_cert {
+        if let Ok(sig) = cert.sign_auth_token(auth_string, local_is_incoming) {
             if (64..=72).contains(&sig.len()) {
                 signed_data = sig;
             }
         }
-        if let Ok(hash) = cert.hash_authentication_token(auth_string) {
+    }
+
+    let optional_signed_data = private_certs
+        .iter()
+        .find(|c| c.visibility == secondary_vis)
+        .and_then(|cert| cert.sign_auth_token(auth_string, local_is_incoming).ok())
+        .filter(|sig| (64..=72).contains(&sig.len()));
+
+    if let Some(peer_cert) = peer_public_cert {
+        if let Ok(hash) = peer_cert.hash_authentication_token(auth_string) {
             if hash.len() == 6 {
                 secret_id_hash = hash;
             }
@@ -313,7 +348,7 @@ fn build_paired_key_frame(
     PairedKeyEncryptionFrame {
         signed_data: Some(signed_data),
         secret_id_hash: Some(secret_id_hash),
-        optional_signed_data: None,
+        optional_signed_data,
         qr_code_handshake_data,
     }
 }
@@ -321,6 +356,8 @@ fn build_paired_key_frame(
 fn verify_paired_key_frame(
     remote: &PairedKeyEncryptionFrame,
     auth_string: &[u8],
+    local_is_incoming: bool,
+    private_certs: &[PrivateCertificate],
     public_certs: &[PublicCertificate],
     active_qr: Option<&QrCodeSession>,
 ) -> (i32, bool, bool) {
@@ -331,18 +368,39 @@ fn verify_paired_key_frame(
         }
     }
 
-    // Check public certificates (contacts / your devices)
-    if let (Some(sig), Some(hash)) = (
+    // 1. Check whether peer proved possession of our public certificate via `secret_id_hash`
+    let peer_proved_our_cert = remote.secret_id_hash.as_deref().is_some_and(|hash| {
+        private_certs
+            .iter()
+            .any(|c| c.verify_secret_id_hash(auth_string, hash))
+    });
+
+    // 2. Verify peer's `signed_data` / `optional_signed_data` against known public certificates
+    let sig_candidates = [
         remote.signed_data.as_deref(),
-        remote.secret_id_hash.as_deref(),
-    ) {
-        for cert in public_certs {
-            if cert.verify_secret_id_hash(auth_string, hash)
-                && cert.verify_signature(auth_string, sig)
-            {
-                return (PairedKeyResultFrame::STATUS_SUCCESS, cert.for_self_share, false);
-            }
+        remote.optional_signed_data.as_deref(),
+    ];
+    for cert in public_certs {
+        let sig_ok = sig_candidates.iter().flatten().any(|sig| {
+            cert.verify_auth_token_signature(auth_string, sig, local_is_incoming)
+                || cert.verify_signature(auth_string, sig)
+        });
+        if sig_ok {
+            return (
+                PairedKeyResultFrame::STATUS_SUCCESS,
+                cert.for_self_share,
+                false,
+            );
         }
+    }
+
+    if peer_proved_our_cert {
+        let matched_self = remote.secret_id_hash.as_deref().is_some_and(|hash| {
+            private_certs
+                .iter()
+                .any(|c| c.visibility == Visibility::YourDevices && c.verify_secret_id_hash(auth_string, hash))
+        });
+        return (PairedKeyResultFrame::STATUS_SUCCESS, matched_self, false);
     }
 
     (PairedKeyResultFrame::STATUS_UNABLE, false, false)
@@ -377,24 +435,25 @@ pub async fn handle_incoming_session(
     let mut remote_image_url = None;
     let mut for_self_share = false;
     let mut is_known = false;
+    let mut matched_peer_cert: Option<&PublicCertificate> = None;
 
     if let Some(ep_info_bytes) = conn_req.endpoint_info.as_deref() {
         if let Some(adv) = SharingAdvertisement::from_bytes(ep_info_bytes) {
             remote_type = adv.device_type;
             if let Some(name) = adv.device_name {
                 remote_name = name;
-            } else {
-                for cert in &config.public_certs {
-                    if let Ok(Some(dec)) =
-                        cert.try_decrypt_advertisement(&adv.salt, &adv.encrypted_metadata_key)
-                    {
-                        remote_name = dec.device_name;
-                        remote_full_name = dec.full_name;
-                        remote_image_url = dec.icon_url;
-                        for_self_share = dec.for_self_share;
-                        is_known = true;
-                        break;
-                    }
+            }
+            for cert in &config.public_certs {
+                if let Ok(Some(dec)) =
+                    cert.try_decrypt_advertisement(&adv.salt, &adv.encrypted_metadata_key)
+                {
+                    remote_name = dec.device_name;
+                    remote_full_name = dec.full_name;
+                    remote_image_url = dec.icon_url;
+                    for_self_share = dec.for_self_share;
+                    is_known = true;
+                    matched_peer_cert = Some(cert);
+                    break;
                 }
             }
         }
@@ -441,7 +500,10 @@ pub async fn handle_incoming_session(
     // 4. Encrypted PairedKeyEncryptionFrame exchange
     let my_paired = build_paired_key_frame(
         &ctx.auth_string,
+        true,
+        config.local_visibility,
         &config.private_certs,
+        matched_peer_cert,
         None,
     );
     write_sharing_frame(
@@ -465,6 +527,8 @@ pub async fn handle_incoming_session(
         Some(ref pk) => verify_paired_key_frame(
             pk,
             &ctx.auth_string,
+            true,
+            &config.private_certs,
             &config.public_certs,
             config.active_qr.as_ref(),
         ),
@@ -996,7 +1060,18 @@ pub async fn run_outgoing_session(
     let _ = stream.set_nodelay(true);
 
     // 1. Send OfflineConnectionRequestFrame
-    let (salt, enc_key) = if let Some(cert) = config.private_certs.first() {
+    let req_cert = config
+        .private_certs
+        .iter()
+        .find(|c| c.visibility == config.local_visibility)
+        .or_else(|| {
+            config
+                .private_certs
+                .iter()
+                .find(|c| c.visibility == Visibility::YourDevices)
+        })
+        .or_else(|| config.private_certs.first());
+    let (salt, enc_key) = if let Some(cert) = req_cert {
         cert.encrypt_metadata_key().unwrap_or(([0u8; 2], [0u8; 14]))
     } else {
         let mut s = [0u8; 2];
@@ -1090,7 +1165,10 @@ pub async fn run_outgoing_session(
     // 4. Encrypted PairedKeyEncryptionFrame exchange
     let my_paired = build_paired_key_frame(
         &ctx.auth_string,
+        false,
+        config.local_visibility,
         &config.private_certs,
+        config.target_public_cert.as_ref(),
         config.active_qr.as_ref(),
     );
     write_sharing_frame(
@@ -1114,6 +1192,8 @@ pub async fn run_outgoing_session(
         Some(ref pk) => verify_paired_key_frame(
             pk,
             &ctx.auth_string,
+            false,
+            &config.private_certs,
             &config.public_certs,
             config.active_qr.as_ref(),
         ),
@@ -1933,6 +2013,7 @@ mod tests {
                 IncomingSessionConfig {
                     local_endpoint_id: "RECV".into(),
                     local_device_name: "Receiver PC".into(),
+                    local_visibility: Visibility::Everyone,
                     save_dir,
                     auto_accept_self_share: false,
                     private_certs: vec![],
@@ -2008,7 +2089,9 @@ mod tests {
                 local_endpoint_id: "SEND".into(),
                 local_device_name: "Sender PC".into(),
                 local_device_type: DeviceType::Laptop,
+                local_visibility: Visibility::Everyone,
                 target,
+                target_public_cert: None,
                 attachments,
                 private_certs: vec![],
                 public_certs: vec![],
@@ -2284,7 +2367,9 @@ mod tests {
                 local_endpoint_id: "SEND".into(),
                 local_device_name: "Sender PC".into(),
                 local_device_type: DeviceType::Laptop,
+                local_visibility: Visibility::Everyone,
                 target,
+                target_public_cert: None,
                 attachments: vec![Attachment::File {
                     id: 1,
                     file_name: "big.ipa".into(),
