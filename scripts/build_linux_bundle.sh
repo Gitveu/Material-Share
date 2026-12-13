@@ -28,9 +28,10 @@ fi
 echo "==> 1/5 Building Rust native core (libnearby_core.so)..."
 cargo build --release --manifest-path "$ROOT_DIR/rust/Cargo.toml"
 
-echo "==> 2/5 Building Flutter Linux Release (--no-tree-shake-icons)..."
+echo "==> 2/5 Building Flutter Linux Release (--tree-shake-icons)..."
+rm -rf "$ROOT_DIR/build/flutter_assets"
 flutter pub get
-flutter build linux --release --no-tree-shake-icons
+flutter build linux --release --tree-shake-icons
 
 BUNDLE_DIR="$ROOT_DIR/build/linux/x64/release/bundle"
 cp -f "$ROOT_DIR/rust/target/release/libnearby_core.so" "$BUNDLE_DIR/lib/libnearby_core.so"

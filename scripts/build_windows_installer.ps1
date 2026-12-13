@@ -40,8 +40,10 @@ Write-Host "==> 1/4 Building Rust native core (nearby_core.dll)..." -ForegroundC
 Invoke-Cargo @("build", "--release", "--manifest-path", "$Root\rust\Cargo.toml")
 
 if (-not $SkipFlutterBuild) {
-    Write-Host "==> 2/4 Building Flutter Windows Release (--no-tree-shake-icons)..." -ForegroundColor Cyan
-    & flutter build windows --release --no-tree-shake-icons
+    Write-Host "==> 2/4 Building Flutter Windows Release (--tree-shake-icons)..." -ForegroundColor Cyan
+    $FlutterAssetsCache = Join-Path $Root "build\flutter_assets"
+    if (Test-Path $FlutterAssetsCache) { Remove-Item $FlutterAssetsCache -Recurse -Force }
+    & flutter build windows --release --tree-shake-icons
     if ($LASTEXITCODE -ne 0) { throw "Flutter Windows release build failed" }
 }
 

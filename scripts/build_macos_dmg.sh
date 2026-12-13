@@ -55,9 +55,10 @@ for arch in "${ARCHS[@]}"; do
 done
 
 if [ "$SKIP_FLUTTER" -eq 0 ]; then
-  echo "==> 2/4 Building Flutter macOS Release (--no-tree-shake-icons)..."
+  echo "==> 2/4 Building Flutter macOS Release (--tree-shake-icons)..."
+  rm -rf "$ROOT_DIR/build/flutter_assets"
   flutter pub get
-  flutter build macos --release --no-tree-shake-icons
+  flutter build macos --release --tree-shake-icons
 fi
 
 PRODUCTS_DIR="$ROOT_DIR/build/macos/Build/Products/Release"
