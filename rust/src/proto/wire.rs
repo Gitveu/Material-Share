@@ -117,6 +117,12 @@ pub struct IntroductionFrame {
     pub app_metadata: Vec<AppMetadata>,
     #[prost(bool, optional, tag = "6")]
     pub start_transfer: Option<bool>,
+    #[prost(int32, optional, tag = "8")]
+    pub use_case: Option<i32>,
+}
+
+impl IntroductionFrame {
+    pub const USE_CASE_NEARBY_SHARE: i32 = 1;
 }
 
 #[derive(Clone, PartialEq, Message)]

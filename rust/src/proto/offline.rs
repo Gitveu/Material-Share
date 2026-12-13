@@ -104,6 +104,7 @@ pub struct PayloadTransferFrame {
 impl PayloadTransferFrame {
     pub const PACKET_TYPE_DATA: i32 = 1;
     pub const PACKET_TYPE_CONTROL: i32 = 2;
+    pub const PACKET_TYPE_PAYLOAD_ACK: i32 = 3;
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -136,6 +137,8 @@ pub struct PayloadChunk {
     pub offset: Option<i64>,
     #[prost(bytes = "vec", optional, tag = "3")]
     pub body: Option<Vec<u8>>,
+    #[prost(int32, optional, tag = "4")]
+    pub index: Option<i32>,
 }
 
 impl PayloadChunk {
@@ -157,9 +160,27 @@ impl ControlMessage {
 }
 
 #[derive(Clone, PartialEq, Message)]
+pub struct UpgradePathInfo {
+    #[prost(int32, optional, tag = "1")]
+    pub medium: Option<i32>,
+}
+
+#[derive(Clone, PartialEq, Message)]
 pub struct BandwidthUpgradeNegotiationFrame {
     #[prost(int32, optional, tag = "1")]
     pub event_type: Option<i32>,
+    #[prost(message, optional, tag = "2")]
+    pub upgrade_path_info: Option<UpgradePathInfo>,
+}
+
+impl BandwidthUpgradeNegotiationFrame {
+    pub const EVENT_UPGRADE_PATH_AVAILABLE: i32 = 1;
+    pub const EVENT_LAST_WRITE_TO_PRIOR_CHANNEL: i32 = 2;
+    pub const EVENT_SAFE_TO_CLOSE_PRIOR_CHANNEL: i32 = 3;
+    pub const EVENT_CLIENT_INTRODUCTION: i32 = 4;
+    pub const EVENT_UPGRADE_FAILURE: i32 = 5;
+    pub const EVENT_CLIENT_INTRODUCTION_ACK: i32 = 6;
+    pub const EVENT_UPGRADE_PATH_REQUEST: i32 = 7;
 }
 
 #[derive(Clone, PartialEq, Message)]

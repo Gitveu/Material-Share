@@ -127,14 +127,113 @@ pub fn derive_four_digit_token(auth_string: &[u8]) -> String {
     format!("{:04}", hash.abs())
 }
 
+/// Directional D2D outbound encoder (`AES-256-CBC` + `HMAC-SHA256`).
+pub struct D2dEncoder {
+    enc_key: [u8; 32],
+    sig_key: [u8; 32],
+    seq: i32,
+}
+
+impl D2dEncoder {
+    pub fn encrypt(&mut self, plaintext: &[u8]) -> Result<Vec<u8>, Ukey2Error> {
+        self.seq += 1;
+        let d2d = DeviceToDeviceMessage {
+            message: Some(plaintext.to_vec()),
+            sequence_number: Some(self.seq),
+        };
+        let d2d_bytes = d2d.encode_to_vec();
+
+        let mut iv = [0u8; 16];
+        OsRng.fill_bytes(&mut iv);
+
+        let ciphertext = Aes256CbcEnc::new(&self.enc_key.into(), &iv.into())
+            .encrypt_padded_vec_mut::<Pkcs7>(&d2d_bytes);
+
+        let gcm_meta = GcmMetadata {
+            r#type: GCM_TYPE_DEVICE_TO_DEVICE_MESSAGE,
+            version: Some(1),
+        }
+        .encode_to_vec();
+
+        let header = SecureHeader {
+            signature_scheme: SIG_SCHEME_HMAC_SHA256,
+            encryption_scheme: ENC_SCHEME_AES_256_CBC,
+            verification_key_id: None,
+            decryption_key_id: None,
+            iv: Some(iv.to_vec()),
+            public_metadata: Some(gcm_meta),
+            associated_data_length: None,
+        };
+
+        let hab = HeaderAndBody {
+            header,
+            body: ciphertext,
+        }
+        .encode_to_vec();
+
+        let mut mac =
+            HmacSha256::new_from_slice(&self.sig_key).map_err(|_| Ukey2Error::HkdfError)?;
+        mac.update(&hab);
+        let signature = mac.finalize().into_bytes().to_vec();
+
+        Ok(SecureMessage {
+            header_and_body: hab,
+            signature,
+        }
+        .encode_to_vec())
+    }
+}
+
+/// Directional D2D inbound decoder (`AES-256-CBC` + `HMAC-SHA256`).
+pub struct D2dDecoder {
+    enc_key: [u8; 32],
+    sig_key: [u8; 32],
+    seq: i32,
+}
+
+impl D2dDecoder {
+    pub fn decrypt(&mut self, wire_bytes: &[u8]) -> Result<Vec<u8>, Ukey2Error> {
+        let msg = SecureMessage::decode(wire_bytes)?;
+
+        let mut mac =
+            HmacSha256::new_from_slice(&self.sig_key).map_err(|_| Ukey2Error::HkdfError)?;
+        mac.update(&msg.header_and_body);
+        let expected_sig = mac.finalize().into_bytes();
+        if msg.signature.ct_eq(expected_sig.as_slice()).unwrap_u8() != 1 {
+            return Err(Ukey2Error::HmacMismatch);
+        }
+
+        let hab = HeaderAndBody::decode(msg.header_and_body.as_slice())?;
+        let iv_vec = hab.header.iv.ok_or(Ukey2Error::DecryptFailed)?;
+        if iv_vec.len() != 16 {
+            return Err(Ukey2Error::DecryptFailed);
+        }
+        let mut iv = [0u8; 16];
+        iv.copy_from_slice(&iv_vec);
+
+        let plaintext = Aes256CbcDec::new(&self.enc_key.into(), &iv.into())
+            .decrypt_padded_vec_mut::<Pkcs7>(&hab.body)
+            .map_err(|_| Ukey2Error::DecryptFailed)?;
+
+        let d2d = DeviceToDeviceMessage::decode(plaintext.as_slice())?;
+        let seq = d2d.sequence_number.unwrap_or(0);
+        let expected_seq = self.seq + 1;
+        if seq != expected_seq {
+            return Err(Ukey2Error::BadSequenceNumber {
+                expected: expected_seq,
+                got: seq,
+            });
+        }
+        self.seq = seq;
+
+        Ok(d2d.message.unwrap_or_default())
+    }
+}
+
 /// Post-handshake encrypted channel (`D2DConnectionContextV1` over AES-256-CBC + HMAC-SHA256).
 pub struct D2dConnectionContext {
-    encode_enc_key: [u8; 32],
-    encode_sig_key: [u8; 32],
-    decode_enc_key: [u8; 32],
-    decode_sig_key: [u8; 32],
-    encode_seq: i32,
-    decode_seq: i32,
+    encoder: D2dEncoder,
+    decoder: D2dDecoder,
     pub auth_string: Vec<u8>,
     pub pin_token: String,
 }
@@ -209,100 +308,31 @@ impl D2dConnectionContext {
         let pin_token = derive_four_digit_token(&auth_string);
 
         Ok(Self {
-            encode_enc_key,
-            encode_sig_key,
-            decode_enc_key,
-            decode_sig_key,
-            encode_seq: 0,
-            decode_seq: 0,
+            encoder: D2dEncoder {
+                enc_key: encode_enc_key,
+                sig_key: encode_sig_key,
+                seq: 0,
+            },
+            decoder: D2dDecoder {
+                enc_key: decode_enc_key,
+                sig_key: decode_sig_key,
+                seq: 0,
+            },
             auth_string,
             pin_token,
         })
     }
 
+    pub fn into_split(self) -> (D2dEncoder, D2dDecoder) {
+        (self.encoder, self.decoder)
+    }
+
     pub fn encrypt(&mut self, plaintext: &[u8]) -> Result<Vec<u8>, Ukey2Error> {
-        self.encode_seq += 1;
-        let d2d = DeviceToDeviceMessage {
-            message: Some(plaintext.to_vec()),
-            sequence_number: Some(self.encode_seq),
-        };
-        let d2d_bytes = d2d.encode_to_vec();
-
-        let mut iv = [0u8; 16];
-        OsRng.fill_bytes(&mut iv);
-
-        let ciphertext = Aes256CbcEnc::new(&self.encode_enc_key.into(), &iv.into())
-            .encrypt_padded_vec_mut::<Pkcs7>(&d2d_bytes);
-
-        let gcm_meta = GcmMetadata {
-            r#type: GCM_TYPE_DEVICE_TO_DEVICE_MESSAGE,
-            version: Some(1),
-        }
-        .encode_to_vec();
-
-        let header = SecureHeader {
-            signature_scheme: SIG_SCHEME_HMAC_SHA256,
-            encryption_scheme: ENC_SCHEME_AES_256_CBC,
-            verification_key_id: None,
-            decryption_key_id: None,
-            iv: Some(iv.to_vec()),
-            public_metadata: Some(gcm_meta),
-            associated_data_length: None,
-        };
-
-        let hab = HeaderAndBody {
-            header,
-            body: ciphertext,
-        }
-        .encode_to_vec();
-
-        let mut mac =
-            HmacSha256::new_from_slice(&self.encode_sig_key).map_err(|_| Ukey2Error::HkdfError)?;
-        mac.update(&hab);
-        let signature = mac.finalize().into_bytes().to_vec();
-
-        Ok(SecureMessage {
-            header_and_body: hab,
-            signature,
-        }
-        .encode_to_vec())
+        self.encoder.encrypt(plaintext)
     }
 
     pub fn decrypt(&mut self, wire_bytes: &[u8]) -> Result<Vec<u8>, Ukey2Error> {
-        let msg = SecureMessage::decode(wire_bytes)?;
-
-        let mut mac =
-            HmacSha256::new_from_slice(&self.decode_sig_key).map_err(|_| Ukey2Error::HkdfError)?;
-        mac.update(&msg.header_and_body);
-        let expected_sig = mac.finalize().into_bytes();
-        if msg.signature.ct_eq(expected_sig.as_slice()).unwrap_u8() != 1 {
-            return Err(Ukey2Error::HmacMismatch);
-        }
-
-        let hab = HeaderAndBody::decode(msg.header_and_body.as_slice())?;
-        let iv_vec = hab.header.iv.ok_or(Ukey2Error::DecryptFailed)?;
-        if iv_vec.len() != 16 {
-            return Err(Ukey2Error::DecryptFailed);
-        }
-        let mut iv = [0u8; 16];
-        iv.copy_from_slice(&iv_vec);
-
-        let plaintext = Aes256CbcDec::new(&self.decode_enc_key.into(), &iv.into())
-            .decrypt_padded_vec_mut::<Pkcs7>(&hab.body)
-            .map_err(|_| Ukey2Error::DecryptFailed)?;
-
-        let d2d = DeviceToDeviceMessage::decode(plaintext.as_slice())?;
-        let seq = d2d.sequence_number.unwrap_or(0);
-        let expected_seq = self.decode_seq + 1;
-        if seq != expected_seq {
-            return Err(Ukey2Error::BadSequenceNumber {
-                expected: expected_seq,
-                got: seq,
-            });
-        }
-        self.decode_seq = seq;
-
-        Ok(d2d.message.unwrap_or_default())
+        self.decoder.decrypt(wire_bytes)
     }
 }
 

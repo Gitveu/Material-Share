@@ -3,7 +3,7 @@ use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::{
-    crypto::ukey2::{D2dConnectionContext, Ukey2Error},
+    crypto::ukey2::{D2dConnectionContext, D2dDecoder, D2dEncoder, Ukey2Error},
     proto::offline::OfflineFrame,
 };
 
@@ -80,5 +80,24 @@ pub async fn read_encrypted_offline_frame<R: AsyncRead + Unpin>(
 ) -> Result<OfflineFrame, TransportError> {
     let encrypted = read_raw_frame(reader).await?;
     let plaintext = ctx.decrypt(&encrypted)?;
+    Ok(OfflineFrame::decode(plaintext.as_slice())?)
+}
+
+pub async fn write_encrypted_offline_frame_enc<W: AsyncWrite + Unpin>(
+    writer: &mut W,
+    encoder: &mut D2dEncoder,
+    frame: &OfflineFrame,
+) -> Result<(), TransportError> {
+    let plaintext = frame.encode_to_vec();
+    let encrypted = encoder.encrypt(&plaintext)?;
+    write_raw_frame(writer, &encrypted).await
+}
+
+pub async fn read_encrypted_offline_frame_dec<R: AsyncRead + Unpin>(
+    reader: &mut R,
+    decoder: &mut D2dDecoder,
+) -> Result<OfflineFrame, TransportError> {
+    let encrypted = read_raw_frame(reader).await?;
+    let plaintext = decoder.decrypt(&encrypted)?;
     Ok(OfflineFrame::decode(plaintext.as_slice())?)
 }
