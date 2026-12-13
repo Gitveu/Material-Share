@@ -40,11 +40,14 @@ flutter run -d windows   # или linux / macos
 
 ### 3. Сборка установщиков (`.exe` / `.dmg` / Linux)
 
-- **Windows (единый установщик `.exe` + portable `.zip`):**
+- **Windows (единый portable `.exe`, portable `.zip` и установщик `.exe`):**
   ```powershell
   powershell -ExecutionPolicy Bypass -File scripts/build_windows_installer.ps1
   ```
-  Собирает `rust/target/release/nearby_core.dll`, Flutter Release (`--no-tree-shake-icons`) и упаковывает всё в один файл `dist/QuickShare-Setup-Windows-x64.exe` (установка в `%LOCALAPPDATA%\QuickShare` без прав администратора, ярлыки, автозапуск в трей, пункт ПКМ в Проводнике и штатный деинсталлятор) и `dist/QuickShare-Portable-Windows-x64.zip`. Также доступен Inno Setup скрипт `windows/installer/quick_share.iss`.
+  Собирает `rust/target/release/nearby_core.dll`, Flutter Release (`--no-tree-shake-icons`) и создаёт в `dist/` сразу три сборки:
+  - `dist/QuickShare-Portable-Windows-x64.exe` — один портативный `.exe` без установки и правок реестра (запустил и работает);
+  - `dist/QuickShare-Portable-Windows-x64.zip` — портативный `.zip`-архив;
+  - `dist/QuickShare-Setup-Windows-x64.exe` — установщик в `%LOCALAPPDATA%\QuickShare` (без прав администратора, с ярлыками, автозапуском в трей, пунктом ПКМ в Проводнике и штатным деинсталлятором). Также доступен Inno Setup скрипт `windows/installer/quick_share.iss`.
 - **macOS (`.dmg`):**
   ```bash
   ./scripts/build_macos_dmg.sh

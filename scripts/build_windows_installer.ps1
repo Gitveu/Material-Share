@@ -40,16 +40,20 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $PortableZip = Join-Path $DistDir "QuickShare-Portable-Windows-x64.zip"
 Copy-Item -Path $PayloadZip -Destination $PortableZip -Force
 
-Write-Host "==> 4/4 Compiling single-file QuickShare-Setup-Windows-x64.exe..." -ForegroundColor Cyan
+Write-Host "==> 4/4 Compiling single-file Portable EXE & Setup Installer EXE..." -ForegroundColor Cyan
 & cargo $RustToolchain build --release --manifest-path "$Root\installer\windows\Cargo.toml"
-if ($LASTEXITCODE -ne 0) { throw "Windows installer build failed" }
+if ($LASTEXITCODE -ne 0) { throw "Windows installer/portable build failed" }
 
+$PortableExe = Join-Path $DistDir "QuickShare-Portable-Windows-x64.exe"
 $SetupExe = Join-Path $DistDir "QuickShare-Setup-Windows-x64.exe"
+Copy-Item -Path "$Root\installer\windows\target\release\quick_share_portable.exe" -Destination $PortableExe -Force
 Copy-Item -Path "$Root\installer\windows\target\release\quick_share_installer.exe" -Destination $SetupExe -Force
 
+$portableExeMb = [math]::Round((Get-Item $PortableExe).Length / 1MB, 2)
 $setupMb = [math]::Round((Get-Item $SetupExe).Length / 1MB, 2)
 $zipMb = [math]::Round((Get-Item $PortableZip).Length / 1MB, 2)
 Write-Host ""
 Write-Host "Done!" -ForegroundColor Green
-Write-Host "  Installer EXE : $SetupExe ($setupMb MB)"
+Write-Host "  Portable EXE  : $PortableExe ($portableExeMb MB)"
 Write-Host "  Portable ZIP  : $PortableZip ($zipMb MB)"
+Write-Host "  Installer EXE : $SetupExe ($setupMb MB)"
