@@ -261,7 +261,7 @@ class NearbyController extends ChangeNotifier {
             if (_settings.fastInitiationNotification) {
               DesktopShell.notify(
                 title: 'Устройство рядом хочет поделиться',
-                body: 'Нажмите, чтобы открыть Quick Share и стать видимым',
+                body: 'Нажмите, чтобы открыть Material Share и стать видимым',
                 onClick: DesktopShell.showAndFocus,
               );
             }

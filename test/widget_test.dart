@@ -45,11 +45,11 @@ void main() {
     expect(find.text('Сохранять полученные файлы в'), findsOneWidget);
     expect(find.text('Запускать автоматически при входе'), findsOneWidget);
     expect(find.text('Отправлять данные диагностики'), findsOneWidget);
-    expect(find.text('О приложении Quick Share'), findsOneWidget);
+    expect(find.text('О приложении Material Share'), findsOneWidget);
 
-    // Expand About Quick Share and navigate to History
-    await tester.ensureVisible(find.text('О приложении Quick Share'));
-    await tester.tap(find.text('О приложении Quick Share'));
+    // Expand About Material Share and navigate to History
+    await tester.ensureVisible(find.text('О приложении Material Share'));
+    await tester.tap(find.text('О приложении Material Share'));
     await tester.pumpAndSettle();
     expect(find.text('Войти в аккаунт Google'), findsOneWidget);
 

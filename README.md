@@ -1,6 +1,6 @@
-# Quick Share (Multiplatform)
+# Material Share
 
-Кроссплатформенный (Windows, Linux, macOS) клиент **Quick Share / Nearby Sharing**, реализующий протокол и функциональность Google Quick Share `1.0.2757` на **Rust FFI** (`rust/`) с интерфейсом на **Flutter** и дизайн-системой **`packages/kequi`** (из `Lemonochka/keqdroid`).
+Кроссплатформенный (Windows, Linux, macOS) клиент **Material Share**, реализующий протокол Google Quick Share / Nearby Sharing `1.0.2757` на **Rust FFI** (`rust/`) с интерфейсом на **Flutter** и дизайн-системой **`packages/kequi`** (из `Lemonochka/keqdroid`).
 
 ## Архитектура
 
@@ -45,18 +45,18 @@ flutter run -d windows   # или linux / macos
   powershell -ExecutionPolicy Bypass -File scripts/build_windows_installer.ps1
   ```
   Собирает `rust/target/release/nearby_core.dll`, Flutter Release (`--no-tree-shake-icons`) и создаёт в `dist/`:
-  - `dist/QuickShare-Setup-Windows-x64.exe` — стандартный мастер установки **Inno Setup 6** (`windows/installer/quick_share.iss`, `WizardStyle=modern dynamic`, сжатие LZMA2, выбор языка/папки/задач, опциональная установка для текущего пользователя или всех пользователей, ярлыки, автозапуск в трей, пункт ПКМ в Проводнике и штатный деинсталлятор). Требует установленный Inno Setup 6 (`winget install --id JRSoftware.InnoSetup --scope user`).
-  - `dist/QuickShare-Portable-Windows-x64.zip` — портативный `.zip`-архив (распаковать в любую папку и запускать `nearby_share.exe`).
+  - `dist/MaterialShare-Setup-Windows-x64.exe` — стандартный мастер установки **Inno Setup 6** (`windows/installer/material_share.iss`, `WizardStyle=modern dynamic`, сжатие LZMA2, выбор языка/папки/задач, опциональная установка для текущего пользователя или всех пользователей, ярлыки, автозапуск в трей, пункт ПКМ в Проводнике и штатный деинсталлятор). Требует установленный Inno Setup 6 (`winget install --id JRSoftware.InnoSetup --scope user`).
+  - `dist/MaterialShare-Portable-Windows-x64.zip` — портативный `.zip`-архив (распаковать в любую папку и запускать `material_share.exe`).
 - **macOS (`.dmg`):**
   ```bash
   ./scripts/build_macos_dmg.sh
   ```
-  Встраивает `libnearby_core.dylib` в `Quick Share.app/Contents/Frameworks/`, выполняет ad-hoc `codesign` и создаёт `dist/QuickShare-macOS.dmg`.
+  Встраивает `libnearby_core.dylib` в `Material Share.app/Contents/Frameworks/`, выполняет ad-hoc `codesign` и создаёт `dist/MaterialShare-macOS.dmg`.
 - **Linux (`.tar.gz` + `.desktop`):**
   ```bash
   ./scripts/build_linux_bundle.sh
   ```
-  Создаёт `dist/QuickShare-Linux-x64.tar.gz` с `libnearby_core.so`, иконкой и `install.sh`.
+  Создаёт `dist/MaterialShare-Linux-x64.tar.gz` с `libnearby_core.so`, иконкой и `install.sh`.
 - **GitHub Actions (автосборка релизов):** [release.yml](.github/workflows/release.yml) собирает Windows `.exe` + `.zip`, macOS `.dmg` и Linux `.tar.gz` по тегу `v*` или вручную (`workflow_dispatch`). Для встраивания входа в Google в релизные библиотеки (`.dll`/`.dylib`/`.so`) достаточно добавить в `Settings → Secrets and variables → Actions` секреты `NEARBY_OAUTH_CLIENT_ID` и `NEARBY_OAUTH_CLIENT_SECRET` (при сборке без секретов всё компилируется штатно, локальный обмен работает полностью).
 
 ## Лицензия

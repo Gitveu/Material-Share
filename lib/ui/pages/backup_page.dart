@@ -209,7 +209,7 @@ class BackupPage extends StatelessWidget {
                             borderRadius: BorderRadius.circular(18),
                           ),
                           child: Text(
-                            'Поиск устройств для привязки… Убедитесь, что устройство открыто в Quick Share.',
+                            'Поиск устройств для привязки… Убедитесь, что устройство открыто в режиме обмена.',
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: cs.onSurfaceVariant,
                             ),

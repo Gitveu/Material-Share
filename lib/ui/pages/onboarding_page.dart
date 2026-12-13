@@ -70,7 +70,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Quick Share',
+                            'Material Share',
                             style: theme.textTheme.headlineMedium,
                           ),
                           Text(

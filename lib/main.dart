@@ -117,7 +117,7 @@ class _NearbyAppState extends State<NearbyApp> {
 
             return MaterialApp(
               navigatorKey: _navigatorKey,
-              title: 'Quick Share',
+              title: 'Material Share',
               debugShowCheckedModeBanner: false,
               themeMode: mode,
               theme: lightTheme,

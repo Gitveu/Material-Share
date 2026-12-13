@@ -18,7 +18,7 @@ mkdir -p "$DIST_DIR"
 STAGING_DIR="$(mktemp -d)"
 trap 'rm -rf "$STAGING_DIR"' EXIT
 
-PKG_DIR="$STAGING_DIR/quick-share"
+PKG_DIR="$STAGING_DIR/material-share"
 mkdir -p "$PKG_DIR"
 cp -R "$BUNDLE_DIR"/* "$PKG_DIR/"
 cp "$ROOT_DIR/linux/assets/app_icon.png" "$PKG_DIR/app_icon.png"
@@ -27,35 +27,35 @@ cat > "$PKG_DIR/install.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-INSTALL_DIR="${HOME}/.local/share/quick-share"
+INSTALL_DIR="${HOME}/.local/share/material-share"
 BIN_DIR="${HOME}/.local/bin"
 APP_DIR="${HOME}/.local/share/applications"
 ICON_DIR="${HOME}/.local/share/icons/hicolor/512x512/apps"
 
 mkdir -p "$INSTALL_DIR" "$BIN_DIR" "$APP_DIR" "$ICON_DIR"
 cp -R "$SRC_DIR"/* "$INSTALL_DIR/"
-chmod +x "$INSTALL_DIR/nearby_share"
-ln -sf "$INSTALL_DIR/nearby_share" "$BIN_DIR/quick-share"
-cp "$INSTALL_DIR/app_icon.png" "$ICON_DIR/quick-share.png"
+chmod +x "$INSTALL_DIR/material_share"
+ln -sf "$INSTALL_DIR/material_share" "$BIN_DIR/material-share"
+cp "$INSTALL_DIR/app_icon.png" "$ICON_DIR/material-share.png"
 
-cat > "$APP_DIR/quick-share.desktop" <<DESKTOP
+cat > "$APP_DIR/material-share.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=Quick Share
-Comment=Cross-platform Google Quick Share client
-Exec=${INSTALL_DIR}/nearby_share %F
-Icon=quick-share
+Name=Material Share
+Comment=Cross-platform Quick Share client with Material 3 Expressive UI
+Exec=${INSTALL_DIR}/material_share %F
+Icon=material-share
 Terminal=false
 Categories=Network;Utility;FileTransfer;
 DESKTOP
 
-echo "Quick Share installed to $INSTALL_DIR"
+echo "Material Share installed to $INSTALL_DIR"
 EOF
 chmod +x "$PKG_DIR/install.sh"
 
 echo "==> 3/3 Creating Linux tarball..."
-OUT_TAR="$DIST_DIR/QuickShare-Linux-x64.tar.gz"
-tar -czf "$OUT_TAR" -C "$STAGING_DIR" quick-share
+OUT_TAR="$DIST_DIR/MaterialShare-Linux-x64.tar.gz"
+tar -czf "$OUT_TAR" -C "$STAGING_DIR" material-share
 
 echo ""
 echo "Done! Linux archive created at: $OUT_TAR"

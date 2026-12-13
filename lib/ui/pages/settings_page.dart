@@ -60,7 +60,7 @@ class _SettingsPageState extends State<SettingsPage> {
           autofocus: true,
           maxLength: 64,
           decoration: const InputDecoration(
-            labelText: 'Имя в Quick Share',
+            labelText: 'Имя в Material Share',
           ),
           onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
         ),
@@ -221,7 +221,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         _CleanSettingsTile(
                           title: 'Отправлять данные диагностики',
                           subtitle:
-                              'Помогать улучшать работу Quick Share, собирая данные диагностики',
+                              'Помогать улучшать работу Material Share, собирая данные диагностики',
                           trailing: Switch(
                             value: s.analyticsEnabled,
                             onChanged: (v) => ctrl.updateSettings(
@@ -233,7 +233,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                         ),
                         _CleanSettingsTile(
-                          title: 'О приложении Quick Share',
+                          title: 'О приложении Material Share',
                           subtitle:
                               'Версия ${health?.appVersion ?? '1.0.2757.0'}',
                           trailing: AnimatedRotation(
@@ -340,7 +340,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                   _CleanSettingsTile(
                                     title: 'Контекстное меню Проводника',
                                     subtitle:
-                                        'Добавляет «Отправить через Quick Share» в меню ПКМ для файлов и папок',
+                                        'Добавляет «Отправить через Material Share» в меню ПКМ для файлов и папок',
                                     trailing: Switch(
                                       value: _contextMenuEnabled,
                                       onChanged: _toggleContextMenu,
@@ -404,7 +404,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                 _CleanSettingsTile(
                                   title: 'Динамический цвет системы',
                                   subtitle:
-                                      'Использовать системный акцент Material You вместо стандартной палитры Quick Share',
+                                      'Использовать системный акцент Material You вместо стандартной палитры Material Share',
                                   trailing: Switch(
                                     value: s.useDynamicColor,
                                     onChanged: (v) => ctrl.updateSettings(

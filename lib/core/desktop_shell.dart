@@ -145,7 +145,7 @@ class DesktopShell with WindowListener, TrayListener {
 
   static Future<File> _resolveIpcLockFile() async {
     final dir = await getApplicationSupportDirectory();
-    return File(p.join(dir.path, 'quickshare_ipc.lock'));
+    return File(p.join(dir.path, 'materialshare_ipc.lock'));
   }
 
   static Future<void> initializeWindow({bool startMinimized = false}) async {
@@ -158,7 +158,7 @@ class DesktopShell with WindowListener, TrayListener {
         size: Size(1020, 700),
         minimumSize: Size(720, 520),
         center: true,
-        title: 'Quick Share',
+        title: 'Material Share',
       );
       await windowManager.waitUntilReadyToShow(options, () async {
         if (startMinimized) {
@@ -174,7 +174,7 @@ class DesktopShell with WindowListener, TrayListener {
 
     try {
       await localNotifier.setup(
-        appName: 'Quick Share',
+        appName: 'Material Share',
         shortcutPolicy: ShortcutPolicy.requireCreate,
       );
     } catch (_) {}
@@ -213,10 +213,10 @@ class DesktopShell with WindowListener, TrayListener {
   static Future<void> updateTrayMenu(VisibilityMode visibility) async {
     if (!_isDesktop || !_trayInitialized) return;
     try {
-      await trayManager.setToolTip('Quick Share · ${visibility.label}');
+      await trayManager.setToolTip('Material Share · ${visibility.label}');
       final menu = Menu(
         items: [
-          MenuItem(key: 'show', label: 'Открыть Quick Share'),
+          MenuItem(key: 'show', label: 'Открыть Material Share'),
           MenuItem.separator(),
           MenuItem.checkbox(
             key: 'vis_everyone',
@@ -340,7 +340,7 @@ class DesktopShell with WindowListener, TrayListener {
             'add',
             regKey,
             '/v',
-            'QuickShare',
+            'MaterialShare',
             '/t',
             'REG_SZ',
             '/d',
@@ -353,7 +353,7 @@ class DesktopShell with WindowListener, TrayListener {
             'delete',
             regKey,
             '/v',
-            'QuickShare',
+            'MaterialShare',
             '/f',
           ]);
           return true;
@@ -362,14 +362,14 @@ class DesktopShell with WindowListener, TrayListener {
         final home = Platform.environment['HOME'];
         if (home == null || home.isEmpty) return false;
         final desktopFile = File(
-          p.join(home, '.config', 'autostart', 'quick-share.desktop'),
+          p.join(home, '.config', 'autostart', 'material-share.desktop'),
         );
         if (enabled) {
           await desktopFile.parent.create(recursive: true);
           await desktopFile.writeAsString(
             '[Desktop Entry]\n'
             'Type=Application\n'
-            'Name=Quick Share\n'
+            'Name=Material Share\n'
             'Exec="$exe" --minimized\n'
             'X-GNOME-Autostart-enabled=true\n',
           );
@@ -381,7 +381,7 @@ class DesktopShell with WindowListener, TrayListener {
         final home = Platform.environment['HOME'];
         if (home == null || home.isEmpty) return false;
         final plist = File(
-          p.join(home, 'Library', 'LaunchAgents', 'dev.nearby.quickshare.plist'),
+          p.join(home, 'Library', 'LaunchAgents', 'dev.materialshare.app.plist'),
         );
         if (enabled) {
           await plist.parent.create(recursive: true);
@@ -391,7 +391,7 @@ class DesktopShell with WindowListener, TrayListener {
             '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
             '<plist version="1.0">\n'
             '<dict>\n'
-            '  <key>Label</key><string>dev.nearby.quickshare</string>\n'
+            '  <key>Label</key><string>dev.materialshare.app</string>\n'
             '  <key>ProgramArguments</key>\n'
             '  <array><string>$exe</string><string>--minimized</string></array>\n'
             '  <key>RunAtLoad</key><true/>\n'
@@ -407,13 +407,13 @@ class DesktopShell with WindowListener, TrayListener {
     return false;
   }
 
-  /// Checks whether Windows Explorer context menu ("Отправить через Quick Share") is registered.
+  /// Checks whether Windows Explorer context menu ("Отправить через Material Share") is registered.
   static Future<bool> isWindowsContextMenuEnabled() async {
     if (!Platform.isWindows || !_windowInitialized) return false;
     try {
       final res = await Process.run('reg', [
         'query',
-        r'HKCU\Software\Classes\*\shell\QuickShare',
+        r'HKCU\Software\Classes\*\shell\MaterialShare',
       ]);
       return res.exitCode == 0;
     } catch (_) {
@@ -426,8 +426,8 @@ class DesktopShell with WindowListener, TrayListener {
     if (!Platform.isWindows || !_windowInitialized) return false;
     final exe = Platform.resolvedExecutable;
     const roots = [
-      r'HKCU\Software\Classes\*\shell\QuickShare',
-      r'HKCU\Software\Classes\Directory\shell\QuickShare',
+      r'HKCU\Software\Classes\*\shell\MaterialShare',
+      r'HKCU\Software\Classes\Directory\shell\MaterialShare',
     ];
     try {
       for (final root in roots) {
@@ -437,7 +437,7 @@ class DesktopShell with WindowListener, TrayListener {
             root,
             '/ve',
             '/d',
-            'Отправить через Quick Share',
+            'Отправить через Material Share',
             '/f',
           ]);
           await Process.run('reg', [

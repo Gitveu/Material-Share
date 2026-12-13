@@ -53,7 +53,7 @@ $DistDir = Join-Path $Root "dist"
 New-Item -ItemType Directory -Path $DistDir -Force | Out-Null
 
 Write-Host "==> 3/4 Packing portable ZIP archive..." -ForegroundColor Cyan
-$PortableZip = Join-Path $DistDir "QuickShare-Portable-Windows-x64.zip"
+$PortableZip = Join-Path $DistDir "MaterialShare-Portable-Windows-x64.zip"
 if (Test-Path $PortableZip) { Remove-Item $PortableZip -Force }
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -64,12 +64,12 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
     $false
 )
 
-Write-Host "==> 4/4 Compiling Inno Setup installer (QuickShare-Setup-Windows-x64.exe)..." -ForegroundColor Cyan
+Write-Host "==> 4/4 Compiling Inno Setup installer (MaterialShare-Setup-Windows-x64.exe)..." -ForegroundColor Cyan
 $Iscc = Find-ISCC
-& $Iscc "$Root\windows\installer\quick_share.iss"
+& $Iscc "$Root\windows\installer\material_share.iss"
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup build failed" }
 
-$SetupExe = Join-Path $DistDir "QuickShare-Setup-Windows-x64.exe"
+$SetupExe = Join-Path $DistDir "MaterialShare-Setup-Windows-x64.exe"
 $setupMb = [math]::Round((Get-Item $SetupExe).Length / 1MB, 2)
 $zipMb = [math]::Round((Get-Item $PortableZip).Length / 1MB, 2)
 Write-Host ""

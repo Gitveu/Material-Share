@@ -1320,7 +1320,7 @@ class _SharePageState extends State<SharePage> {
                 const ShapeLoadingIndicator(size: 38),
                 const SizedBox(height: 14),
                 Text(
-                  'Поиск устройств Quick Share поблизости…',
+                  'Поиск устройств поблизости…',
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w600,
                   ),

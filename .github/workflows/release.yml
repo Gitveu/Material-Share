@@ -45,18 +45,19 @@ jobs:
             choco install innosetup -y --no-progress
           }
 
-      - name: Run Rust tests & clippy
+      - name: Run Rust tests, clippy & release build
         shell: pwsh
         run: |
           cargo test --manifest-path rust/Cargo.toml
           cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
+          cargo build --release --manifest-path rust/Cargo.toml
 
       - name: Run Flutter analyze & tests
         shell: pwsh
         run: |
           flutter pub get
           flutter analyze lib test
-          flutter test
+          flutter test -j 1
 
       - name: Build Windows Installer (.exe) & Portable (.zip)
         shell: pwsh
@@ -67,8 +68,8 @@ jobs:
         with:
           name: windows-x64
           path: |
-            dist/QuickShare-Setup-Windows-x64.exe
-            dist/QuickShare-Portable-Windows-x64.zip
+            dist/MaterialShare-Setup-Windows-x64.exe
+            dist/MaterialShare-Portable-Windows-x64.zip
           if-no-files-found: error
 
   build-macos:
@@ -113,7 +114,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: macos-dmg
-          path: dist/QuickShare-macOS.dmg
+          path: dist/MaterialShare-macOS.dmg
           if-no-files-found: error
 
   build-linux:
@@ -166,7 +167,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: linux-x64
-          path: dist/QuickShare-Linux-x64.tar.gz
+          path: dist/MaterialShare-Linux-x64.tar.gz
           if-no-files-found: error
 
   publish-release:
@@ -188,7 +189,7 @@ jobs:
         with:
           generate_release_notes: true
           files: |
-            release-assets/QuickShare-Setup-Windows-x64.exe
-            release-assets/QuickShare-Portable-Windows-x64.zip
-            release-assets/QuickShare-macOS.dmg
-            release-assets/QuickShare-Linux-x64.tar.gz
+            release-assets/MaterialShare-Setup-Windows-x64.exe
+            release-assets/MaterialShare-Portable-Windows-x64.zip
+            release-assets/MaterialShare-macOS.dmg
+            release-assets/MaterialShare-Linux-x64.tar.gz
