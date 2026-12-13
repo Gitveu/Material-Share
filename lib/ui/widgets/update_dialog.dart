@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:kequi/kequi.dart';
 
 import '../../core/app_strings.dart';
-import '../../core/models.dart';
 import '../../core/nearby_controller.dart';
 import '../../core/update_service.dart';
 
@@ -65,10 +64,10 @@ class _UpdateDialogState extends State<UpdateDialog> {
     if (_applying) return tr.updateInstalling;
     if (_total > 0) {
       final pct = (_progress * 100).toInt();
-      return '$pct% · ${formatBytes(_received)} / ${formatBytes(_total)}';
+      return '$pct% · ${tr.formatBytes(_received)} / ${tr.formatBytes(_total)}';
     }
     if (_received > 0) {
-      return '${tr.updateDownloading} · ${formatBytes(_received)}';
+      return '${tr.updateDownloading} · ${tr.formatBytes(_received)}';
     }
     return tr.updateDownloading;
   }
@@ -109,12 +108,13 @@ class _UpdateDialogState extends State<UpdateDialog> {
         _downloading = false;
         _applying = false;
       });
+      final tr = AppStrings.of(context);
       LiquidToast.show(
         LiquidToast(
           icon: Icons.error_outline_rounded,
           color: Theme.of(context).colorScheme.error,
           ink: Theme.of(context).colorScheme.onError,
-          message: Text('Ошибка обновления: $e'),
+          message: Text(tr.updateErrorMsg(e)),
         ),
       );
     }

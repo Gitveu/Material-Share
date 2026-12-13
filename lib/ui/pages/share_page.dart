@@ -401,8 +401,8 @@ class _SharePageState extends State<SharePage> {
                   color: AppTheme.orange(context),
                   icon: Icons.warning_amber_rounded,
                   outlined: true,
-                  text:
-                      'Режим предпросмотра UI: нативное Rust-ядро не загружено (${ctrl.nativeLoadError ?? 'nearby_core'}).',
+                  text: AppStrings.of(context)
+                      .uiPreviewBanner(ctrl.nativeLoadError ?? 'nearby_core'),
                 ),
               ),
             if (health != null && health.lanDisabled)
@@ -414,7 +414,23 @@ class _SharePageState extends State<SharePage> {
                   outlined: true,
                   text: AppStrings.of(context).lanDisabledBanner,
                   action: TextButton(
-                    onPressed: () => DesktopShell.openSystemSettings('network'),
+                    onPressed: () async {
+                      final tr = AppStrings.of(context);
+                      final ok =
+                          await DesktopShell.openSystemSettings('network');
+                      if (!ok) {
+                        final deName = Platform.isLinux
+                            ? DesktopShell.detectLinuxDesktopEnvironment()
+                                .displayName
+                            : Platform.operatingSystem;
+                        LiquidToast.show(
+                          LiquidToast(
+                            icon: Icons.info_outline_rounded,
+                            message: Text(tr.osSettingsUnavailable(deName)),
+                          ),
+                        );
+                      }
+                    },
                     child: Text(AppStrings.of(context).osNetworkSettingsTitle),
                   ),
                 ),
@@ -684,6 +700,7 @@ class _SharePageState extends State<SharePage> {
   }
 
   String _stagedSummaryLabel(NearbyController ctrl) {
+    final tr = AppStrings.forMode(ctrl.settings.localeMode);
     final parts = <String>[];
     if (ctrl.stagedFiles.isNotEmpty) {
       var totalBytes = 0;
@@ -695,13 +712,17 @@ class _SharePageState extends State<SharePage> {
           }
         } catch (_) {}
       }
-      final countLabel = '${ctrl.stagedFiles.length} влож.';
+      final countLabel = tr.attachmentsCountShort(ctrl.stagedFiles.length);
       parts.add(
-        totalBytes > 0 ? '$countLabel · ${formatBytes(totalBytes)}' : countLabel,
+        totalBytes > 0
+            ? '$countLabel · ${tr.formatBytes(totalBytes)}'
+            : countLabel,
       );
     }
     if (ctrl.stagedTextBody != null) {
-      parts.add(ctrl.stagedTextType == TextType.url ? 'ссылка' : 'текст');
+      parts.add(
+        ctrl.stagedTextType == TextType.url ? tr.linkLabel : tr.textWordLower,
+      );
     }
     if (ctrl.stagedWifiSsid != null) {
       parts.add('Wi-Fi');
@@ -716,6 +737,7 @@ class _SharePageState extends State<SharePage> {
   ) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tr = AppStrings.of(context);
     final destDir = item.destinationDirectory;
     final firstUrl = item.attachments
         .where((a) =>
@@ -777,7 +799,7 @@ class _SharePageState extends State<SharePage> {
               ),
               const SizedBox(height: 6),
               Text(
-                '${AppStrings.of(context).attachmentsCount(item.attachments.length)} · ${formatBytes(item.totalBytes)}',
+                '${tr.attachmentsCount(item.attachments.length)} · ${tr.formatBytes(item.totalBytes)}',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: cs.onSurfaceVariant,
                   fontFeatures: const [FontFeature.tabularFigures()],
@@ -823,7 +845,7 @@ class _SharePageState extends State<SharePage> {
                             if (att.size > 0) ...[
                               const SizedBox(width: 8),
                               Text(
-                                formatBytes(att.size),
+                                tr.formatBytes(att.size),
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   color: cs.onSurfaceVariant,
                                   fontFeatures: const [
@@ -843,7 +865,7 @@ class _SharePageState extends State<SharePage> {
                           vertical: 8,
                         ),
                         child: Text(
-                          'И ещё $remainingCount…',
+                          tr.andMoreCount(remainingCount),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: cs.onSurfaceVariant,
                           ),
@@ -1130,11 +1152,13 @@ class _SharePageState extends State<SharePage> {
     );
   }
 
-  String? _fileSubtitle(String path) {
+  String? _fileSubtitle(AppStrings tr, String path) {
     try {
       final stat = FileStat.statSync(path);
-      if (stat.type == FileSystemEntityType.directory) return 'Папка';
-      if (stat.type == FileSystemEntityType.file) return formatBytes(stat.size);
+      if (stat.type == FileSystemEntityType.directory) return tr.folderLabel;
+      if (stat.type == FileSystemEntityType.file) {
+        return tr.formatBytes(stat.size);
+      }
     } catch (_) {}
     return null;
   }
@@ -1142,6 +1166,7 @@ class _SharePageState extends State<SharePage> {
   Widget _buildStagedItemsList(BuildContext context, NearbyController ctrl) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tr = AppStrings.of(context);
 
     return ExpressiveGroup(
       outerCorner: 16,
@@ -1166,7 +1191,7 @@ class _SharePageState extends State<SharePage> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      if (_fileSubtitle(path) case final sub?)
+                      if (_fileSubtitle(tr, path) case final sub?)
                         Text(
                           sub,
                           style: theme.textTheme.bodySmall?.copyWith(
@@ -1178,7 +1203,7 @@ class _SharePageState extends State<SharePage> {
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Убрать',
+                  tooltip: tr.removeTooltip,
                   icon: const Icon(Icons.close_rounded, size: 18),
                   onPressed: () => ctrl.removeFile(path),
                 ),
@@ -1201,14 +1226,14 @@ class _SharePageState extends State<SharePage> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    ctrl.stagedTextTitle ?? 'Текст',
+                    ctrl.stagedTextTitle ?? tr.textLabel,
                     style: theme.textTheme.bodyMedium,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Убрать',
+                  tooltip: tr.removeTooltip,
                   icon: const Icon(Icons.close_rounded, size: 18),
                   onPressed: ctrl.clearStagedText,
                 ),
@@ -1232,7 +1257,7 @@ class _SharePageState extends State<SharePage> {
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Убрать',
+                  tooltip: tr.removeTooltip,
                   icon: const Icon(Icons.close_rounded, size: 18),
                   onPressed: ctrl.clearStagedWifi,
                 ),
@@ -1744,7 +1769,7 @@ class _ActiveTransferTile extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${formatBytes(meta.transferredBytes)} / ${formatBytes(meta.totalBytes)} · ${formatSpeed(meta.transferSpeed)} · ${formatEta(meta.estimatedTimeRemaining)}',
+                      '${tr.formatBytes(meta.transferredBytes)} / ${tr.formatBytes(meta.totalBytes)} · ${tr.formatSpeed(meta.transferSpeed)} · ${tr.formatEta(meta.estimatedTimeRemaining)}',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: cs.onSurfaceVariant,
                         fontFeatures: const [FontFeature.tabularFigures()],

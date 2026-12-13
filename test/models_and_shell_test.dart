@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nearby_share/core/app_strings.dart';
 import 'package:nearby_share/core/desktop_shell.dart';
 import 'package:nearby_share/core/models.dart';
 import 'package:nearby_share/core/update_service.dart';
@@ -83,12 +84,17 @@ void main() {
       expect(wifi.hiddenSsid, isTrue);
     });
 
-    test('formatBytes formats B, KB, MB, and GB accurately', () {
-      expect(formatBytes(0), '0 Б');
-      expect(formatBytes(512), '512 Б');
-      expect(formatBytes(1024), '1.0 КБ');
-      expect(formatBytes(5 * 1024 * 1024), '5.0 МБ');
-      expect(formatBytes(2 * 1024 * 1024 * 1024), '2.00 ГБ');
+    test('formatBytes formats B, KB, MB, and GB in EN and RU', () {
+      expect(formatBytes(0), '0 B');
+      expect(formatBytes(512), '512 B');
+      expect(formatBytes(1024), '1.0 KB');
+      expect(formatBytes(5 * 1024 * 1024), '5.0 MB');
+      expect(formatBytes(2 * 1024 * 1024 * 1024), '2.00 GB');
+
+      final ru = AppStrings.forMode('ru');
+      expect(ru.formatBytes(512), '512 Б');
+      expect(ru.formatBytes(1024), '1.0 КБ');
+      expect(ru.formatBytes(5 * 1024 * 1024), '5.0 МБ');
     });
 
     test('UpdateService targets Material-Share repo and compares v1.0 tags', () {
@@ -119,6 +125,59 @@ void main() {
       final res2 = DesktopShell.parseLaunchArgs(['/minimized']);
       expect(res2.minimized, isTrue);
       expect(res2.paths, isEmpty);
+    });
+  });
+
+  group('Linux DE detection & settings commands', () {
+    test('detects KDE, GNOME, Hyprland, and Unsupported accurately', () {
+      expect(
+        DesktopShell.detectLinuxDesktopEnvironment({'XDG_CURRENT_DESKTOP': 'KDE'}),
+        LinuxDesktopEnvironment.kde,
+      );
+      expect(
+        DesktopShell.detectLinuxDesktopEnvironment({'KDE_FULL_SESSION': 'true'}),
+        LinuxDesktopEnvironment.kde,
+      );
+      expect(
+        DesktopShell.detectLinuxDesktopEnvironment({'XDG_CURRENT_DESKTOP': 'ubuntu:GNOME'}),
+        LinuxDesktopEnvironment.gnome,
+      );
+      expect(
+        DesktopShell.detectLinuxDesktopEnvironment({'XDG_CURRENT_DESKTOP': 'Hyprland'}),
+        LinuxDesktopEnvironment.hyprland,
+      );
+      expect(
+        DesktopShell.detectLinuxDesktopEnvironment({'HYPRLAND_INSTANCE_SIGNATURE': 'abc'}),
+        LinuxDesktopEnvironment.hyprland,
+      );
+      expect(
+        DesktopShell.detectLinuxDesktopEnvironment({'XDG_CURRENT_DESKTOP': 'XFCE'}),
+        LinuxDesktopEnvironment.unsupported,
+      );
+      expect(
+        DesktopShell.detectLinuxDesktopEnvironment({}),
+        LinuxDesktopEnvironment.unsupported,
+      );
+    });
+
+    test('returns DE-appropriate network settings commands', () {
+      final kdeNet = DesktopShell.linuxSettingsCommands(
+        LinuxDesktopEnvironment.kde,
+        'network',
+      );
+      expect(kdeNet.first, ['systemsettings', 'kcm_networkmanagement']);
+
+      final gnomeNet = DesktopShell.linuxSettingsCommands(
+        LinuxDesktopEnvironment.gnome,
+        'network',
+      );
+      expect(gnomeNet.first, ['gnome-control-center', 'wifi']);
+
+      final hyprNet = DesktopShell.linuxSettingsCommands(
+        LinuxDesktopEnvironment.hyprland,
+        'network',
+      );
+      expect(hyprNet.first, ['nm-connection-editor']);
     });
   });
 }

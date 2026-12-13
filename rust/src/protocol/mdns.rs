@@ -5,7 +5,7 @@ use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 
 use crate::{
-    diagnostics::{get_local_lan_ipv4s, get_virtual_interface_ips},
+    diagnostics::{get_all_local_ips, get_local_lan_ipv4s, get_virtual_interface_ips},
     protocol::endpoint_info::{EndpointInfo, MDNS_SERVICE_TYPE},
 };
 
@@ -32,6 +32,11 @@ impl MdnsManager {
     pub fn new(local_endpoint_id: String) -> Self {
         let daemon = match ServiceDaemon::new() {
             Ok(d) => {
+                // Quick Share / Nearby Sharing mDNS runs over IPv4 multicast (224.0.0.251:5353).
+                // Disabling IPv6 avoids broken link-local multicast resolution on Linux/Arch.
+                if let Err(e) = d.disable_interface(IfKind::IPv6) {
+                    debug!("could not disable IPv6 mDNS interface: {e}");
+                }
                 // Exclude virtual adapters (VMware/VirtualBox/Hyper-V/WSL/VPN) so mDNS
                 // broadcasts go over the real LAN/Wi-Fi NIC and advertise reachable IPs.
                 for vip in get_virtual_interface_ips() {
@@ -77,14 +82,16 @@ impl MdnsManager {
             .chars()
             .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
             .collect();
-        let host_name = format!(
-            "{}.local.",
-            if host_clean.is_empty() {
-                "nearby-host"
-            } else {
-                &host_clean
-            }
-        );
+        // Use an instance-scoped `.local.` hostname so we never conflict with
+        // system mDNS responders (`avahi-daemon` / `systemd-resolved` on Linux
+        // or Windows mDNS responder) that already own `<hostname>.local.`.
+        let eid_slug = endpoint_info.endpoint_id.to_ascii_lowercase();
+        let host_prefix = if host_clean.is_empty() {
+            "nearby"
+        } else {
+            &host_clean
+        };
+        let host_name = format!("ms-{host_prefix}-{eid_slug}.local.");
 
         let mut properties = HashMap::new();
         properties.insert("n".to_string(), txt_n);
@@ -155,9 +162,7 @@ impl MdnsManager {
                     match event {
                         ServiceEvent::ServiceResolved(info) => {
                             let fullname = info.get_fullname().to_string();
-                            let instance_name = fullname
-                                .strip_suffix(&format!(".{MDNS_SERVICE_TYPE}"))
-                                .unwrap_or(&fullname);
+                            let instance_name = extract_instance_name(&fullname);
                             let Some(txt_n) = info.get_property_val_str("n") else {
                                 continue;
                             };
@@ -168,12 +173,30 @@ impl MdnsManager {
                             if ep_info.endpoint_id == local_eid {
                                 continue;
                             }
-                            let ip = info
+                            let service_ips: Vec<IpAddr> = info
                                 .get_addresses_v4()
                                 .into_iter()
-                                .next()
                                 .map(|v4| IpAddr::V4(*v4))
-                                .or_else(|| info.get_addresses().iter().copied().next());
+                                .chain(info.get_addresses().iter().copied())
+                                .collect();
+                            let local_ips = get_all_local_ips();
+                            if is_self_host_addresses(&service_ips, &local_ips) {
+                                debug!(
+                                    "ignoring self-hosted mDNS peer {} ({:?})",
+                                    ep_info.endpoint_id, service_ips
+                                );
+                                continue;
+                            }
+                            let ip = service_ips
+                                .iter()
+                                .copied()
+                                .find(|a| a.is_ipv4() && !a.is_loopback() && !local_ips.contains(a))
+                                .or_else(|| {
+                                    service_ips
+                                        .iter()
+                                        .copied()
+                                        .find(|a| !a.is_loopback() && !local_ips.contains(a))
+                                });
                             if let Some(ip) = ip {
                                 if tx
                                     .send(MdnsDiscoveryEvent::Resolved {
@@ -215,5 +238,61 @@ impl Drop for MdnsManager {
         if let Some(daemon) = self.daemon.take() {
             let _ = daemon.shutdown();
         }
+    }
+}
+
+/// Extracts the base64url mDNS instance label regardless of DNS service-type casing
+/// (e.g. `_FC9F5ED42C8A._tcp.local.` vs `_fc9f5ed42c8a._tcp.local.`).
+pub fn extract_instance_name(fullname: &str) -> &str {
+    fullname.split('.').next().unwrap_or(fullname)
+}
+
+/// Returns `true` when every advertised IP belongs to this machine or loopback
+/// (filters out official Google Quick Share or a second local instance on the same host).
+pub fn is_self_host_addresses(service_ips: &[IpAddr], local_ips: &[IpAddr]) -> bool {
+    if service_ips.is_empty() {
+        return false;
+    }
+    service_ips
+        .iter()
+        .all(|ip| ip.is_loopback() || local_ips.contains(ip))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::Ipv4Addr;
+
+    use super::*;
+
+    #[test]
+    fn extract_instance_name_is_case_insensitive_for_service_type() {
+        assert_eq!(
+            extract_instance_name("IzNRSlH8n14AAA._FC9F5ED42C8A._tcp.local."),
+            "IzNRSlH8n14AAA"
+        );
+        assert_eq!(
+            extract_instance_name("IzNRSlH8n14AAA._fc9f5ed42c8a._tcp.local."),
+            "IzNRSlH8n14AAA"
+        );
+    }
+
+    #[test]
+    fn self_host_filter_blocks_same_pc_quick_share_and_allows_remote_peers() {
+        let local = vec![
+            IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)),
+            IpAddr::V4(Ipv4Addr::new(192, 168, 10, 50)),
+        ];
+        assert!(is_self_host_addresses(
+            &[IpAddr::V4(Ipv4Addr::new(192, 168, 10, 50))],
+            &local
+        ));
+        assert!(is_self_host_addresses(
+            &[IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1))],
+            &local
+        ));
+        assert!(!is_self_host_addresses(
+            &[IpAddr::V4(Ipv4Addr::new(192, 168, 10, 191))],
+            &local
+        ));
     }
 }

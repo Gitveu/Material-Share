@@ -12,7 +12,7 @@ import 'models.dart';
 import 'release_signature.dart';
 
 /// Current Material Share version (kept in sync with `pubspec.yaml` and `material_share.iss`).
-const String currentAppVersion = '1.0.0';
+const String currentAppVersion = '1.0.1';
 
 class UpdateInfo {
   const UpdateInfo({
@@ -287,23 +287,23 @@ class UpdateService {
 
       if (resp.statusCode == 404) {
         throw const UpdateCheckException(
-          'Релизы пока не опубликованы или репозиторий приватный',
+          'No releases published yet or repository is private',
         );
       }
       if (resp.statusCode == 403 || resp.statusCode == 429) {
         throw const UpdateCheckException(
-          'Превышен лимит запросов GitHub API. Попробуйте позже',
+          'GitHub API rate limit exceeded. Try again later',
         );
       }
       if (resp.statusCode != 200) {
         throw UpdateCheckException(
-          'GitHub API вернул код ${resp.statusCode}',
+          'GitHub API returned HTTP ${resp.statusCode}',
         );
       }
 
       final decoded = jsonDecode(body);
       if (decoded is! Map<String, dynamic>) {
-        throw const UpdateCheckException('Некорректный ответ GitHub API');
+        throw const UpdateCheckException('Invalid GitHub API response');
       }
 
       final tag = (decoded['tag_name'] as String? ?? '').trim();
@@ -344,7 +344,7 @@ class UpdateService {
     } on UpdateCheckException {
       rethrow;
     } catch (e) {
-      throw UpdateCheckException('Не удалось проверить обновления: $e');
+      throw UpdateCheckException('Failed to check for updates: $e');
     } finally {
       client.close(force: true);
     }
@@ -375,7 +375,7 @@ class UpdateService {
         sigUrl == null ||
         sigUrl.isEmpty) {
       throw const UpdateCheckException(
-        'В релизе отсутствует цифровая подпись SHA256SUMS.sig — установка отклонена.',
+        'Release is missing SHA256SUMS.sig signature — installation rejected.',
       );
     }
 
@@ -384,7 +384,7 @@ class UpdateService {
     final sigValid = await ReleaseSignature.verify(sumsBytes, sigText);
     if (!sigValid) {
       throw const UpdateCheckException(
-        'Подпись SHA256SUMS не прошла проверку ключом Material Share — установка отклонена.',
+        'SHA256SUMS signature verification failed — installation rejected.',
       );
     }
 
@@ -394,7 +394,7 @@ class UpdateService {
     );
     if (expectedSha256 == null) {
       throw UpdateCheckException(
-        'Файл $fileName отсутствует в подписанном SHA256SUMS.',
+        'File $fileName is missing from signed SHA256SUMS.',
       );
     }
 
@@ -422,7 +422,7 @@ class UpdateService {
         await destFile.delete();
       } catch (_) {}
       throw const UpdateCheckException(
-        'Контрольная сумма SHA-256 скачанного файла не совпадает — файл удалён.',
+        'Downloaded file SHA-256 checksum mismatch — file removed.',
       );
     }
 
@@ -473,7 +473,7 @@ class UpdateService {
       final resp = await req.close().timeout(const Duration(seconds: 20));
       if (resp.statusCode != 200) {
         throw UpdateCheckException(
-          'Не удалось загрузить файл подписи (HTTP ${resp.statusCode})',
+          'Failed to download signature file (HTTP ${resp.statusCode})',
         );
       }
       final chunks = <int>[];
@@ -503,7 +503,7 @@ class UpdateService {
       final resp = await req.close();
       if (resp.statusCode != 200) {
         throw UpdateCheckException(
-          'Не удалось скачать обновление (HTTP ${resp.statusCode})',
+          'Failed to download update (HTTP ${resp.statusCode})',
         );
       }
 

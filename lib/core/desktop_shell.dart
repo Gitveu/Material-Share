@@ -16,6 +16,21 @@ import 'package:window_manager/window_manager.dart';
 import 'app_strings.dart';
 import 'models.dart';
 
+/// Detected Linux Desktop Environment for native settings & file-manager integration.
+enum LinuxDesktopEnvironment {
+  kde,
+  gnome,
+  hyprland,
+  unsupported;
+
+  String get displayName => switch (this) {
+        LinuxDesktopEnvironment.kde => 'KDE Plasma',
+        LinuxDesktopEnvironment.gnome => 'GNOME',
+        LinuxDesktopEnvironment.hyprland => 'Hyprland',
+        LinuxDesktopEnvironment.unsupported => 'Unsupported',
+      };
+}
+
 /// Cross-platform desktop shell (Windows, Linux, macOS):
 /// - Window lifecycle & minimize-to-tray (`window_manager` + `tray_manager`)
 /// - OS autostart (`HKCU\Run`, XDG autostart `.desktop`, macOS `LaunchAgents`)
@@ -211,7 +226,7 @@ class DesktopShell {
           requestBadgePermission: false,
         ),
         linux: LinuxInitializationSettings(
-          defaultActionName: 'Открыть Material Share',
+          defaultActionName: 'Open Material Share',
         ),
         windows: WindowsInitializationSettings(
           appName: 'Material Share',
@@ -646,7 +661,9 @@ class DesktopShell {
             root,
             '/ve',
             '/d',
-            'Отправить через Material Share',
+            AppStrings.forMode(_localeMode).isRu
+                ? 'Отправить через Material Share'
+                : 'Send with Material Share',
             '/f',
           ]);
           await Process.run('reg', [
@@ -706,6 +723,171 @@ class DesktopShell {
     } catch (_) {}
   }
 
+  /// Detects the active Linux desktop environment (`KDE`, `GNOME`, `Hyprland`, or `Unsupported`).
+  static LinuxDesktopEnvironment detectLinuxDesktopEnvironment([
+    Map<String, String>? env,
+  ]) {
+    final map = env ?? Platform.environment;
+    final xdg = (map['XDG_CURRENT_DESKTOP'] ?? '').toLowerCase();
+    final session = (map['DESKTOP_SESSION'] ?? '').toLowerCase();
+    final combined = '$xdg $session';
+    if (combined.contains('kde') ||
+        combined.contains('plasma') ||
+        map.containsKey('KDE_FULL_SESSION')) {
+      return LinuxDesktopEnvironment.kde;
+    }
+    if (combined.contains('gnome') ||
+        combined.contains('ubuntu') ||
+        combined.contains('pantheon') ||
+        combined.contains('cinnamon')) {
+      return LinuxDesktopEnvironment.gnome;
+    }
+    if (combined.contains('hyprland') ||
+        map.containsKey('HYPRLAND_INSTANCE_SIGNATURE')) {
+      return LinuxDesktopEnvironment.hyprland;
+    }
+    return LinuxDesktopEnvironment.unsupported;
+  }
+
+  /// Ordered candidate commands to open OS settings for a given Linux DE and section.
+  static List<List<String>> linuxSettingsCommands(
+    LinuxDesktopEnvironment de,
+    String section,
+  ) {
+    return switch (de) {
+      LinuxDesktopEnvironment.kde => switch (section) {
+          'network' => const [
+              ['systemsettings', 'kcm_networkmanagement'],
+              ['kcmshell6', 'kcm_networkmanagement'],
+              ['kcmshell5', 'kcm_networkmanagement'],
+              ['nm-connection-editor'],
+            ],
+          'bluetooth' => const [
+              ['systemsettings', 'kcm_bluetooth'],
+              ['kcmshell6', 'kcm_bluetooth'],
+              ['kcmshell5', 'kcm_bluetooth'],
+              ['blueman-manager'],
+            ],
+          'notifications' => const [
+              ['systemsettings', 'kcm_notifications'],
+              ['kcmshell6', 'kcm_notifications'],
+              ['kcmshell5', 'kcm_notifications'],
+            ],
+          'firewall' => const [
+              ['systemsettings', 'kcm_firewall'],
+              ['kcmshell6', 'kcm_firewall'],
+              ['kcmshell5', 'kcm_firewall'],
+              ['gufw'],
+            ],
+          _ => const [
+              ['systemsettings'],
+              ['systemsettings5'],
+            ],
+        },
+      LinuxDesktopEnvironment.gnome => switch (section) {
+          'network' => const [
+              ['gnome-control-center', 'wifi'],
+              ['gnome-control-center', 'network'],
+              ['nm-connection-editor'],
+            ],
+          'bluetooth' => const [
+              ['gnome-control-center', 'bluetooth'],
+              ['blueman-manager'],
+            ],
+          'notifications' => const [
+              ['gnome-control-center', 'notifications'],
+            ],
+          'firewall' => const [
+              ['gufw'],
+              ['gnome-control-center', 'network'],
+            ],
+          _ => const [
+              ['gnome-control-center'],
+            ],
+        },
+      LinuxDesktopEnvironment.hyprland => switch (section) {
+          'network' => const [
+              ['nm-connection-editor'],
+              ['iwgtk'],
+              ['nmgui'],
+              ['systemsettings', 'kcm_networkmanagement'],
+              ['gnome-control-center', 'network'],
+            ],
+          'bluetooth' => const [
+              ['blueman-manager'],
+              ['overskride'],
+              ['blueberry'],
+              ['systemsettings', 'kcm_bluetooth'],
+              ['gnome-control-center', 'bluetooth'],
+            ],
+          'notifications' => const [
+              ['swaync-client', '-t', '-sw'],
+              ['systemsettings', 'kcm_notifications'],
+              ['gnome-control-center', 'notifications'],
+            ],
+          'firewall' => const [
+              ['gufw'],
+            ],
+          _ => const [
+              ['nwg-look'],
+              ['nm-connection-editor'],
+            ],
+        },
+      LinuxDesktopEnvironment.unsupported => switch (section) {
+          'network' => const [
+              ['nm-connection-editor'],
+              ['iwgtk'],
+              ['systemsettings', 'kcm_networkmanagement'],
+              ['gnome-control-center', 'network'],
+            ],
+          'bluetooth' => const [
+              ['blueman-manager'],
+              ['overskride'],
+              ['systemsettings', 'kcm_bluetooth'],
+              ['gnome-control-center', 'bluetooth'],
+            ],
+          'notifications' => const [
+              ['systemsettings', 'kcm_notifications'],
+              ['gnome-control-center', 'notifications'],
+            ],
+          'firewall' => const [
+              ['gufw'],
+            ],
+          _ => const [
+              ['systemsettings'],
+              ['gnome-control-center'],
+            ],
+        },
+    };
+  }
+
+  static Future<bool> _commandExists(String binary) async {
+    try {
+      final res = await Process.run('which', [binary]);
+      return res.exitCode == 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> _tryStartFirstAvailable(
+    List<List<String>> candidates,
+  ) async {
+    for (final cmd in candidates) {
+      if (cmd.isEmpty) continue;
+      if (!await _commandExists(cmd.first)) continue;
+      try {
+        await Process.start(
+          cmd.first,
+          cmd.sublist(1),
+          mode: ProcessStartMode.detached,
+        );
+        return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
   static Future<bool> openUrl(String url) async {
     final uri = Uri.tryParse(url);
     if (uri == null) return false;
@@ -724,28 +906,45 @@ class DesktopShell {
         return true;
       } catch (_) {}
     } else if (Platform.isLinux) {
-      try {
-        await Process.start('xdg-open', [url]);
-        return true;
-      } catch (_) {}
+      final de = detectLinuxDesktopEnvironment();
+      final candidates = <List<String>>[
+        ['xdg-open', url],
+        if (de == LinuxDesktopEnvironment.kde) ['kioclient', 'exec', url],
+        if (de == LinuxDesktopEnvironment.kde) ['kioclient5', 'exec', url],
+        if (de == LinuxDesktopEnvironment.gnome) ['gio', 'open', url],
+      ];
+      return _tryStartFirstAvailable(candidates);
     }
     return false;
   }
 
-  static Future<void> openPathInFileManager(String path) async {
-    if (path.isEmpty) return;
+  static Future<bool> openPathInFileManager(String path) async {
+    if (path.isEmpty) return false;
     try {
       if (Platform.isWindows) {
         await Process.start('explorer.exe', [path]);
+        return true;
       } else if (Platform.isMacOS) {
         await Process.start('open', [path]);
+        return true;
       } else if (Platform.isLinux) {
-        await Process.start('xdg-open', [path]);
+        final de = detectLinuxDesktopEnvironment();
+        final candidates = <List<String>>[
+          ['xdg-open', path],
+          if (de == LinuxDesktopEnvironment.kde) ['dolphin', path],
+          if (de == LinuxDesktopEnvironment.kde) ['kioclient', 'exec', path],
+          if (de == LinuxDesktopEnvironment.gnome) ['nautilus', path],
+          if (de == LinuxDesktopEnvironment.gnome) ['gio', 'open', path],
+          ['thunar', path],
+          ['pcmanfm', path],
+        ];
+        return await _tryStartFirstAvailable(candidates);
       }
     } catch (_) {}
+    return false;
   }
 
-  static Future<void> openSystemSettings(String section) async {
+  static Future<bool> openSystemSettings(String section) async {
     try {
       if (Platform.isWindows) {
         final uri = switch (section) {
@@ -755,7 +954,7 @@ class DesktopShell {
           'firewall' => 'ms-settings:windowsdefender',
           _ => 'ms-settings:',
         };
-        await launchUrl(Uri.parse(uri));
+        return await launchUrl(Uri.parse(uri));
       } else if (Platform.isMacOS) {
         final target = switch (section) {
           'bluetooth' =>
@@ -765,10 +964,14 @@ class DesktopShell {
             'x-apple.systempreferences:com.apple.Notifications-Settings',
           _ => 'x-apple.systempreferences:',
         };
-        await launchUrl(Uri.parse(target));
+        return await launchUrl(Uri.parse(target));
       } else if (Platform.isLinux) {
-        await Process.start('gnome-control-center', [section]);
+        final de = detectLinuxDesktopEnvironment();
+        return await _tryStartFirstAvailable(
+          linuxSettingsCommands(de, section),
+        );
       }
     } catch (_) {}
+    return false;
   }
 }

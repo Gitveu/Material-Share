@@ -406,4 +406,189 @@ class AppStrings {
         'Откройте окно браузера для входа в Google…',
         'Complete Google sign-in in your browser…',
       );
+
+  // ---- Desktop environment & OS integration ----
+  String get desktopEnvironmentTitle =>
+      _t('Окружение рабочего стола', 'Desktop environment');
+  String osSettingsUnavailable(String deName) => isRu
+      ? 'Не найдена утилита настроек ОС для $deName'
+      : 'No supported OS settings app found for $deName';
+
+  // ---- Formatting ----
+  String formatBytes(int bytes) {
+    if (bytes < 1024) return isRu ? '$bytes Б' : '$bytes B';
+    final kb = bytes / 1024.0;
+    if (kb < 1024) {
+      return isRu ? '${kb.toStringAsFixed(1)} КБ' : '${kb.toStringAsFixed(1)} KB';
+    }
+    final mb = kb / 1024.0;
+    if (mb < 1024) {
+      return isRu ? '${mb.toStringAsFixed(1)} МБ' : '${mb.toStringAsFixed(1)} MB';
+    }
+    final gb = mb / 1024.0;
+    return isRu ? '${gb.toStringAsFixed(2)} ГБ' : '${gb.toStringAsFixed(2)} GB';
+  }
+
+  String formatSpeed(int bytesPerSec) {
+    if (bytesPerSec <= 0) return '';
+    return isRu
+        ? '${formatBytes(bytesPerSec)}/с'
+        : '${formatBytes(bytesPerSec)}/s';
+  }
+
+  String formatEta(int seconds) {
+    if (seconds <= 0) return _t('меньше минуты', 'less than a minute');
+    if (seconds < 60) return isRu ? '$seconds с' : '${seconds}s';
+    final m = seconds ~/ 60;
+    final s = seconds % 60;
+    return isRu
+        ? '$m мин ${s.toString().padLeft(2, '0')} с'
+        : '${m}m ${s.toString().padLeft(2, '0')}s';
+  }
+
+  // ---- Controller / notifications / runtime ----
+  String incomingShareTitle(String deviceName) =>
+      isRu ? 'Входящий обмен от $deviceName' : 'Incoming share from $deviceName';
+  String attachmentsCountShort(int count) =>
+      isRu ? '$count влож.' : '$count item${count == 1 ? '' : 's'}';
+  String receivedFromPeer(String deviceName) =>
+      isRu ? 'Получено от $deviceName' : 'Received from $deviceName';
+  String sentToPeer(String deviceName) =>
+      isRu ? 'Отправлено на $deviceName' : 'Sent to $deviceName';
+  String get fastInitTitle =>
+      _t('Устройство рядом хочет поделиться', 'A nearby device wants to share');
+  String get fastInitBody => _t(
+        'Нажмите, чтобы открыть Material Share и стать видимым',
+        'Click to open Material Share and become visible',
+      );
+  String get selectPayloadFirst => _t(
+        'Сначала выберите файлы, текст или Wi-Fi для отправки',
+        'Select files, text, or Wi-Fi credentials first',
+      );
+  String get pasteQrUrlError => _t(
+        'Вставьте ссылку QR-кода (https://quickshare.google/qrcode#key=...)',
+        'Paste a Quick Share QR URL (https://quickshare.google/qrcode#key=...)',
+      );
+  String get qrReceiveActivated => _t(
+        'Режим приёма по QR активирован — телефон подключится автоматически',
+        'QR receive mode active — your phone will connect automatically',
+      );
+  String get failedToOpenBrowser => _t(
+        'Не удалось открыть браузер для входа в Google',
+        'Could not open browser for Google sign-in',
+      );
+  String get openedBrowserForGoogle => _t(
+        'Открыт браузер для входа в аккаунт Google',
+        'Opened browser for Google sign-in',
+      );
+  String get signedOutInfo => _t('Выход из аккаунта выполнен', 'Signed out');
+  String devicePairedInfo(String name) =>
+      isRu ? 'Устройство «$name» привязано' : 'Paired with "$name"';
+  String diagnosticsError(Object err) =>
+      isRu ? 'Ошибка сбора диагностики: $err' : 'Diagnostics error: $err';
+
+  // ---- Additional UI labels ----
+  String get onlyFor10Minutes => _t('Только на 10 минут', 'Only for 10 minutes');
+  String fallbackVisibilityHint(VisibilityMode fallback) => isRu
+      ? 'Затем вернуться к режиму «${visibilityLabel(fallback)}»'
+      : 'Then switch back to "${visibilityLabel(fallback)}"';
+  String get googleAccountTitle => _t('Аккаунт Google', 'Google account');
+  String get googleSignInHeading => _t('Вход в аккаунт Google', 'Google sign-in');
+  String get googleSignInDesc => _t(
+        'Для автоматического приёма с ваших устройств и обмена с контактами.',
+        'Enables auto-accept from your devices and sharing with contacts.',
+      );
+  String get signOutAccount => _t('Выйти из аккаунта', 'Sign out');
+  String get networkDiagnosticsTitle =>
+      _t('Состояние сети и диагностика', 'Network status & diagnostics');
+  String get networkLabel => _t('Сеть', 'Network');
+  String get offlineLabel => _t('Офлайн', 'Offline');
+  String get tcpPortLabel => _t('Порт TCP', 'TCP port');
+  String get readyLabel => _t('Готов', 'Ready');
+  String get offLabel => _t('Выкл', 'Off');
+  String get osNetworkSettingsShort =>
+      _t('Настройки сети ОС', 'OS network settings');
+  String get dumpCopiedClipboard => _t(
+        'Дамп скопирован в буфер обмена',
+        'Diagnostic dump copied to clipboard',
+      );
+  String get copyAction => _t('Копировать', 'Copy');
+  String get selfDeviceWantsToShare => _t(
+        'Ваше устройство хочет отправить файлы',
+        'Your device wants to share files',
+      );
+  String get peerWantsToShare =>
+      _t('Хочет поделиться с вами', 'Wants to share with you');
+  String qrScannedReady(String name, bool hasPayload) => isRu
+      ? 'Телефон «$name» отсканировал QR-код и готов к приёму! ${hasPayload ? 'Начинаем отправку…' : 'Выберите файлы на главном экране и нажмите на него.'}'
+      : '"$name" scanned the QR code and is ready to receive! ${hasPayload ? 'Starting transfer…' : 'Select files on the home screen and click it.'}';
+  String qrScanInstruction(bool hasPayload) => isRu
+      ? (hasPayload
+          ? 'Отсканируйте код камерой Android — Quick Share откроется автоматически и сразу примет выбранные файлы без PIN.'
+          : 'Отсканируйте код камерой Android — телефон появится в списке «Устройства рядом» для быстрой отправки файлов без PIN.')
+      : (hasPayload
+          ? 'Scan with your Android camera — Quick Share will open automatically and accept the selected files without a PIN.'
+          : 'Scan with your Android camera — your phone will appear in Nearby devices for fast PIN-free sharing.');
+  String get copyQrLinkTitle => _t('Скопировать ссылку QR', 'Copy QR link');
+  String get qrUrlFieldLabel => _t(
+        'Ссылка QR (https://quickshare.google/qrcode#key=...)',
+        'QR link (https://quickshare.google/qrcode#key=...)',
+      );
+  String get qrUrlFieldHint => _t(
+        'Вставьте ссылку из QR-кода, показанного на Android',
+        'Paste the link from the QR code shown on Android',
+      );
+  String get qrReceiveHint => _t(
+        'Если на телефоне включена отправка через QR-код, вставьте его ссылку сюда — ПК начнёт рекламу с QR-токеном, и телефон отправит файлы автоматически без PIN.',
+        'If your phone is sharing via QR code, paste its link here — this PC will advertise the QR token and receive files automatically without a PIN.',
+      );
+  String get backupAutoAcceptSubtitle =>
+      _t('Сохранять копии без подтверждения', 'Save backups without confirmation');
+  String get backupWifiOnlySubtitle => _t(
+        'Не использовать медленные каналы для синхронизации',
+        'Avoid slow channels for sync',
+      );
+  String get notSelectedLabel => _t('Не выбрана', 'Not selected');
+  String get nearbyDevicesForPairing =>
+      _t('Устройства рядом для привязки', 'Nearby devices for pairing');
+  String get scanningForPairingHint => _t(
+        'Поиск устройств для привязки… Убедитесь, что устройство открыто в режиме обмена.',
+        'Scanning for devices to pair… Make sure the device is open in share mode.',
+      );
+  String get pairActionShort => _t('Привязать', 'Pair');
+  String get noPairedDevicesHint => _t(
+        'Нажмите «Привязать», чтобы выбрать телефон или компьютер в сети.',
+        'Click "Pair device" to pick a phone or computer on your network.',
+      );
+  String get changeSaveFolderTooltip =>
+      _t('Сменить папку сохранения', 'Change save folder');
+  String get removeBindingTooltip => _t('Удалить привязку', 'Remove binding');
+  String get copyTextTooltip => _t('Скопировать текст', 'Copy text');
+  String get textCopiedMsg => _t('Текст скопирован', 'Text copied');
+  String get copyWifiPasswordTooltip =>
+      _t('Скопировать пароль Wi-Fi', 'Copy Wi-Fi password');
+  String get wifiPasswordCopiedMsg =>
+      _t('Пароль Wi-Fi скопирован', 'Wi-Fi password copied');
+  String get openFolderTooltip => _t('Открыть папку', 'Open folder');
+  String wifiHistorySummary(String ssid, bool hasPassword) => isRu
+      ? 'Wi-Fi: $ssid ${hasPassword ? '(пароль получен)' : '(открытая)'}'
+      : 'Wi-Fi: $ssid ${hasPassword ? '(password received)' : '(open)'}';
+  String get removeTooltip => _t('Убрать', 'Remove');
+  String get folderLabel => _t('Папка', 'Folder');
+  String get textLabel => _t('Текст', 'Text');
+  String get linkLabel => _t('ссылка', 'link');
+  String get textWordLower => _t('текст', 'text');
+  String nearbySingle(String name) => isRu ? 'Рядом: $name' : 'Nearby: $name';
+  String nearbyCount(int count) =>
+      isRu ? 'Рядом устройств: $count' : 'Nearby devices: $count';
+  String andMoreCount(int count) => isRu ? 'И ещё $count…' : 'And $count more…';
+  String deviceNumber(int id) => isRu ? 'Устройство #$id' : 'Device #$id';
+  String uiPreviewBanner(String err) => isRu
+      ? 'Режим предпросмотра UI: нативное Rust-ядро не загружено ($err).'
+      : 'UI preview mode: native Rust core not loaded ($err).';
+  String updateErrorMsg(Object err) =>
+      isRu ? 'Ошибка обновления: $err' : 'Update error: $err';
+  String newVersionAvailableDesc(String version) => isRu
+      ? 'Вышла новая версия Material Share ($version).'
+      : 'A new version of Material Share ($version) is available.';
 }

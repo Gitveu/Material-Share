@@ -138,7 +138,7 @@ class TransferRequestDialog extends StatelessWidget {
                         ),
                         if (att.size > 0)
                           Text(
-                            formatBytes(att.size),
+                            tr.formatBytes(att.size),
                             style: theme.textTheme.labelMedium?.copyWith(
                               color: cs.onSurfaceVariant,
                               fontFeatures: const [FontFeature.tabularFigures()],
@@ -156,7 +156,7 @@ class TransferRequestDialog extends StatelessWidget {
                     child: Text(
                       tr.moreAttachments(
                         meta.attachments.length - 5,
-                        formatBytes(meta.totalBytes),
+                        tr.formatBytes(meta.totalBytes),
                       ),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: cs.onSurfaceVariant,
@@ -296,16 +296,15 @@ class _QrShareDialogState extends State<QrShareDialog> {
                 ExpressiveNotice(
                   color: AppTheme.green(context),
                   icon: Icons.check_circle_rounded,
-                  text:
-                      'Телефон «${qrPeer.deviceName}» отсканировал QR-код и готов к приёму! '
-                      '${widget.controller.hasStagedPayload ? 'Начинаем отправку…' : 'Выберите файлы на главном экране и нажмите на него.'}',
+                  text: tr.qrScannedReady(
+                    qrPeer.deviceName,
+                    widget.controller.hasStagedPayload,
+                  ),
                 ),
                 const SizedBox(height: ExpressiveSpacing.small),
               ] else ...[
                 Text(
-                  widget.controller.hasStagedPayload
-                      ? 'Отсканируйте код камерой Android — Quick Share откроется автоматически и сразу примет выбранные файлы без PIN.'
-                      : 'Отсканируйте код камерой Android — телефон появится в списке «Устройства рядом» для быстрой отправки файлов без PIN.',
+                  tr.qrScanInstruction(widget.controller.hasStagedPayload),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: cs.onSurfaceVariant,
                   ),
@@ -316,14 +315,14 @@ class _QrShareDialogState extends State<QrShareDialog> {
                 const SizedBox(height: ExpressiveSpacing.small),
                 ExpressiveActionTile(
                   icon: Icons.copy_rounded,
-                  title: 'Скопировать ссылку QR',
+                  title: tr.copyQrLinkTitle,
                   subtitle: _qrUrl!,
                   onTap: () {
                     Clipboard.setData(ClipboardData(text: _qrUrl!));
                     LiquidToast.show(
-                      const LiquidToast(
+                      LiquidToast(
                         icon: Icons.check_rounded,
-                        message: Text('Ссылка QR скопирована'),
+                        message: Text(tr.qrLinkCopied),
                       ),
                     );
                   },
@@ -332,19 +331,17 @@ class _QrShareDialogState extends State<QrShareDialog> {
             ] else ...[
               TextField(
                 controller: _remoteQrCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Ссылка QR (https://quickshare.google/qrcode#key=...)',
-                  hintText: 'Вставьте ссылку из QR-кода, показанного на Android',
-                  prefixIcon: Icon(Icons.link_rounded),
+                decoration: InputDecoration(
+                  labelText: tr.qrUrlFieldLabel,
+                  hintText: tr.qrUrlFieldHint,
+                  prefixIcon: const Icon(Icons.link_rounded),
                 ),
               ),
               const SizedBox(height: ExpressiveSpacing.medium),
               ExpressiveNotice(
                 color: cs.primary,
                 icon: Icons.info_outline_rounded,
-                text:
-                    'Если на телефоне включена отправка через QR-код, вставьте его ссылку сюда — '
-                    'ПК начнёт рекламу с QR-токеном, и телефон отправит файлы автоматически без PIN.',
+                text: tr.qrReceiveHint,
               ),
             ],
           ],

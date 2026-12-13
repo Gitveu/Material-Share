@@ -79,6 +79,7 @@ pub struct NearbyService {
     next_target_id: Arc<AtomicI64>,
     server_task: Mutex<Option<JoinHandle<()>>>,
     browser_task: Mutex<Option<JoinHandle<()>>>,
+    reannounce_task: Mutex<Option<JoinHandle<()>>>,
     event_bridge_tx: mpsc::UnboundedSender<SessionEvent>,
 }
 
@@ -277,11 +278,38 @@ impl NearbyService {
             next_target_id,
             server_task: Mutex::new(Some(server_task)),
             browser_task: Mutex::new(None),
+            reannounce_task: Mutex::new(None),
             event_bridge_tx,
         };
 
         // Start advertising if visibility != NoOne
         svc.refresh_advertising();
+        // Periodically re-announce mDNS when advertising so peers joining later or after
+        // transient Wi-Fi multicast drops still discover this device promptly.
+        {
+            let state_re = Arc::clone(&svc.state);
+            let mdns_re = Arc::clone(&svc.mdns);
+            let handle = svc.runtime.spawn(async move {
+                loop {
+                    sleep(Duration::from_secs(30)).await;
+                    let (ep_info, port, should_adv) = {
+                        let st = state_re.lock().unwrap();
+                        let should_adv = st.settings.visibility.is_advertising()
+                            || st
+                                .active_qr
+                                .as_ref()
+                                .is_some_and(|q| q.role == QrSessionRole::Receiver);
+                        (build_local_endpoint_info(&st), st.listening_port, should_adv)
+                    };
+                    if should_adv {
+                        if let Ok(mut mdns_guard) = mdns_re.lock() {
+                            let _ = mdns_guard.start_advertising(&ep_info, port);
+                        }
+                    }
+                }
+            });
+            *svc.reannounce_task.lock().unwrap() = Some(handle);
+        }
         // Start passive BLE Fast Initiation (0xFE2C) watcher if enabled in settings
         svc.refresh_fast_initiation_watcher();
         // Auto-sync certificates with nearby.googleapis.com when already signed in
@@ -652,7 +680,7 @@ impl NearbyService {
         _wifi: Option<crate::models::SendWifiPayload>,
     ) -> Result<i64, String> {
         let qr = QrCodeSession::parse_url(qr_url).ok_or_else(|| {
-            "Неверная ссылка Quick Share QR (ожидается https://quickshare.google/qrcode#key=...)"
+            "Invalid Quick Share QR URL (expected https://quickshare.google/qrcode#key=...)"
                 .to_string()
         })?;
         {
@@ -1083,6 +1111,7 @@ impl NearbyService {
     pub fn dump_diagnostics(&self) -> String {
         let st = self.state.lock().unwrap();
         let radio = probe_radio_status(st.listening_port);
+        let mdns_available = self.mdns.lock().unwrap().is_available();
         generate_dump_report(
             &st.settings,
             &radio,
@@ -1091,6 +1120,7 @@ impl NearbyService {
             st.tokens.as_ref().map(|t| t.account.email.as_str()),
             st.certs.public_certs.len(),
             st.backup.bindings.len(),
+            mdns_available,
         )
     }
 
@@ -1141,6 +1171,9 @@ impl Drop for NearbyService {
         ble.stop_nearby_advertising();
         ble.stop_fast_initiation_watcher();
         drop(ble);
+        if let Some(h) = self.reannounce_task.lock().unwrap().take() {
+            h.abort();
+        }
         if let Some(h) = self.server_task.lock().unwrap().take() {
             h.abort();
         }
@@ -1228,7 +1261,7 @@ async fn run_cloud_sync(
 
     if !tokens.scope.is_empty() && !tokens.scope.contains("nearbysharing-pa") {
         return Ok(
-            "Профиль Google синхронизирован локально (облачный RPC nearbysharing-pa доступен только с OAuth-клиентом Quick Share)."
+            "Google profile synced locally (nearbysharing-pa cloud RPC requires Quick Share OAuth scopes)."
                 .to_string(),
         );
     }
@@ -1247,7 +1280,7 @@ async fn run_cloud_sync(
         .await
     {
         Ok(_) => notes.push(format!(
-            "Опубликовано {} сертификатов устройства",
+            "Published {} device certificates",
             certs.private_certs.len()
         )),
         Err(e) => notes.push(format!("PublishDevice: {e}")),
@@ -1311,14 +1344,14 @@ async fn run_cloud_sync(
             }
 
             notes.push(format!(
-                "Загружено {total} сертификатов ({self_count} — ваши устройства)"
+                "Downloaded {total} certificates ({self_count} own devices)"
             ));
         }
         Err(e) => notes.push(format!("QuerySharedCredentials: {e}")),
     }
 
     match rpc.list_bindings(&tokens.access_token, &certs.device_id).await {
-        Ok(resp) => notes.push(format!("Привязок: {}", resp.bindings.len())),
+        Ok(resp) => notes.push(format!("Bindings: {}", resp.bindings.len())),
         Err(e) => notes.push(format!("ListBindings: {e}")),
     }
 

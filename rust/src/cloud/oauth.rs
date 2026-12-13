@@ -475,19 +475,19 @@ async fn await_loopback_code(
             (
                 "HTTP/1.1 400 Bad Request",
                 format!(
-                    "<html><body style='font-family:system-ui;padding:32px'><h2>Вход в Quick Share отменён</h2><p>{err}</p></body></html>"
+                    "<html><body style='font-family:system-ui;padding:32px'><h2>Sign-in cancelled</h2><p>{err}</p></body></html>"
                 ),
             )
         } else if state.as_deref() != Some(expected_state) {
             (
                 "HTTP/1.1 400 Bad Request",
-                "<html><body style='font-family:system-ui;padding:32px'><h2>Ошибка входа</h2><p>Несовпадение параметра state.</p></body></html>"
+                "<html><body style='font-family:system-ui;padding:32px'><h2>Sign-in error</h2><p>OAuth state mismatch.</p></body></html>"
                     .to_string(),
             )
         } else {
             (
                 "HTTP/1.1 200 OK",
-                "<html><body style='font-family:system-ui;padding:32px'><h2>Вход в Quick Share выполнен</h2><p>Можете закрыть эту вкладку и вернуться в приложение.</p></body></html>"
+                "<html><body style='font-family:system-ui;padding:32px'><h2>Signed in to Material Share</h2><p>You can close this tab and return to the app.</p></body></html>"
                     .to_string(),
             )
         };

@@ -140,9 +140,8 @@ class BackupPage extends StatelessWidget {
                       spacing: 2,
                       children: [
                         _BackupSettingRow(
-                          title: 'Включить приём резервных копий',
-                          subtitle:
-                              'Разрешать привязанным устройствам синхронизировать файлы на этот компьютер',
+                          title: tr.backupEnableTitle,
+                          subtitle: tr.backupEnableSubtitle,
                           trailing: Switch(
                             value: backup.enabled,
                             onChanged: (v) => controller.saveBackupSettings(
@@ -154,8 +153,8 @@ class BackupPage extends StatelessWidget {
                           ),
                         ),
                         _BackupSettingRow(
-                          title: 'Автоприём для привязанных устройств',
-                          subtitle: 'Сохранять копии без подтверждения',
+                          title: tr.backupAutoAcceptTitle,
+                          subtitle: tr.backupAutoAcceptSubtitle,
                           trailing: Switch(
                             value: backup.autoAccept,
                             onChanged: (v) => controller.saveBackupSettings(
@@ -167,9 +166,8 @@ class BackupPage extends StatelessWidget {
                           ),
                         ),
                         _BackupSettingRow(
-                          title: 'Только по Wi-Fi / LAN',
-                          subtitle:
-                              'Не использовать медленные каналы для синхронизации',
+                          title: tr.backupWifiOnlyTitle,
+                          subtitle: tr.backupWifiOnlySubtitle,
                           trailing: Switch(
                             value: backup.wifiOnly,
                             onChanged: (v) => controller.saveBackupSettings(
@@ -181,9 +179,9 @@ class BackupPage extends StatelessWidget {
                           ),
                         ),
                         _BackupSettingRow(
-                          title: 'Папка резервных копий по умолчанию',
+                          title: tr.backupFolderTitle,
                           subtitle: backup.savePath.isEmpty
-                              ? 'Не выбрана'
+                              ? tr.notSelectedLabel
                               : backup.savePath,
                           onTap: _pickDefaultBackupDir,
                         ),
@@ -194,7 +192,7 @@ class BackupPage extends StatelessWidget {
                       Row(
                         children: [
                           Text(
-                            'Устройства рядом для привязки',
+                            tr.nearbyDevicesForPairing,
                             style: theme.textTheme.titleSmall?.copyWith(
                               fontWeight: FontWeight.w600,
                               color: cs.onSurfaceVariant,
@@ -213,7 +211,7 @@ class BackupPage extends StatelessWidget {
                             borderRadius: BorderRadius.circular(18),
                           ),
                           child: Text(
-                            'Поиск устройств для привязки… Убедитесь, что устройство открыто в режиме обмена.',
+                            tr.scanningForPairingHint,
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: cs.onSurfaceVariant,
                             ),
@@ -274,7 +272,7 @@ class BackupPage extends StatelessWidget {
                                     FilledButton.tonal(
                                       onPressed: () =>
                                           controller.pairDevice(t.id),
-                                      child: const Text('Привязать'),
+                                      child: Text(tr.pairActionShort),
                                     ),
                                   ],
                                 ),
@@ -284,7 +282,7 @@ class BackupPage extends StatelessWidget {
                     ],
                     const SizedBox(height: 20),
                     Text(
-                      'Привязанные устройства',
+                      tr.pairedDevicesTitle,
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w600,
                         color: cs.onSurfaceVariant,
@@ -310,14 +308,14 @@ class BackupPage extends StatelessWidget {
                             ),
                             const SizedBox(height: 10),
                             Text(
-                              'Нет привязанных устройств',
+                              tr.noPairedDevices,
                               style: theme.textTheme.titleSmall?.copyWith(
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'Нажмите «Привязать», чтобы выбрать телефон или компьютер в сети.',
+                              tr.noPairedDevicesHint,
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: cs.onSurfaceVariant,
                               ),
@@ -384,7 +382,7 @@ class BackupPage extends StatelessWidget {
                                     ),
                                   ),
                                   IconButton(
-                                    tooltip: 'Сменить папку сохранения',
+                                    tooltip: tr.changeSaveFolderTooltip,
                                     onPressed: () => _pickBindingDir(b),
                                     icon: const Icon(
                                       Icons.folder_outlined,
@@ -392,7 +390,7 @@ class BackupPage extends StatelessWidget {
                                     ),
                                   ),
                                   IconButton(
-                                    tooltip: 'Удалить привязку',
+                                    tooltip: tr.removeBindingTooltip,
                                     onPressed: () =>
                                         controller.deleteBinding(b.bindingId),
                                     icon: Icon(

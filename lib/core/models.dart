@@ -19,19 +19,19 @@ enum VisibilityMode {
       };
 
   String get label => switch (this) {
-        VisibilityMode.noOne => 'Скрыто',
-        VisibilityMode.allContacts => 'Все контакты',
-        VisibilityMode.selectedContacts => 'Выбранные контакты',
-        VisibilityMode.yourDevices => 'Ваши устройства',
-        VisibilityMode.everyone => 'Все рядом',
+        VisibilityMode.noOne => 'Hidden',
+        VisibilityMode.allContacts => 'All contacts',
+        VisibilityMode.selectedContacts => 'Selected contacts',
+        VisibilityMode.yourDevices => 'Your devices',
+        VisibilityMode.everyone => 'Everyone',
       };
 
   String get description => switch (this) {
-        VisibilityMode.noOne => 'Устройство не видно для других',
-        VisibilityMode.allContacts => 'Контакты с аккаунтом Google рядом',
-        VisibilityMode.selectedContacts => 'Только выбранные доверенные контакты',
-        VisibilityMode.yourDevices => 'Устройства с тем же аккаунтом Google',
-        VisibilityMode.everyone => 'Любое устройство рядом может отправить вам файлы',
+        VisibilityMode.noOne => 'Device is hidden from others',
+        VisibilityMode.allContacts => 'Nearby contacts with a Google account',
+        VisibilityMode.selectedContacts => 'Only selected trusted contacts',
+        VisibilityMode.yourDevices => 'Devices signed in to the same Google account',
+        VisibilityMode.everyone => 'Any nearby device can share files with you',
       };
 
   static VisibilityMode fromJson(dynamic raw) {
@@ -105,11 +105,11 @@ enum WifiSecurityType {
   String get wireName => name;
 
   String get label => switch (this) {
-        WifiSecurityType.open => 'Открытая (Open)',
+        WifiSecurityType.open => 'Open',
         WifiSecurityType.psk => 'WPA / WPA2 (PSK)',
         WifiSecurityType.sae => 'WPA3 (SAE)',
         WifiSecurityType.wep => 'WEP',
-        WifiSecurityType.unknown => 'Авто',
+        WifiSecurityType.unknown => 'Auto',
       };
 
   static WifiSecurityType fromJson(dynamic raw) => switch (raw?.toString()) {
@@ -156,22 +156,22 @@ enum TransferStatus {
       };
 
   String get label => switch (this) {
-        TransferStatus.connecting => 'Подключение…',
-        TransferStatus.awaitingLocalConfirmation => 'Ожидает вашего подтверждения',
-        TransferStatus.awaitingRemoteAcceptance => 'Ожидает принятия на устройстве…',
-        TransferStatus.inProgress => 'Передача…',
-        TransferStatus.complete => 'Завершено',
-        TransferStatus.failed => 'Ошибка передачи',
-        TransferStatus.rejected => 'Отклонено',
-        TransferStatus.cancelled => 'Отменено',
-        TransferStatus.timedOut => 'Истекло время ожидания',
-        TransferStatus.connectionResponseFailed => 'Ошибка ответа соединения',
-        TransferStatus.mediaUnavailable => 'Файл недоступен',
-        TransferStatus.notEnoughSpace => 'Недостаточно места на диске',
-        TransferStatus.unsupportedAttachmentType => 'Неподдерживаемый тип вложения',
-        TransferStatus.deviceAuthenticationFailed => 'Ошибка проверки устройства',
-        TransferStatus.incompletePayloads => 'Передача прервана',
-        TransferStatus.unknown => 'Неизвестно',
+        TransferStatus.connecting => 'Connecting…',
+        TransferStatus.awaitingLocalConfirmation => 'Waiting for confirmation',
+        TransferStatus.awaitingRemoteAcceptance => 'Waiting for recipient…',
+        TransferStatus.inProgress => 'Transferring…',
+        TransferStatus.complete => 'Completed',
+        TransferStatus.failed => 'Transfer failed',
+        TransferStatus.rejected => 'Declined',
+        TransferStatus.cancelled => 'Cancelled',
+        TransferStatus.timedOut => 'Timed out',
+        TransferStatus.connectionResponseFailed => 'Connection response failed',
+        TransferStatus.mediaUnavailable => 'File unavailable',
+        TransferStatus.notEnoughSpace => 'Not enough disk space',
+        TransferStatus.unsupportedAttachmentType => 'Unsupported attachment type',
+        TransferStatus.deviceAuthenticationFailed => 'Device authentication failed',
+        TransferStatus.incompletePayloads => 'Transfer interrupted',
+        TransferStatus.unknown => 'Unknown',
       };
 
   static TransferStatus fromJson(dynamic raw) => switch (raw?.toString()) {
@@ -231,7 +231,7 @@ class ShareTarget {
 
   factory ShareTarget.fromJson(Map<String, dynamic> j) => ShareTarget(
         id: (j['id'] as num).toInt(),
-        deviceName: j['device_name'] as String? ?? 'Устройство рядом',
+        deviceName: j['device_name'] as String? ?? 'Nearby device',
         fullName: j['full_name'] as String?,
         imageUrl: j['image_url'] as String?,
         deviceId: j['device_id'] as String?,
@@ -285,7 +285,7 @@ class AttachmentItem {
       'text' => AttachmentItem(
           kind: kind,
           id: (j['id'] as num?)?.toInt() ?? 0,
-          displayName: j['text_title'] as String? ?? 'Текст',
+          displayName: j['text_title'] as String? ?? 'Text',
           size: (j['size'] as num?)?.toInt() ?? 0,
           mimeType: j['mime_type'] as String? ?? 'text/plain',
           textBody: j['text_body'] as String? ?? '',
@@ -304,7 +304,7 @@ class AttachmentItem {
       _ => AttachmentItem(
           kind: 'file',
           id: (j['id'] as num?)?.toInt() ?? 0,
-          displayName: j['file_name'] as String? ?? 'Файл',
+          displayName: j['file_name'] as String? ?? 'File',
           size: (j['size'] as num?)?.toInt() ?? 0,
           mimeType: j['mime_type'] as String?,
           filePath: j['file_path'] as String?,
@@ -799,7 +799,7 @@ class SendRequestPayload {
         'file_paths': filePaths,
         'text': textBody != null
             ? {
-                'title': textTitle ?? 'Текст',
+                'title': textTitle ?? 'Text',
                 'body': textBody,
                 'text_type': textType.wireName,
               }
@@ -816,24 +816,24 @@ class SendRequestPayload {
 }
 
 String formatBytes(int bytes) {
-  if (bytes < 1024) return '$bytes Б';
+  if (bytes < 1024) return '$bytes B';
   final kb = bytes / 1024;
-  if (kb < 1024) return '${kb.toStringAsFixed(1)} КБ';
+  if (kb < 1024) return '${kb.toStringAsFixed(1)} KB';
   final mb = kb / 1024;
-  if (mb < 1024) return '${mb.toStringAsFixed(1)} МБ';
+  if (mb < 1024) return '${mb.toStringAsFixed(1)} MB';
   final gb = mb / 1024;
-  return '${gb.toStringAsFixed(2)} ГБ';
+  return '${gb.toStringAsFixed(2)} GB';
 }
 
 String formatSpeed(int bytesPerSec) {
   if (bytesPerSec <= 0) return '—';
-  return '${formatBytes(bytesPerSec)}/с';
+  return '${formatBytes(bytesPerSec)}/s';
 }
 
 String formatEta(int seconds) {
-  if (seconds <= 0) return 'меньше минуты';
-  if (seconds < 60) return '$seconds с';
+  if (seconds <= 0) return 'less than a minute';
+  if (seconds < 60) return '${seconds}s';
   final m = seconds ~/ 60;
   final s = seconds % 60;
-  return '$m мин ${s.toString().padLeft(2, '0')} с';
+  return '${m}m ${s.toString().padLeft(2, '0')}s';
 }

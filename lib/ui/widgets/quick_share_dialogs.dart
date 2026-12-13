@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:kequi/kequi.dart';
@@ -171,45 +173,47 @@ class _VisibilityDialogState extends State<_VisibilityDialog> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                'Только на 10 минут',
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w500,
+                                Text(
+                                  tr.onlyFor10Minutes,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    fontWeight: FontWeight.w500,
+                                  ),
                                 ),
-                              ),
-                              Text(
-                                'Затем вернуться к режиму «${widget.controller.settings.fallbackVisibility.label}»',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: cs.onSurfaceVariant,
+                                Text(
+                                  tr.fallbackVisibilityHint(
+                                    widget.controller.settings.fallbackVisibility,
+                                  ),
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
-                        Switch(
-                          value: _temporary10Min,
-                          onChanged: (v) =>
-                              setState(() => _temporary10Min = v),
-                        ),
-                      ],
+                          Switch(
+                            value: _temporary10Min,
+                            onChanged: (v) =>
+                                setState(() => _temporary10Min = v),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                ),
+              ],
             ],
-          ],
+          ),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Отмена'),
-        ),
-        FilledButton(
-          onPressed: _apply,
-          child: const Text('Готово'),
-        ),
-      ],
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(tr.cancel),
+          ),
+          FilledButton(
+            onPressed: _apply,
+            child: Text(tr.done),
+          ),
+        ],
     );
   }
 }
@@ -228,6 +232,7 @@ Future<void> showAccountDialog(
       builder: (ctx, _) {
         final theme = Theme.of(ctx);
         final cs = theme.colorScheme;
+        final tr = AppStrings.of(ctx);
         final acc = controller.account;
 
         return AlertDialog(
@@ -236,7 +241,7 @@ Future<void> showAccountDialog(
           actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
           title: Row(
             children: [
-              const Expanded(child: Text('Аккаунт Google')),
+              Expanded(child: Text(tr.googleAccountTitle)),
               IconButton(
                 icon: const Icon(Icons.close_rounded, size: 20),
                 onPressed: () => Navigator.of(ctx).pop(),
@@ -304,8 +309,8 @@ Future<void> showAccountDialog(
                               color: cs.onSurfaceVariant,
                             ),
                             const SizedBox(width: 12),
-                            const Expanded(
-                              child: Text('Синхронизировать сертификаты'),
+                            Expanded(
+                              child: Text(tr.syncCertsTitle),
                             ),
                           ],
                         ),
@@ -328,7 +333,7 @@ Future<void> showAccountDialog(
                               color: cs.onSurfaceVariant,
                             ),
                             const SizedBox(width: 12),
-                            const Expanded(child: Text('Выйти из аккаунта')),
+                            Expanded(child: Text(tr.signOutAccount)),
                           ],
                         ),
                       ),
@@ -343,14 +348,14 @@ Future<void> showAccountDialog(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(
-                          'Вход в аккаунт Google',
+                          tr.googleSignInHeading,
                           style: theme.textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Для автоматического приёма с ваших устройств и обмена с контактами.',
+                          tr.googleSignInDesc,
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: cs.onSurfaceVariant,
                           ),
@@ -362,7 +367,7 @@ Future<void> showAccountDialog(
                             await triggerGoogleSignIn(context, controller);
                           },
                           icon: const Icon(Icons.login_rounded, size: 18),
-                          label: const Text('Войти в аккаунт Google'),
+                          label: Text(tr.signInGoogleTitle),
                         ),
                       ],
                     ),
@@ -392,7 +397,7 @@ Future<void> showAccountDialog(
                             color: cs.onSurfaceVariant,
                           ),
                           const SizedBox(width: 12),
-                          const Expanded(child: Text('История передач')),
+                          Expanded(child: Text(tr.historyTitle)),
                           Icon(
                             Icons.chevron_right_rounded,
                             size: 18,
@@ -419,7 +424,7 @@ Future<void> showAccountDialog(
                             color: cs.onSurfaceVariant,
                           ),
                           const SizedBox(width: 12),
-                          const Expanded(child: Text('Синхронизация и бэкап')),
+                          Expanded(child: Text(tr.backupTitle)),
                           Icon(
                             Icons.chevron_right_rounded,
                             size: 18,
@@ -500,11 +505,12 @@ class AccountAvatarButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tr = AppStrings.of(context);
     final acc = account;
     return Tooltip(
       message: acc != null
           ? '${acc.displayName}\n${acc.email}'
-          : 'Войти в аккаунт Google',
+          : tr.signInGoogleTitle,
       child: Material(
         color: Colors.transparent,
         shape: const CircleBorder(),
@@ -535,8 +541,9 @@ Future<void> showDiagnosticsDialog(
     builder: (ctx) {
       final theme = Theme.of(ctx);
       final cs = theme.colorScheme;
+      final tr = AppStrings.of(ctx);
       return AlertDialog(
-        title: const Text('Состояние сети и диагностика'),
+        title: Text(tr.networkDiagnosticsTitle),
         content: SizedBox(
           width: 520,
           child: Column(
@@ -548,15 +555,15 @@ Future<void> showDiagnosticsDialog(
                 metrics: [
                   StatMetric(
                     icon: Icons.wifi_rounded,
-                    label: 'Сеть',
+                    label: tr.networkLabel,
                     value: radio.localIps.isEmpty
-                        ? 'Офлайн'
+                        ? tr.offlineLabel
                         : radio.localIps.first,
                     template: '255.255.255.255',
                   ),
                   StatMetric(
                     icon: Icons.lan_rounded,
-                    label: 'Порт TCP',
+                    label: tr.tcpPortLabel,
                     value: radio.listeningPort > 0
                         ? ':${radio.listeningPort}'
                         : '—',
@@ -565,8 +572,8 @@ Future<void> showDiagnosticsDialog(
                   StatMetric(
                     icon: Icons.bluetooth_rounded,
                     label: 'Bluetooth',
-                    value: radio.bluetoothEnabled ? 'Готов' : 'Выкл',
-                    template: 'Готов',
+                    value: radio.bluetoothEnabled ? tr.readyLabel : tr.offLabel,
+                    template: tr.readyLabel,
                   ),
                 ],
               ),
@@ -595,25 +602,38 @@ Future<void> showDiagnosticsDialog(
         ),
         actions: [
           TextButton(
-            onPressed: () => DesktopShell.openSystemSettings('network'),
-            child: const Text('Настройки сети ОС'),
+            onPressed: () async {
+              final ok = await DesktopShell.openSystemSettings('network');
+              if (!ok) {
+                final deName = Platform.isLinux
+                    ? DesktopShell.detectLinuxDesktopEnvironment().displayName
+                    : Platform.operatingSystem;
+                LiquidToast.show(
+                  LiquidToast(
+                    icon: Icons.info_outline_rounded,
+                    message: Text(tr.osSettingsUnavailable(deName)),
+                  ),
+                );
+              }
+            },
+            child: Text(tr.osNetworkSettingsShort),
           ),
           TextButton.icon(
             onPressed: () {
               Clipboard.setData(ClipboardData(text: dump));
               LiquidToast.show(
-                const LiquidToast(
+                LiquidToast(
                   icon: Icons.check_rounded,
-                  message: Text('Дамп скопирован в буфер обмена'),
+                  message: Text(tr.dumpCopiedClipboard),
                 ),
               );
             },
             icon: const Icon(Icons.copy_rounded, size: 18),
-            label: const Text('Копировать'),
+            label: Text(tr.copyAction),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Закрыть'),
+            child: Text(tr.close),
           ),
         ],
       );

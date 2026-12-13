@@ -43,7 +43,8 @@ void main() {
 
     final dump = backend.dumpDiagnostics();
     expect(dump, contains('FFI Test PC'));
-    expect(dump, contains('NearbyShare version: 1.0.0'));
+    expect(dump, contains('Version: 1.0.1'));
+    expect(dump, contains('mDNS Daemon Available:'));
 
     backend.close();
   });

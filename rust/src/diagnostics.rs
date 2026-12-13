@@ -4,9 +4,9 @@ use chrono::Utc;
 
 use crate::models::{AppSettings, RadioStatus, SystemHealth};
 
-pub const APP_VERSION: &str = "1.0.0";
+pub const APP_VERSION: &str = "1.0.1";
 
-const VIRTUAL_IFACE_PATTERNS: &[&str] = &[
+const VIRTUAL_IFACE_SUBSTRINGS: &[&str] = &[
     "vmware",
     "vmnet",
     "virtualbox",
@@ -19,19 +19,22 @@ const VIRTUAL_IFACE_PATTERNS: &[&str] = &[
     "zerotier",
     "hamachi",
     "wireguard",
-    "wg",
-    "utun",
-    "tun",
-    "tap",
     "radmin",
     "nordlynx",
     "npcap",
     "loopback",
+    "virbr",
+    "br-",
 ];
+
+const VIRTUAL_IFACE_PREFIXES: &[&str] = &["wg", "utun", "tun", "tap"];
 
 fn is_virtual_interface_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    VIRTUAL_IFACE_PATTERNS.iter().any(|p| lower.contains(p))
+    VIRTUAL_IFACE_SUBSTRINGS.iter().any(|p| lower.contains(p))
+        || VIRTUAL_IFACE_PREFIXES
+            .iter()
+            .any(|p| lower.starts_with(p))
 }
 
 /// Discovers the OS default-route local IPv4 address without sending any packets.
@@ -115,6 +118,69 @@ pub fn get_local_lan_ips() -> Vec<String> {
         .collect()
 }
 
+/// Returns all IP addresses assigned to any interface on this host (used to filter out
+/// self-hosted services such as official Google Quick Share running on the same PC).
+pub fn get_all_local_ips() -> Vec<IpAddr> {
+    let mut out = Vec::new();
+    if let Ok(addrs) = if_addrs::get_if_addrs() {
+        for iface in addrs {
+            let ip = iface.ip();
+            if !out.contains(&ip) {
+                out.push(ip);
+            }
+        }
+    }
+    if let Some(def) = detect_default_route_ipv4() {
+        let ip = IpAddr::V4(def);
+        if !out.contains(&ip) {
+            out.push(ip);
+        }
+    }
+    out
+}
+
+/// Detects the Linux desktop environment from standard XDG/session variables.
+pub fn detect_linux_desktop_environment() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let xdg = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+        let session = std::env::var("DESKTOP_SESSION").unwrap_or_default();
+        let combined = format!("{xdg} {session}").to_ascii_lowercase();
+        if combined.contains("kde")
+            || combined.contains("plasma")
+            || std::env::var_os("KDE_FULL_SESSION").is_some()
+        {
+            return Some("KDE".to_string());
+        }
+        if combined.contains("gnome")
+            || combined.contains("ubuntu")
+            || combined.contains("pantheon")
+            || combined.contains("cinnamon")
+        {
+            return Some("GNOME".to_string());
+        }
+        if combined.contains("hyprland")
+            || std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some()
+        {
+            return Some("Hyprland".to_string());
+        }
+        let raw = if !xdg.trim().is_empty() {
+            xdg.trim().to_string()
+        } else {
+            session.trim().to_string()
+        };
+        if raw.is_empty() {
+            Some("Unsupported".to_string())
+        } else {
+            Some(format!("Unsupported ({raw})"))
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
 pub fn probe_radio_status(listening_port: u16) -> RadioStatus {
     let local_ips = get_local_lan_ips();
     let wifi_lan_enabled = !local_ips.is_empty();
@@ -163,6 +229,7 @@ pub fn collect_system_health(listening_port: u16) -> SystemHealth {
 
 /// Generates a diagnostics dump matching `nearby_share_dump.%Y-%m-%d-%H-%M-%S.log`
 /// observed in `nearby_share.exe`.
+#[allow(clippy::too_many_arguments)]
 pub fn generate_dump_report(
     settings: &AppSettings,
     radio: &RadioStatus,
@@ -171,13 +238,18 @@ pub fn generate_dump_report(
     signed_in_email: Option<&str>,
     cert_count: usize,
     binding_count: usize,
+    mdns_available: bool,
 ) -> String {
     let now = Utc::now().format("%Y-%m-%d %H:%M:%S UTC");
+    let de_line = detect_linux_desktop_environment()
+        .map(|de| format!("Desktop Environment: {de}\n"))
+        .unwrap_or_default();
     format!(
-        "Nearby Share Diagnostic Dump\n\
+        "Material Share Diagnostic Dump\n\
          Time: {now}\n\
-         NearbyShare version: {APP_VERSION}\n\
+         Version: {APP_VERSION}\n\
          OS: {} ({})\n\
+         {de_line}\
          Device Name: {}\n\
          Visibility: {:?}\n\
          Save Path: {}\n\
@@ -189,6 +261,7 @@ pub fn generate_dump_report(
            Wi-Fi/LAN Enabled: {}\n\
            Local IPs: {:?}\n\
            TCP Listening Port: {}\n\
+           mDNS Daemon Available: {mdns_available}\n\
            Bluetooth Present: {}\n\
            Bluetooth Enabled: {}\n\
          Runtime:\n\
@@ -228,10 +301,31 @@ mod tests {
         let storage = AppStorage::open(Some(tmp.path().to_path_buf()));
         let settings = storage.load_settings();
         let radio = probe_radio_status(12345);
-        let dump = generate_dump_report(&settings, &radio, 3, 0, Some("user@example.com"), 2, 1);
+        let dump = generate_dump_report(
+            &settings,
+            &radio,
+            3,
+            0,
+            Some("user@example.com"),
+            2,
+            1,
+            true,
+        );
         assert!(dump.contains(APP_VERSION));
         assert!(dump.contains("Account: Signed in"));
         assert!(!dump.contains("user@example.com"));
         assert!(dump.contains("TCP Listening Port: 12345"));
+        assert!(dump.contains("mDNS Daemon Available: true"));
+    }
+
+    #[test]
+    fn virtual_interface_matching_avoids_false_positives() {
+        assert!(is_virtual_interface_name("wg0"));
+        assert!(is_virtual_interface_name("tun0"));
+        assert!(is_virtual_interface_name("docker0"));
+        assert!(is_virtual_interface_name("vEthernet (WSL)"));
+        assert!(!is_virtual_interface_name("wlp0s20f3"));
+        assert!(!is_virtual_interface_name("wlan0"));
+        assert!(!is_virtual_interface_name("enp5s0"));
     }
 }

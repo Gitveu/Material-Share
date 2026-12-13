@@ -1,7 +1,7 @@
 name: nearby_share
 description: "Material Share — cross-platform Quick Share client with kequi expressive UI."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.13.0

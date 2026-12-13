@@ -654,11 +654,37 @@ class _SettingsPageState extends State<SettingsPage> {
                                   onTap: () =>
                                       showDiagnosticsDialog(context, ctrl),
                                 ),
+                                if (Platform.isLinux)
+                                  _CleanSettingsTile(
+                                    title: tr.desktopEnvironmentTitle,
+                                    subtitle: DesktopShell
+                                            .detectLinuxDesktopEnvironment()
+                                        .displayName,
+                                  ),
                                 _CleanSettingsTile(
                                   title: tr.osNetworkSettingsTitle,
                                   subtitle: tr.osNetworkSettingsSubtitle,
-                                  onTap: () =>
-                                      DesktopShell.openSystemSettings('network'),
+                                  onTap: () async {
+                                    final ok =
+                                        await DesktopShell.openSystemSettings(
+                                      'network',
+                                    );
+                                    if (!ok) {
+                                      final deName = Platform.isLinux
+                                          ? DesktopShell
+                                                  .detectLinuxDesktopEnvironment()
+                                              .displayName
+                                          : Platform.operatingSystem;
+                                      LiquidToast.show(
+                                        LiquidToast(
+                                          icon: Icons.info_outline_rounded,
+                                          message: Text(
+                                            tr.osSettingsUnavailable(deName),
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                  },
                                 ),
                               ],
                             ),

@@ -249,7 +249,7 @@ class NearbyCoreFfi implements NearbyCoreBackend {
       }
     }
     return MockNearbyCoreBackend(
-      loadError: 'Не удалось загрузить $libName ($lastErr)',
+      loadError: 'Failed to load $libName ($lastErr)',
     );
   }
 
@@ -562,7 +562,7 @@ class MockNearbyCoreBackend implements NearbyCoreBackend {
   void logout() {}
 
   @override
-  String syncCloud() => 'Rust-ядро не загружено';
+  String syncCloud() => 'Native Rust core is not loaded';
 
   @override
   BackupSettings getBackupSettings() => _backup;
@@ -581,7 +581,7 @@ class MockNearbyCoreBackend implements NearbyCoreBackend {
   SyncBinding initiatePairing(int targetId) => SyncBinding(
         bindingId: 'demo_$targetId',
         remoteDeviceId: 'dev_$targetId',
-        remoteDeviceName: 'Устройство #$targetId',
+        remoteDeviceName: 'Device #$targetId',
         remoteDeviceType: DeviceType.phone,
         savePath: _backup.savePath,
         createdAtMs: DateTime.now().millisecondsSinceEpoch,

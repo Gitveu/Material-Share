@@ -170,7 +170,7 @@ class _HistoryTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${tr.transferStatusLabel(item.status)} · ${tr.attachmentsCount(item.attachments.length)} · ${formatBytes(item.totalBytes)} · $timeLabel',
+                  '${tr.transferStatusLabel(item.status)} · ${tr.attachmentsCount(item.attachments.length)} · ${tr.formatBytes(item.totalBytes)} · $timeLabel',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: cs.onSurfaceVariant,
                     fontFeatures: const [FontFeature.tabularFigures()],
@@ -192,7 +192,10 @@ class _HistoryTile extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
                     child: Text(
-                      'Wi-Fi: ${firstWifi.ssid} ${firstWifi.password != null ? '(пароль получен)' : '(открытая)'}',
+                      tr.wifiHistorySummary(
+                        firstWifi.ssid ?? '',
+                        firstWifi.password != null,
+                      ),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: cs.tertiary,
                       ),
@@ -203,35 +206,35 @@ class _HistoryTile extends StatelessWidget {
           ),
           if (firstText != null)
             IconButton(
-              tooltip: 'Скопировать текст',
+              tooltip: tr.copyTextTooltip,
               icon: const Icon(Icons.copy_rounded, size: 18),
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: firstText.textBody!));
                 LiquidToast.show(
-                  const LiquidToast(
+                  LiquidToast(
                     icon: Icons.check_rounded,
-                    message: Text('Текст скопирован'),
+                    message: Text(tr.textCopiedMsg),
                   ),
                 );
               },
             ),
           if (firstWifi?.password != null)
             IconButton(
-              tooltip: 'Скопировать пароль Wi-Fi',
+              tooltip: tr.copyWifiPasswordTooltip,
               icon: const Icon(Icons.wifi_password_rounded, size: 18),
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: firstWifi!.password!));
                 LiquidToast.show(
-                  const LiquidToast(
+                  LiquidToast(
                     icon: Icons.check_rounded,
-                    message: Text('Пароль Wi-Fi скопирован'),
+                    message: Text(tr.wifiPasswordCopiedMsg),
                   ),
                 );
               },
             ),
           if (item.destinationDirectory != null)
             IconButton(
-              tooltip: 'Открыть папку',
+              tooltip: tr.openFolderTooltip,
               icon: const Icon(Icons.folder_open_rounded, size: 18),
               onPressed: () =>
                   DesktopShell.openPathInFileManager(item.destinationDirectory!),

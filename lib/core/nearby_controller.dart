@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'app_strings.dart';
 import 'desktop_shell.dart';
 import 'models.dart';
 import 'nearby_ffi.dart';
@@ -65,6 +66,8 @@ class NearbyController extends ChangeNotifier {
   TransferHistoryItem? _lastCompletedTransfer;
   String? _lastError;
   String? _lastInfo;
+
+  AppStrings get _tr => AppStrings.forMode(_settings.localeMode);
 
   bool get isNativeLoaded => _backend.isNativeLoaded;
   String? get nativeLoadError => _backend.loadError;
@@ -204,10 +207,10 @@ class NearbyController extends ChangeNotifier {
               _incomingQueue.removeWhere((r) => r.target.id == t.id);
               _incomingQueue.add(PendingIncomingRequest(target: t, metadata: m));
               DesktopShell.notify(
-                title: 'Входящий обмен от ${t.deviceName}',
+                title: _tr.incomingShareTitle(t.deviceName),
                 body: m.token != null
-                    ? 'PIN: ${m.token} · ${m.attachments.length} влож.'
-                    : '${m.attachments.length} влож.',
+                    ? 'PIN: ${m.token} · ${_tr.attachmentsCountShort(m.attachments.length)}'
+                    : _tr.attachmentsCountShort(m.attachments.length),
                 onClick: DesktopShell.showAndFocus,
               );
             }
@@ -224,8 +227,8 @@ class NearbyController extends ChangeNotifier {
               _incomingQueue.removeWhere((r) => r.target.id == t.id);
               if (m.status == TransferStatus.complete) {
                 _lastInfo = t.isIncoming
-                    ? 'Получено от ${t.deviceName}'
-                    : 'Отправлено на ${t.deviceName}';
+                    ? _tr.receivedFromPeer(t.deviceName)
+                    : _tr.sentToPeer(t.deviceName);
                 _lastCompletedTransfer = TransferHistoryItem(
                   id: '${DateTime.now().millisecondsSinceEpoch}_${t.id}',
                   timestampMs: DateTime.now().millisecondsSinceEpoch,
@@ -256,7 +259,7 @@ class NearbyController extends ChangeNotifier {
                   title: _lastInfo!,
                   body: m.attachments.isNotEmpty
                       ? m.attachments.first.displayName
-                      : formatBytes(m.totalBytes),
+                      : _tr.formatBytes(m.totalBytes),
                   onClick: () {
                     if (t.isIncoming && destDir != null && destDir.isNotEmpty) {
                       DesktopShell.openPathInFileManager(destDir);
@@ -276,8 +279,8 @@ class NearbyController extends ChangeNotifier {
           case 'fast_initiation_detected':
             if (_settings.fastInitiationNotification) {
               DesktopShell.notify(
-                title: 'Устройство рядом хочет поделиться',
-                body: 'Нажмите, чтобы открыть Material Share и стать видимым',
+                title: _tr.fastInitTitle,
+                body: _tr.fastInitBody,
                 onClick: DesktopShell.showAndFocus,
               );
             }
@@ -418,7 +421,7 @@ class NearbyController extends ChangeNotifier {
 
   void sendToTarget(int targetId) {
     if (!hasStagedPayload) {
-      _setError('Сначала выберите файлы, текст или Wi-Fi для отправки');
+      _setError(_tr.selectPayloadFirst);
       return;
     }
     try {
@@ -441,12 +444,12 @@ class NearbyController extends ChangeNotifier {
   bool sendViaQrUrl(String qrUrl) {
     final trimmed = qrUrl.trim();
     if (trimmed.isEmpty) {
-      _setError('Вставьте ссылку QR-кода (https://quickshare.google/qrcode#key=...)');
+      _setError(_tr.pasteQrUrlError);
       return false;
     }
     try {
       _backend.sendToQrUrl(trimmed, _buildSendPayload(0));
-      _lastInfo = 'Режим приёма по QR активирован — телефон подключится автоматически';
+      _lastInfo = _tr.qrReceiveActivated;
       notifyListeners();
       return true;
     } catch (e) {
@@ -557,10 +560,10 @@ class NearbyController extends ChangeNotifier {
       final url = _backend.startLogin();
       final launched = await DesktopShell.openUrl(url);
       if (!launched) {
-        _setError('Не удалось открыть браузер для входа в Google');
+        _setError(_tr.failedToOpenBrowser);
         return SignInTriggerResult.failed;
       }
-      _lastInfo = 'Открыт браузер для входа в аккаунт Google';
+      _lastInfo = _tr.openedBrowserForGoogle;
       notifyListeners();
       return SignInTriggerResult.openedBrowser;
     } catch (e) {
@@ -573,7 +576,7 @@ class NearbyController extends ChangeNotifier {
     try {
       _backend.logout();
       _account = null;
-      _lastInfo = 'Выход из аккаунта выполнен';
+      _lastInfo = _tr.signedOutInfo;
       notifyListeners();
     } catch (e) {
       _setError(e.toString());
@@ -612,7 +615,7 @@ class NearbyController extends ChangeNotifier {
     try {
       final binding = _backend.initiatePairing(targetId);
       _backup = _backend.getBackupSettings();
-      _lastInfo = 'Устройство «${binding.remoteDeviceName}» привязано';
+      _lastInfo = _tr.devicePairedInfo(binding.remoteDeviceName);
       notifyListeners();
     } catch (e) {
       _setError(e.toString());
@@ -664,7 +667,7 @@ class NearbyController extends ChangeNotifier {
     try {
       return _backend.dumpDiagnostics();
     } catch (e) {
-      return 'Ошибка сбора диагностики: $e';
+      return _tr.diagnosticsError(e);
     }
   }
 
