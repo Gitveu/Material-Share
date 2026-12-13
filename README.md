@@ -1,23 +1,53 @@
 # Material Share
 
-Кроссплатформенный (Windows, Linux, macOS) клиент **Material Share**, реализующий протокол Google Quick Share / Nearby Sharing `1.0.2757` на **Rust FFI** (`rust/`) с интерфейсом на **Flutter** и дизайн-системой **`packages/kequi`** (из `Lemonochka/keqdroid`).
+English | [Русский](README.ru.md)
 
-## Архитектура
+Cross-platform Google Quick Share / Nearby Sharing desktop client for Windows, macOS, and Linux, built on a Rust protocol core and a Flutter Material 3 Expressive UI.
 
-- **`rust/` (`nearby_core`)** — кроссплатформенное ядро протокола (собирается в `cdylib`: `nearby_core.dll`, `libnearby_core.so`, `libnearby_core.dylib`):
-  - **Discovery & Advertising:** mDNS `_FC9F5ED42C8A._tcp.local.` (`NearbySharing` service hash), двоичный кодек `EndpointInfo` и `SharingAdvertisement` (тип устройства, `salt`, `encrypted_metadata_key`, имя устройства, `vendor_id`).
-  - **Криптография и транспорт:** TCP-сервер/клиент с `OfflineFrame` фреймингом, полный 3-шаговый **UKEY2** (`P-256 ECDH` + `SHA-512` commitment + 4-значный PIN), шифрованный канал **D2DConnectionContextV1** (`AES-256-CBC` + `HMAC-SHA256`), **PairedKeyEncryption** / **PairedKeyResult**, приватные и публичные сертификаты (`AES-256-CTR` + `ECDSA P-256`).
-  - **Обмен данными (`wire_format.proto`):** отправка и приём файлов, вложенных папок (с защитой от path traversal и дедупликацией имён), текста/URL и учётных данных Wi-Fi; подсчёт скорости, прогресса и ETA; отмена, отклонение, автоприём для «Ваших устройств» и QR.
-  - **QR-код:** генерация и разбор `https://near.by/qrcode?key=...` с криптографическим подтверждением `qr_code_handshake_data`.
-  - **Google-аккаунт и облачные RPC:** OAuth 2.0 PKCE с локальным loopback-сервером (`accounts.google.com` / `oauth2.googleapis.com`) и HTTP/2 gRPC клиент `google.nearby.identity.v1.NearbyService` (`nearby.googleapis.com`: `GetAccountInfo`, `PublishDevice`, `QuerySharedCredentials`, `InitiateBinding`, `JoinBinding`, `DeleteBinding`, `ListBindings`).
-  - **Синхронизация и бэкап:** поиск устройств для привязки, управление привязками (`SyncBinding`) и папками сохранения.
-  - **Диагностика:** статус радио/сети и генерация диагностического дампа.
-- **`lib/`** — Flutter desktop UI (Windows, Linux, macOS) с FFI-мостом (`lib/core/nearby_ffi.dart`), drag-and-drop, системными уведомлениями, экранами онбординга, обмена, истории, бэкапа и настроек.
-- **`packages/kequi/`** — локальная копия выразительного UI-кита Material 3 Expressive + GLSL-шейдеров (лицензия **AGPL-3.0**, источник: `https://github.com/Lemonochka/keqdroid`).
+![Material Share](docs/screenshot.png)
 
-## Сборка и запуск
+## Features
 
-### 1. Сборка Rust-ядра
+- Local discovery and advertising over mDNS (`_FC9F5ED42C8A._tcp.local.`).
+- End-to-end encrypted transfers using UKEY2 (`P-256 ECDH`, `SHA-512`), `D2DConnectionContextV1` (`AES-256-CBC` + `HMAC-SHA256`), and Quick Share certificates (`AES-256-CTR` + `ECDSA P-256`).
+- Sending and receiving files, nested folders, text/URLs, and Wi-Fi credentials.
+- QR code pairing (`https://near.by/qrcode?key=...`) with cryptographic verification.
+- Google account sign-in via OAuth 2.0 PKCE and HTTP/2 gRPC (`NearbyService`) for device publishing, shared credentials, and "Your devices" / contacts visibility.
+- Auto-accept for trusted devices, system tray controls, native notifications, and in-app update checks.
+- UI languages: System, English, and Russian.
+
+## Installation
+
+Prebuilt binaries and checksums (`SHA256SUMS`, `SHA256SUMS.sig`) are available on the [Releases](https://github.com/Gitveu/Material-Share/releases) page:
+
+- **Windows:** `MaterialShare-Setup-Windows-x64.exe` (Inno Setup installer) or `MaterialShare-Portable-Windows-x64.zip`
+- **macOS:** `MaterialShare-macOS-arm64.dmg` (Apple Silicon) or `MaterialShare-macOS-x86_64.dmg` (Intel)
+- **Linux:** `material-share_*_amd64.deb`, `material-share-*-x86_64.pkg.tar.zst` (Arch Linux), `PKGBUILD`, or `MaterialShare-Linux-x64.tar.gz`
+
+### NixOS (`flake.nix`)
+
+```nix
+inputs.material-share.url = "github:Gitveu/Material-Share";
+```
+
+Enable the module in your NixOS configuration (opens UDP port 5353 for mDNS when `openFirewall` is enabled):
+
+```nix
+programs.material-share = {
+  enable = true;
+  openFirewall = true;
+};
+```
+
+## Architecture
+
+- **`rust/` (`nearby_core`)**: Rust `cdylib` (`nearby_core.dll`, `libnearby_core.so`, `libnearby_core.dylib`) implementing mDNS discovery/advertising, `OfflineFrame` / `wire_format.proto` framing, UKEY2 + AES/ECDSA cryptography, QR parsing, OAuth 2.0 PKCE, and HTTP/2 gRPC client.
+- **`lib/`**: Flutter desktop application with FFI bindings (`lib/core/nearby_ffi.dart`), drag-and-drop, tray/window management, and settings/history/backup pages.
+- **`packages/kequi/`**: Material 3 Expressive components and GLSL shaders adapted from [Lemonochka/keqdroid](https://github.com/Lemonochka/keqdroid) (AGPL-3.0).
+
+## Building from source
+
+### 1. Rust core
 
 ```bash
 cd rust
@@ -25,45 +55,39 @@ cargo test
 cargo build --release
 ```
 
-> На Windows с установленным Visual Studio MSVC, если toolchain по умолчанию `gnu`, используйте:
-> `cargo +stable-x86_64-pc-windows-msvc build --release`
+On Windows with MSVC toolchain installed (if the default toolchain is `gnu`):
 
-### 2. Сборка и запуск Flutter-приложения
+```powershell
+cargo +stable-x86_64-pc-windows-msvc build --release
+```
+
+### 2. Flutter application
 
 ```bash
 flutter pub get
 flutter test
-flutter run -d windows   # или linux / macos
+flutter run -d windows   # or linux / macos
 ```
 
-При сборке под Windows и Linux CMake автоматически копирует `nearby_core.dll` / `libnearby_core.so` из `rust/target/release/` рядом с исполняемым файлом.
+On Windows and Linux, CMake copies `nearby_core.dll` / `libnearby_core.so` from `rust/target/release/` next to the built executable.
 
-### 3. Сборка установщиков (`.exe` / `.dmg` / Linux)
+### 3. Packaging
 
-- **Windows (Inno Setup 6 установщик `.exe` + portable `.zip`):**
+- **Windows (Inno Setup 6 installer + portable ZIP):**
   ```powershell
   powershell -ExecutionPolicy Bypass -File scripts/build_windows_installer.ps1
   ```
-  Собирает `rust/target/release/nearby_core.dll`, Flutter Release (`--no-tree-shake-icons`) и создаёт в `dist/`:
-  - `dist/MaterialShare-Setup-Windows-x64.exe` — стандартный мастер установки **Inno Setup 6** (`windows/installer/material_share.iss`, `WizardStyle=modern dynamic`, сжатие LZMA2, выбор языка/папки/задач, опциональная установка для текущего пользователя или всех пользователей, ярлыки, автозапуск в трей, пункт ПКМ в Проводнике и штатный деинсталлятор). Требует установленный Inno Setup 6 (`winget install --id JRSoftware.InnoSetup --scope user`).
-  - `dist/MaterialShare-Portable-Windows-x64.zip` — портативный `.zip`-архив (распаковать в любую папку и запускать `material_share.exe`).
-- **macOS (отдельные `arm64` и `x86_64` стилизованные `.dmg`):**
+- **macOS (arm64 and x86_64 DMGs):**
   ```bash
   ./scripts/build_macos_dmg.sh all
   ```
-  Собирает тонкие бандлы `arm64` (Apple Silicon) и `x86_64` (Intel) с встроенным `libnearby_core.dylib`, ad-hoc `codesign` и стилизованным Finder-окном (`Material Share.app` → `Applications`) в `dist/MaterialShare-macOS-arm64.dmg` и `dist/MaterialShare-macOS-x86_64.dmg`.
-- **Linux (`.deb`, Arch Linux `.pkg.tar.zst` + `PKGBUILD`, portable `.tar.gz`):**
+- **Linux (.deb, Arch .pkg.tar.zst, PKGBUILD, .tar.gz):**
   ```bash
   ./scripts/build_linux_bundle.sh
   ```
-  Собирает в `dist/` сразу:
-  - `material-share_<ver>_amd64.deb` (Debian / Ubuntu)
-  - `material-share-<ver>-1-x86_64.pkg.tar.zst` + `PKGBUILD` / `.SRCINFO` (Arch Linux / AUR)
-  - `MaterialShare-Linux-x64.tar.gz` (portable + источник для AUR и NixOS)
-- **NixOS (`flake.nix`):**
-  Подключите флейк `inputs.material-share.url = "github:Gitveu/Material-Share";` и включите модуль `programs.material-share.enable = true;` (модуль автоматически открывает mDNS UDP 5353 в firewall, управляется опцией `programs.material-share.openFirewall`).
-- **GitHub Actions (автосборка подписанных релизов):** [release.yml](.github/workflows/release.yml) собирает Windows `.exe` + `.zip`, macOS `arm64` + `x86_64` `.dmg`, Linux `.deb` + Arch `.pkg.tar.zst` + `PKGBUILD` + `.tar.gz`, считает `SHA256SUMS` и подписывает `SHA256SUMS.sig` ключом Ed25519 (`RELEASE_SIGNING_KEY`).
 
-## Лицензия
+Automated multi-platform builds and signed releases are configured in [.github/workflows/release.yml](.github/workflows/release.yml).
 
-Проект распространяется под лицензией **GNU AGPLv3** (см. [LICENSE](LICENSE)), в соответствии с лицензией включённого пакета `packages/kequi`.
+## License
+
+Licensed under **GNU AGPLv3** (see [LICENSE](LICENSE)), matching the included `packages/kequi` dependency.
