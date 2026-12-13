@@ -778,6 +778,7 @@ impl NearbyService {
         let cfg = OAuthClientConfig::resolve(
             settings.oauth_client_id.as_deref(),
             settings.oauth_client_secret.as_deref(),
+            Some(self.storage.data_dir()),
         )
         .map_err(|e| e.to_string())?;
 
@@ -861,6 +862,7 @@ impl NearbyService {
             let cfg = OAuthClientConfig::resolve(
                 settings.oauth_client_id.as_deref(),
                 settings.oauth_client_secret.as_deref(),
+                Some(self.storage.data_dir()),
             )
             .map_err(|e| e.to_string())?;
             tokens = self
@@ -869,6 +871,13 @@ impl NearbyService {
                 .map_err(|e| e.to_string())?;
             let _ = self.storage.save_oauth_tokens(Some(&tokens));
             self.state.lock().unwrap().tokens = Some(tokens.clone());
+        }
+
+        if !tokens.scope.is_empty() && !tokens.scope.contains("nearbysharing-pa") {
+            return Ok(
+                "Профиль Google синхронизирован локально (облачный RPC nearbysharing-pa доступен только с OAuth-клиентом Quick Share)."
+                    .to_string(),
+            );
         }
 
         let rpc = NearbyIdentityClient::new().map_err(|e| e.to_string())?;

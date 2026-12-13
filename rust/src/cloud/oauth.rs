@@ -1,4 +1,7 @@
-use std::{path::PathBuf, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use chrono::Utc;
@@ -21,6 +24,7 @@ pub const GOOGLE_TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
 pub const GOOGLE_USERINFO_ENDPOINT: &str = "https://openidconnect.googleapis.com/v1/userinfo";
 
 /// Exact OAuth scopes verified in `nearby_share.exe` (`sub_1406C2140`).
+/// Accepted only by Google's first-party Quick Share desktop OAuth client.
 pub const NEARBY_OAUTH_SCOPES: &[&str] = &[
     "email",
     "profile",
@@ -28,6 +32,10 @@ pub const NEARBY_OAUTH_SCOPES: &[&str] = &[
     "https://www.googleapis.com/auth/experimentsandconfigs",
     "https://www.googleapis.com/auth/cloudplatformprojects",
 ];
+
+/// Standard OpenID Connect scopes accepted by any user-created Google Cloud Console
+/// Desktop OAuth 2.0 client (works identically on macOS, Linux, and Windows).
+pub const STANDARD_OAUTH_SCOPES: &[&str] = &["openid", "email", "profile"];
 
 #[derive(Debug, Error)]
 pub enum OAuthError {
@@ -60,15 +68,47 @@ impl StoredOAuthTokens {
 pub struct OAuthClientConfig {
     pub client_id: String,
     pub client_secret: Option<String>,
+    /// When `true`, requests first-party Quick Share scopes (`nearbysharing-pa`, etc.).
+    /// When `false` (user-created Google Cloud Console Desktop client), requests standard
+    /// `openid email profile` scopes so Google Sign-In succeeds without `400 invalid_scope`.
+    pub use_quickshare_scopes: bool,
 }
 
 impl OAuthClientConfig {
-    /// Resolves OAuth desktop client config in priority order:
+    /// Returns the OAuth scopes to request for this client configuration.
+    pub fn scopes(&self) -> Vec<String> {
+        if let Ok(custom) = std::env::var("NEARBY_OAUTH_SCOPES") {
+            let list: Vec<String> = custom
+                .split_whitespace()
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect();
+            if !list.is_empty() {
+                return list;
+            }
+        }
+        let defaults = if self.use_quickshare_scopes {
+            NEARBY_OAUTH_SCOPES
+        } else {
+            STANDARD_OAUTH_SCOPES
+        };
+        defaults.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    /// Resolves OAuth desktop client config in priority order (works on Windows, macOS,
+    /// and Linux without requiring an installed `.exe`):
     /// 1. Explicitly saved settings (`oauth_client_id` / `oauth_client_secret`)
-    /// 2. Environment variables (`NEARBY_OAUTH_CLIENT_ID` / `NEARBY_OAUTH_CLIENT_SECRET`)
-    /// 3. Local untracked `.env` or `oauth_client.json`
-    /// 4. Auto-detected locally installed official Google Quick Share binary on this machine
-    pub fn resolve(saved_id: Option<&str>, saved_secret: Option<&str>) -> Result<Self, OAuthError> {
+    /// 2. Runtime environment variables (`NEARBY_OAUTH_CLIENT_ID` / `NEARBY_OAUTH_CLIENT_SECRET`)
+    /// 3. Local untracked `oauth_client.json` or `.env` (in app `data_dir`, `cwd`, or executable dir)
+    /// 4. Compile-time embedded client injected by `rust/build.rs` (zero `.exe` required at runtime)
+    /// 5. Fallback: locally installed official Google Quick Share binary (if present)
+    pub fn resolve(
+        saved_id: Option<&str>,
+        saved_secret: Option<&str>,
+        data_dir: Option<&Path>,
+    ) -> Result<Self, OAuthError> {
+        let explicit_qs = parse_bool_env("NEARBY_OAUTH_USE_QUICKSHARE_SCOPES");
+
         let env_id = std::env::var("NEARBY_OAUTH_CLIENT_ID")
             .ok()
             .filter(|s| !s.trim().is_empty());
@@ -78,24 +118,30 @@ impl OAuthClientConfig {
 
         if let Some(client_id) = saved_id
             .filter(|s| !s.trim().is_empty())
-            .map(str::to_string)
+            .map(|s| s.trim().to_string())
             .or(env_id)
         {
             let client_secret = saved_secret
                 .filter(|s| !s.trim().is_empty())
-                .map(str::to_string)
+                .map(|s| s.trim().to_string())
                 .or(env_secret);
             return Ok(Self {
                 client_id,
                 client_secret,
+                use_quickshare_scopes: explicit_qs.unwrap_or(false),
             });
         }
 
-        if let Some(cfg) = discover_from_local_config_files() {
+        if let Some(cfg) = discover_from_local_config_files(data_dir, explicit_qs) {
             return Ok(cfg);
         }
 
-        if let Some(cfg) = discover_from_installed_quick_share() {
+        if let Some(cfg) = resolve_build_embedded_config(explicit_qs) {
+            info!("OAuth desktop client resolved from compile-time embedded config");
+            return Ok(cfg);
+        }
+
+        if let Some(cfg) = discover_from_installed_quick_share(explicit_qs) {
             info!("OAuth desktop client resolved from local Quick Share installation");
             return Ok(cfg);
         }
@@ -104,16 +150,48 @@ impl OAuthClientConfig {
     }
 }
 
-fn discover_from_local_config_files() -> Option<OAuthClientConfig> {
+fn parse_bool_env(var: &str) -> Option<bool> {
+    std::env::var(var)
+        .ok()
+        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+}
+
+fn resolve_build_embedded_config(explicit_qs: Option<bool>) -> Option<OAuthClientConfig> {
+    let client_id = option_env!("NEARBY_BUILD_OAUTH_CLIENT_ID")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?
+        .to_string();
+    let client_secret = option_env!("NEARBY_BUILD_OAUTH_CLIENT_SECRET")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let build_qs = option_env!("NEARBY_BUILD_OAUTH_QUICKSHARE_SCOPES")
+        .map(|v| matches!(v.trim(), "1" | "true"))
+        .unwrap_or(false);
+    Some(OAuthClientConfig {
+        client_id,
+        client_secret,
+        use_quickshare_scopes: explicit_qs.unwrap_or(build_qs),
+    })
+}
+
+fn discover_from_local_config_files(
+    data_dir: Option<&Path>,
+    explicit_qs: Option<bool>,
+) -> Option<OAuthClientConfig> {
     let mut candidates = Vec::new();
+    if let Some(dir) = data_dir {
+        candidates.push(dir.join("oauth_client.json"));
+        candidates.push(dir.join(".env"));
+    }
     if let Ok(cwd) = std::env::current_dir() {
-        candidates.push(cwd.join(".env"));
         candidates.push(cwd.join("oauth_client.json"));
+        candidates.push(cwd.join(".env"));
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            candidates.push(dir.join(".env"));
             candidates.push(dir.join("oauth_client.json"));
+            candidates.push(dir.join(".env"));
         }
     }
 
@@ -130,10 +208,16 @@ fn discover_from_local_config_files() -> Option<OAuthClientConfig> {
                             .get("client_secret")
                             .and_then(|s| s.as_str())
                             .filter(|s| !s.trim().is_empty())
-                            .map(str::to_string);
+                            .map(|s| s.trim().to_string());
+                        let json_qs = obj
+                            .get("use_quickshare_scopes")
+                            .or_else(|| v.get("use_quickshare_scopes"))
+                            .and_then(|b| b.as_bool())
+                            .unwrap_or(false);
                         return Some(OAuthClientConfig {
                             client_id: id.trim().to_string(),
                             client_secret: secret,
+                            use_quickshare_scopes: explicit_qs.unwrap_or(json_qs),
                         });
                     }
                 }
@@ -141,6 +225,7 @@ fn discover_from_local_config_files() -> Option<OAuthClientConfig> {
         } else {
             let mut id = None;
             let mut secret = None;
+            let mut file_qs = None;
             for line in content.lines() {
                 let line = line.trim();
                 if line.is_empty() || line.starts_with('#') {
@@ -153,6 +238,12 @@ fn discover_from_local_config_files() -> Option<OAuthClientConfig> {
                         "NEARBY_OAUTH_CLIENT_SECRET" if !v.is_empty() => {
                             secret = Some(v.to_string())
                         }
+                        "NEARBY_OAUTH_USE_QUICKSHARE_SCOPES" => {
+                            file_qs = Some(matches!(
+                                v.to_ascii_lowercase().as_str(),
+                                "1" | "true" | "yes"
+                            ));
+                        }
                         _ => {}
                     }
                 }
@@ -161,6 +252,7 @@ fn discover_from_local_config_files() -> Option<OAuthClientConfig> {
                 return Some(OAuthClientConfig {
                     client_id,
                     client_secret: secret,
+                    use_quickshare_scopes: explicit_qs.or(file_qs).unwrap_or(false),
                 });
             }
         }
@@ -169,9 +261,8 @@ fn discover_from_local_config_files() -> Option<OAuthClientConfig> {
 }
 
 /// Inspects a locally installed official Google Quick Share executable (if present on this
-/// machine) for its desktop OAuth client parameters so users can sign in with 1 click
-/// without creating a Google Cloud Console project.
-fn discover_from_installed_quick_share() -> Option<OAuthClientConfig> {
+/// machine) as an optional fallback when no build-time or user config is available.
+fn discover_from_installed_quick_share(explicit_qs: Option<bool>) -> Option<OAuthClientConfig> {
     let mut paths: Vec<PathBuf> = Vec::new();
     #[cfg(target_os = "windows")]
     {
@@ -201,7 +292,8 @@ fn discover_from_installed_quick_share() -> Option<OAuthClientConfig> {
         let Ok(bytes) = std::fs::read(&path) else {
             continue;
         };
-        if let Some(cfg) = extract_desktop_oauth_from_binary(&bytes) {
+        if let Some(mut cfg) = extract_desktop_oauth_from_binary(&bytes) {
+            cfg.use_quickshare_scopes = explicit_qs.unwrap_or(true);
             return Some(cfg);
         }
     }
@@ -247,6 +339,7 @@ fn extract_desktop_oauth_from_binary(data: &[u8]) -> Option<OAuthClientConfig> {
                 return Some(OAuthClientConfig {
                     client_id: client_id.to_string(),
                     client_secret: secret,
+                    use_quickshare_scopes: true,
                 });
             }
         }
@@ -299,7 +392,7 @@ pub async fn start_pkce_login(
     let code_challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(code_verifier.as_bytes()));
     let state = URL_SAFE_NO_PAD.encode(state_raw);
 
-    let scope_str = NEARBY_OAUTH_SCOPES.join(" ");
+    let scope_str = cfg.scopes().join(" ");
     let mut auth_url = Url::parse(GOOGLE_AUTH_ENDPOINT)
         .map_err(|e| OAuthError::Flow(format!("invalid auth endpoint: {e}")))?;
     auth_url
@@ -532,4 +625,46 @@ async fn fetch_userinfo(
         picture_url: info.picture,
         current_dusi: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn custom_oauth_client_uses_standard_openid_scopes() {
+        let cfg = OAuthClientConfig {
+            client_id: "123456-custom.apps.googleusercontent.com".into(),
+            client_secret: Some("example-secret".into()),
+            use_quickshare_scopes: false,
+        };
+        assert_eq!(cfg.scopes(), vec!["openid", "email", "profile"]);
+    }
+
+    #[test]
+    fn quickshare_oauth_client_uses_nearby_scopes() {
+        let cfg = OAuthClientConfig {
+            client_id: "123456-qs.apps.googleusercontent.com".into(),
+            client_secret: Some("example-secret".into()),
+            use_quickshare_scopes: true,
+        };
+        let scopes = cfg.scopes();
+        assert!(scopes.iter().any(|s| s.ends_with("/nearbysharing-pa")));
+    }
+
+    #[test]
+    fn resolves_from_cross_platform_data_dir_json_without_exe() {
+        let tmp = tempfile::tempdir().unwrap();
+        let json_path = tmp.path().join("oauth_client.json");
+        std::fs::write(
+            &json_path,
+            r#"{"installed":{"client_id":"99999-test.apps.googleusercontent.com","client_secret":"example-desktop-secret"}}"#,
+        )
+        .unwrap();
+
+        let cfg = OAuthClientConfig::resolve(None, None, Some(tmp.path())).unwrap();
+        assert_eq!(cfg.client_id, "99999-test.apps.googleusercontent.com");
+        assert_eq!(cfg.client_secret.as_deref(), Some("example-desktop-secret"));
+        assert!(!cfg.use_quickshare_scopes);
+    }
 }

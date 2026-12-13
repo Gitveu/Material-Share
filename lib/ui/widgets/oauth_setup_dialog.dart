@@ -115,8 +115,9 @@ class _OAuthSetupDialogState extends State<OAuthSetupDialog> {
               icon: Icons.security_rounded,
               text:
                   'Обмен по Wi-Fi LAN, Bluetooth и QR-коду работает без входа в Google. '
-                  'Для входа в аккаунт Google (контакты и «Ваши устройства») укажите свой '
-                  'Desktop OAuth Client ID из Google Cloud Console или загрузите client_secret_*.json.',
+                  'В релизных сборках OAuth-клиент встраивается при компиляции (Windows, macOS, Linux) '
+                  'без установленного .exe. При самостоятельной сборке укажите свой Desktop OAuth Client ID '
+                  'или импортируйте client_secret_*.json (используются стандартные scopes openid/email/profile).',
             ),
             const SizedBox(height: ExpressiveSpacing.medium),
             Align(

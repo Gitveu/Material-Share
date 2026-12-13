@@ -200,7 +200,8 @@ class SettingsPage extends StatelessWidget {
                   ExpressiveActionTile(
                     icon: Icons.key_rounded,
                     title: 'Настройки OAuth 2.0 Client',
-                    subtitle: s.oauthClientId ?? 'Не задан (или из env)',
+                    subtitle: s.oauthClientId ??
+                        'Встроен при сборке / автоопределение',
                     onTap: () => _editOAuthConfig(context),
                   ),
                 ],
