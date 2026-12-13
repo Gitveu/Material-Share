@@ -118,7 +118,39 @@ def main():
             out_mac = os.path.join(mac_dir, f"app_icon_{s}.png")
             master.resize((s, s), Image.Resampling.LANCZOS).save(out_mac)
 
-    print("Generated round MD3 two-tone Quick Share icons.")
+    # Inno Setup modern wizard sidebar (328x628 HiDPI) & small header icon (110x116)
+    installer_dir = os.path.join(ROOT, "windows", "installer")
+    os.makedirs(installer_dir, exist_ok=True)
+
+    sw, sh = 328, 628
+    sidebar = Image.new("RGBA", (sw, sh), (24, 30, 44, 255))
+    sd = ImageDraw.Draw(sidebar)
+    top_bg = (22, 33, 56)
+    bot_bg = (15, 22, 36)
+    for y in range(sh):
+        t = y / (sh - 1)
+        r = int(top_bg[0] * (1 - t) + bot_bg[0] * t)
+        g = int(top_bg[1] * (1 - t) + bot_bg[1] * t)
+        b = int(top_bg[2] * (1 - t) + bot_bg[2] * t)
+        sd.line([(0, y), (sw, y)], fill=(r, g, b, 255))
+
+    # Subtle MD3 tonal accent rings on sidebar
+    overlay = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    od = ImageDraw.Draw(overlay)
+    od.ellipse((-90, -80, 260, 270), fill=(168, 199, 250, 20))
+    od.ellipse((90, 390, 440, 740), fill=(26, 115, 232, 26))
+    sidebar = Image.alpha_composite(sidebar, overlay)
+
+    badge = master.resize((172, 172), Image.Resampling.LANCZOS)
+    sidebar.alpha_composite(badge, ((sw - 172) // 2, (sh - 172) // 2 - 24))
+    sidebar.convert("RGB").save(os.path.join(installer_dir, "wizard_sidebar.bmp"), format="BMP")
+
+    small = Image.new("RGBA", (110, 116), (0, 0, 0, 0))
+    small_icon = master.resize((96, 96), Image.Resampling.LANCZOS)
+    small.alpha_composite(small_icon, (7, 10))
+    small.save(os.path.join(installer_dir, "wizard_small.png"), format="PNG")
+
+    print("Generated round MD3 two-tone Quick Share icons and Inno Setup artwork.")
 
 
 if __name__ == "__main__":

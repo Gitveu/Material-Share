@@ -17,7 +17,6 @@ nearby_share.exe.*
 
 # Built release installers & packages
 dist/
-installer/windows/payload.zip
 
 # Rust / Cargo
 /rust/target/

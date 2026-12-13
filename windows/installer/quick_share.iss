@@ -1,5 +1,5 @@
-; Inno Setup script for Quick Share Cross-Platform (Windows x64)
-; Build with: iscc windows\installer\quick_share.iss
+; Inno Setup 6 script for Quick Share Cross-Platform (Windows x64)
+; Build with: ISCC.exe windows\installer\quick_share.iss
 
 #define MyAppName "Quick Share"
 #define MyAppVersion "1.0.2757.0"
@@ -10,43 +10,68 @@
 AppId={{7A1E6B24-8E6A-47F2-9D1C-4C129D3B82A4}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-DefaultDirName={localappdata}\QuickShare
+DefaultDirName={autopf}\QuickShare
 DefaultGroupName={#MyAppName}
+AllowNoIcons=yes
 PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\..\dist
-OutputBaseFilename=QuickShare-Setup-Inno-Windows-x64
+OutputBaseFilename=QuickShare-Setup-Windows-x64
 SetupIconFile=..\..\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
+UninstallDisplayName={#MyAppName}
+WizardStyle=modern dynamic
+WizardImageFile=wizard_sidebar.bmp
+WizardImageFileDynamicDark=wizard_sidebar.bmp
+WizardSmallImageFile=wizard_small.png
+WizardSmallImageFileDynamicDark=wizard_small.png
+WizardImageStretch=yes
 Compression=lzma2/ultra64
 SolidCompression=yes
-WizardStyle=modern
+ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+CloseApplications=yes
+CloseApplicationsFilter={#MyAppExeName}
+RestartApplications=no
+DisableWelcomePage=no
+ShowLanguageDialog=auto
 
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[CustomMessages]
+russian.ContextMenuTask=Добавить «Отправить через Quick Share» в контекстное меню Проводника
+english.ContextMenuTask=Add "Send with Quick Share" to Explorer context menu
+russian.AutostartTask=Запускать Quick Share автоматически при входе в систему (в трее)
+english.AutostartTask=Launch Quick Share automatically at startup (minimized to tray)
+russian.IntegrationGroup=Интеграция с Windows:
+english.IntegrationGroup=Windows integration:
+russian.LaunchAfterInstall=Запустить Quick Share
+english.LaunchAfterInstall=Launch Quick Share
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
-Name: "contextmenu"; Description: "Добавить «Отправить через Quick Share» в контекстное меню Проводника"; GroupDescription: "Интеграция с Windows:"
-Name: "autostart"; Description: "Запускать Quick Share автоматически при входе в систему (в трее)"; GroupDescription: "Интеграция с Windows:"
+Name: "contextmenu"; Description: "{cm:ContextMenuTask}"; GroupDescription: "{cm:IntegrationGroup}"
+Name: "autostart"; Description: "{cm:AutostartTask}"; GroupDescription: "{cm:IntegrationGroup}"
 
 [Files]
 Source: "..\..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Registry]
-Root: HKCU; Subkey: "Software\Classes\*\shell\QuickShare"; ValueType: string; ValueData: "Отправить через Quick Share"; Flags: uninsdeletekey; Tasks: contextmenu
-Root: HKCU; Subkey: "Software\Classes\*\shell\QuickShare"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#MyAppExeName}"",0"; Tasks: contextmenu
-Root: HKCU; Subkey: "Software\Classes\*\shell\QuickShare\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Tasks: contextmenu
-Root: HKCU; Subkey: "Software\Classes\Directory\shell\QuickShare"; ValueType: string; ValueData: "Отправить через Quick Share"; Flags: uninsdeletekey; Tasks: contextmenu
-Root: HKCU; Subkey: "Software\Classes\Directory\shell\QuickShare"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#MyAppExeName}"",0"; Tasks: contextmenu
-Root: HKCU; Subkey: "Software\Classes\Directory\shell\QuickShare\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\*\shell\QuickShare"; ValueType: string; ValueData: "Отправить через Quick Share"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\*\shell\QuickShare"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#MyAppExeName}"",0"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\*\shell\QuickShare\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\QuickShare"; ValueType: string; ValueData: "Отправить через Quick Share"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\QuickShare"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#MyAppExeName}"",0"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\QuickShare\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Tasks: contextmenu
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "QuickShare"; ValueData: """{app}\{#MyAppExeName}"" --minimized"; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Запустить {#MyAppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchAfterInstall}"; Flags: nowait postinstall skipifsilent

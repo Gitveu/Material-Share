@@ -40,12 +40,12 @@ flutter run -d windows   # или linux / macos
 
 ### 3. Сборка установщиков (`.exe` / `.dmg` / Linux)
 
-- **Windows (установщик `.exe` + portable `.zip`):**
+- **Windows (Inno Setup 6 установщик `.exe` + portable `.zip`):**
   ```powershell
   powershell -ExecutionPolicy Bypass -File scripts/build_windows_installer.ps1
   ```
   Собирает `rust/target/release/nearby_core.dll`, Flutter Release (`--no-tree-shake-icons`) и создаёт в `dist/`:
-  - `dist/QuickShare-Setup-Windows-x64.exe` — установщик в `%LOCALAPPDATA%\QuickShare` (без прав администратора, с ярлыками, автозапуском в трей, пунктом ПКМ в Проводнике и штатным деинсталлятором). Также доступен Inno Setup скрипт `windows/installer/quick_share.iss`.
+  - `dist/QuickShare-Setup-Windows-x64.exe` — стандартный мастер установки **Inno Setup 6** (`windows/installer/quick_share.iss`, `WizardStyle=modern dynamic`, сжатие LZMA2, выбор языка/папки/задач, опциональная установка для текущего пользователя или всех пользователей, ярлыки, автозапуск в трей, пункт ПКМ в Проводнике и штатный деинсталлятор). Требует установленный Inno Setup 6 (`winget install --id JRSoftware.InnoSetup --scope user`).
   - `dist/QuickShare-Portable-Windows-x64.zip` — портативный `.zip`-архив (распаковать в любую папку и запускать `nearby_share.exe`).
 - **macOS (`.dmg`):**
   ```bash

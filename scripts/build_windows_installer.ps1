@@ -7,6 +7,20 @@ $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 
+function Find-ISCC {
+    $cmd = Get-Command iscc -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $candidates = @(
+        "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+        "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+        "C:\Program Files\Inno Setup 6\ISCC.exe"
+    )
+    foreach ($c in $candidates) {
+        if (Test-Path $c) { return $c }
+    }
+    throw "Inno Setup 6 (ISCC.exe) not found. Install it with: winget install --id JRSoftware.InnoSetup --scope user"
+}
+
 Write-Host "==> 1/4 Building Rust native core (nearby_core.dll)..." -ForegroundColor Cyan
 & cargo $RustToolchain build --release --manifest-path "$Root\rust\Cargo.toml"
 if ($LASTEXITCODE -ne 0) { throw "Rust core release build failed" }
@@ -24,29 +38,24 @@ Copy-Item -Path $RustDll -Destination (Join-Path $ReleaseDir "nearby_core.dll") 
 $DistDir = Join-Path $Root "dist"
 New-Item -ItemType Directory -Path $DistDir -Force | Out-Null
 
-Write-Host "==> 3/4 Packing release bundle into payload.zip..." -ForegroundColor Cyan
-$PayloadZip = Join-Path $Root "installer\windows\payload.zip"
-if (Test-Path $PayloadZip) { Remove-Item $PayloadZip -Force }
+Write-Host "==> 3/4 Packing portable ZIP archive..." -ForegroundColor Cyan
+$PortableZip = Join-Path $DistDir "QuickShare-Portable-Windows-x64.zip"
+if (Test-Path $PortableZip) { Remove-Item $PortableZip -Force }
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::CreateFromDirectory(
     $ReleaseDir,
-    $PayloadZip,
+    $PortableZip,
     [System.IO.Compression.CompressionLevel]::Optimal,
     $false
 )
 
-# Also save portable ZIP in dist/
-$PortableZip = Join-Path $DistDir "QuickShare-Portable-Windows-x64.zip"
-Copy-Item -Path $PayloadZip -Destination $PortableZip -Force
-
-Write-Host "==> 4/4 Compiling single-file QuickShare-Setup-Windows-x64.exe..." -ForegroundColor Cyan
-& cargo $RustToolchain build --release --manifest-path "$Root\installer\windows\Cargo.toml"
-if ($LASTEXITCODE -ne 0) { throw "Windows installer build failed" }
+Write-Host "==> 4/4 Compiling Inno Setup installer (QuickShare-Setup-Windows-x64.exe)..." -ForegroundColor Cyan
+$Iscc = Find-ISCC
+& $Iscc "$Root\windows\installer\quick_share.iss"
+if ($LASTEXITCODE -ne 0) { throw "Inno Setup build failed" }
 
 $SetupExe = Join-Path $DistDir "QuickShare-Setup-Windows-x64.exe"
-Copy-Item -Path "$Root\installer\windows\target\release\quick_share_installer.exe" -Destination $SetupExe -Force
-
 $setupMb = [math]::Round((Get-Item $SetupExe).Length / 1MB, 2)
 $zipMb = [math]::Round((Get-Item $PortableZip).Length / 1MB, 2)
 Write-Host ""
