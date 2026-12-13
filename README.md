@@ -47,17 +47,22 @@ flutter run -d windows   # или linux / macos
   Собирает `rust/target/release/nearby_core.dll`, Flutter Release (`--no-tree-shake-icons`) и создаёт в `dist/`:
   - `dist/MaterialShare-Setup-Windows-x64.exe` — стандартный мастер установки **Inno Setup 6** (`windows/installer/material_share.iss`, `WizardStyle=modern dynamic`, сжатие LZMA2, выбор языка/папки/задач, опциональная установка для текущего пользователя или всех пользователей, ярлыки, автозапуск в трей, пункт ПКМ в Проводнике и штатный деинсталлятор). Требует установленный Inno Setup 6 (`winget install --id JRSoftware.InnoSetup --scope user`).
   - `dist/MaterialShare-Portable-Windows-x64.zip` — портативный `.zip`-архив (распаковать в любую папку и запускать `material_share.exe`).
-- **macOS (`.dmg`):**
+- **macOS (отдельные `arm64` и `x86_64` стилизованные `.dmg`):**
   ```bash
-  ./scripts/build_macos_dmg.sh
+  ./scripts/build_macos_dmg.sh all
   ```
-  Встраивает `libnearby_core.dylib` в `Material Share.app/Contents/Frameworks/`, выполняет ad-hoc `codesign` и создаёт `dist/MaterialShare-macOS.dmg`.
-- **Linux (`.tar.gz` + `.desktop`):**
+  Собирает тонкие бандлы `arm64` (Apple Silicon) и `x86_64` (Intel) с встроенным `libnearby_core.dylib`, ad-hoc `codesign` и стилизованным Finder-окном (`Material Share.app` → `Applications`) в `dist/MaterialShare-macOS-arm64.dmg` и `dist/MaterialShare-macOS-x86_64.dmg`.
+- **Linux (`.deb`, Arch Linux `.pkg.tar.zst` + `PKGBUILD`, portable `.tar.gz`):**
   ```bash
   ./scripts/build_linux_bundle.sh
   ```
-  Создаёт `dist/MaterialShare-Linux-x64.tar.gz` с `libnearby_core.so`, иконкой и `install.sh`.
-- **GitHub Actions (автосборка релизов):** [release.yml](.github/workflows/release.yml) собирает Windows `.exe` + `.zip`, macOS `.dmg` и Linux `.tar.gz` по тегу `v*` или вручную (`workflow_dispatch`). Для встраивания входа в Google в релизные библиотеки (`.dll`/`.dylib`/`.so`) достаточно добавить в `Settings → Secrets and variables → Actions` секреты `NEARBY_OAUTH_CLIENT_ID` и `NEARBY_OAUTH_CLIENT_SECRET` (при сборке без секретов всё компилируется штатно, локальный обмен работает полностью).
+  Собирает в `dist/` сразу:
+  - `material-share_<ver>_amd64.deb` (Debian / Ubuntu)
+  - `material-share-<ver>-1-x86_64.pkg.tar.zst` + `PKGBUILD` / `.SRCINFO` (Arch Linux / AUR)
+  - `MaterialShare-Linux-x64.tar.gz` (portable + источник для AUR и NixOS)
+- **NixOS (`flake.nix`):**
+  Подключите флейк `inputs.material-share.url = "github:Gitveu/MaterialShare";` и включите модуль `programs.material-share.enable = true;` (модуль автоматически открывает mDNS UDP 5353 в firewall, управляется опцией `programs.material-share.openFirewall`).
+- **GitHub Actions (автосборка подписанных релизов):** [release.yml](.github/workflows/release.yml) собирает Windows `.exe` + `.zip`, macOS `arm64` + `x86_64` `.dmg`, Linux `.deb` + Arch `.pkg.tar.zst` + `PKGBUILD` + `.tar.gz`, считает `SHA256SUMS` и подписывает `SHA256SUMS.sig` ключом Ed25519 (`RELEASE_SIGNING_KEY`).
 
 ## Лицензия
 

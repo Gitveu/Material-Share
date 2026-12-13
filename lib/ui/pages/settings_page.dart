@@ -628,14 +628,6 @@ class _SettingsPageState extends State<SettingsPage> {
                                     'https://github.com/Lemonochka/keqdroid',
                                   ),
                                 ),
-                                _LinkAboutTile(
-                                  icon: Icons.balance_rounded,
-                                  title: 'Лицензия',
-                                  subtitle: 'GNU AGPL 3.0',
-                                  onTap: () => DesktopShell.openUrl(
-                                    'https://github.com/Gitveu/MaterialShare/blob/main/LICENSE',
-                                  ),
-                                ),
                               ],
                             ),
                           ],

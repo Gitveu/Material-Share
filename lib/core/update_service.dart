@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -171,11 +172,13 @@ class UpdateService {
     bool? isMacOS,
     bool? isLinux,
     bool? windowsInstalled,
+    bool? macArm64,
   }) {
     final win = isWindows ?? Platform.isWindows;
     final mac = isMacOS ?? Platform.isMacOS;
     final lin = isLinux ?? Platform.isLinux;
     final installed = windowsInstalled ?? isWindowsInstalledCopy();
+    final isArmMac = macArm64 ?? (Abi.current() == Abi.macosArm64);
 
     Map<String, dynamic>? pick(bool Function(String lowerName) predicate) {
       for (final asset in assets) {
@@ -200,10 +203,21 @@ class UpdateService {
             pick((n) => n.endsWith('.exe') && n.contains('setup'));
       }
     } else if (mac) {
-      chosen = pick((n) => n.endsWith('.dmg'));
+      if (isArmMac) {
+        chosen = pick((n) => n.endsWith('.dmg') && n.contains('arm64')) ??
+            pick((n) => n.endsWith('.dmg'));
+      } else {
+        chosen = pick(
+              (n) =>
+                  n.endsWith('.dmg') &&
+                  (n.contains('x86_64') || n.contains('x64') || n.contains('intel')),
+            ) ??
+            pick((n) => n.endsWith('.dmg'));
+      }
     } else if (lin) {
       chosen = pick((n) => n.endsWith('.tar.gz') && n.contains('linux')) ??
-          pick((n) => n.endsWith('.appimage')) ??
+          pick((n) => n.endsWith('.deb')) ??
+          pick((n) => n.endsWith('.pkg.tar.zst')) ??
           pick((n) => n.endsWith('.tar.gz'));
     }
 

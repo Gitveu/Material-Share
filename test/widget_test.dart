@@ -55,7 +55,7 @@ void main() {
     expect(find.text('Войти в аккаунт Google'), findsOneWidget);
     expect(find.text('Автор'), findsOneWidget);
     expect(find.text('Репозиторий'), findsOneWidget);
-    expect(find.text('GNU AGPL 3.0'), findsOneWidget);
+    expect(find.text('Лицензия'), findsNothing);
 
     await tester.ensureVisible(find.text('История передач'));
     await tester.tap(find.text('История передач'));

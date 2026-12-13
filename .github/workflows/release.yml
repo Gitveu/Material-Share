@@ -73,7 +73,7 @@ jobs:
           if-no-files-found: error
 
   build-macos:
-    name: macOS (DMG)
+    name: macOS (arm64 + x86_64 DMGs)
     runs-on: macos-latest
     env:
       NEARBY_OAUTH_CLIENT_ID: ${{ secrets.NEARBY_OAUTH_CLIENT_ID }}
@@ -83,9 +83,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Rust stable
+      - name: Install Rust stable (arm64 + x86_64 targets)
         uses: dtolnay/rust-toolchain@stable
         with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
           components: clippy
 
       - name: Cache Cargo dependencies
@@ -104,22 +105,23 @@ jobs:
           cargo test --manifest-path rust/Cargo.toml
           cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
 
-      - name: Build macOS DMG
+      - name: Build separate macOS arm64 & x86_64 styled DMGs
         run: |
-          flutter pub get
           chmod +x scripts/build_macos_dmg.sh
-          ./scripts/build_macos_dmg.sh
+          ./scripts/build_macos_dmg.sh all
 
-      - name: Upload macOS artifact
+      - name: Upload macOS artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: macos-dmg
-          path: dist/MaterialShare-macOS.dmg
+          name: macos-dmgs
+          path: |
+            dist/MaterialShare-macOS-arm64.dmg
+            dist/MaterialShare-macOS-x86_64.dmg
           if-no-files-found: error
 
   build-linux:
-    name: Linux (x64 tar.gz)
-    runs-on: ubuntu-latest
+    name: Linux (.deb + Arch + tar.gz)
+    runs-on: ubuntu-24.04
     env:
       NEARBY_OAUTH_CLIENT_ID: ${{ secrets.NEARBY_OAUTH_CLIENT_ID }}
       NEARBY_OAUTH_CLIENT_SECRET: ${{ secrets.NEARBY_OAUTH_CLIENT_SECRET }}
@@ -128,11 +130,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Linux desktop build dependencies
+      - name: Install Linux desktop & packaging dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            clang cmake ninja-build pkg-config \
+            clang cmake ninja-build pkg-config zstd dpkg-dev \
             libgtk-3-dev liblzma-dev \
             libayatana-appindicator3-dev libnotify-dev libdbus-1-dev
 
@@ -157,21 +159,25 @@ jobs:
           cargo test --manifest-path rust/Cargo.toml
           cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
 
-      - name: Build Linux bundle (.tar.gz)
+      - name: Build Linux .deb, Arch (.pkg.tar.zst, PKGBUILD) & .tar.gz
         run: |
-          flutter pub get
           chmod +x scripts/build_linux_bundle.sh
           ./scripts/build_linux_bundle.sh
 
-      - name: Upload Linux artifact
+      - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4
         with:
           name: linux-x64
-          path: dist/MaterialShare-Linux-x64.tar.gz
+          path: |
+            dist/MaterialShare-Linux-x64.tar.gz
+            dist/material-share_*_amd64.deb
+            dist/material-share-*-x86_64.pkg.tar.zst
+            dist/PKGBUILD
+            dist/.SRCINFO
           if-no-files-found: error
 
   publish-release:
-    name: Publish GitHub Release
+    name: Publish Signed GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [build-windows, build-macos, build-linux]
     runs-on: ubuntu-latest
@@ -184,17 +190,22 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Generate SHA256SUMS and sign with Ed25519
+      - name: Generate SHA256SUMS, Nix SRI hash & Ed25519 signature
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
           cd release-assets
-          sha256sum \
-            MaterialShare-Setup-Windows-x64.exe \
-            MaterialShare-Portable-Windows-x64.zip \
-            MaterialShare-macOS.dmg \
-            MaterialShare-Linux-x64.tar.gz > SHA256SUMS
+          find . -maxdepth 1 -type f ! -name 'SHA256SUMS*' ! -name 'PKGBUILD' ! -name '.SRCINFO' -printf '%f\n' \
+            | LC_ALL=C sort \
+            | xargs -d '\n' sha256sum > SHA256SUMS
           cat SHA256SUMS
+
+          # Print NixOS SRI hash for nix/source.json convenience
+          if [ -f MaterialShare-Linux-x64.tar.gz ]; then
+            NIX_SRI="sha256-$(openssl dgst -sha256 -binary MaterialShare-Linux-x64.tar.gz | base64 -w0)"
+            echo "NixOS source.json hash: $NIX_SRI"
+          fi
+
           if [ -n "$RELEASE_SIGNING_KEY" ]; then
             python3 -c "import cryptography" 2>/dev/null || python3 -m pip install --quiet --break-system-packages cryptography
             python3 - <<'PY'
@@ -217,6 +228,11 @@ jobs:
           files: |
             release-assets/MaterialShare-Setup-Windows-x64.exe
             release-assets/MaterialShare-Portable-Windows-x64.zip
-            release-assets/MaterialShare-macOS.dmg
+            release-assets/MaterialShare-macOS-arm64.dmg
+            release-assets/MaterialShare-macOS-x86_64.dmg
             release-assets/MaterialShare-Linux-x64.tar.gz
+            release-assets/material-share_*_amd64.deb
+            release-assets/material-share-*-x86_64.pkg.tar.zst
+            release-assets/PKGBUILD
+            release-assets/.SRCINFO
             release-assets/SHA256SUMS*

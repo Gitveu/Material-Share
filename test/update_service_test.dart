@@ -37,9 +37,14 @@ void main() {
         'size': 15000000,
       },
       {
-        'name': 'MaterialShare-macOS.dmg',
-        'browser_download_url': 'https://example.com/app.dmg',
+        'name': 'MaterialShare-macOS-arm64.dmg',
+        'browser_download_url': 'https://example.com/app-arm64.dmg',
         'size': 18000000,
+      },
+      {
+        'name': 'MaterialShare-macOS-x86_64.dmg',
+        'browser_download_url': 'https://example.com/app-x86_64.dmg',
+        'size': 18500000,
       },
       {
         'name': 'MaterialShare-Linux-x64.tar.gz',
@@ -72,15 +77,26 @@ void main() {
       expect(portable.openInBrowser, isFalse);
     });
 
-    test('selects DMG on macOS and tar.gz on Linux', () {
-      final mac = UpdateService.selectPlatformAsset(
+    test('selects arm64/x86_64 DMG on macOS and tar.gz on Linux', () {
+      final macArm = UpdateService.selectPlatformAsset(
         assets,
         fallbackHtmlUrl: 'https://example.com/releases',
         isWindows: false,
         isMacOS: true,
         isLinux: false,
+        macArm64: true,
       );
-      expect(mac.name, 'MaterialShare-macOS.dmg');
+      expect(macArm.name, 'MaterialShare-macOS-arm64.dmg');
+
+      final macIntel = UpdateService.selectPlatformAsset(
+        assets,
+        fallbackHtmlUrl: 'https://example.com/releases',
+        isWindows: false,
+        isMacOS: true,
+        isLinux: false,
+        macArm64: false,
+      );
+      expect(macIntel.name, 'MaterialShare-macOS-x86_64.dmg');
 
       final linux = UpdateService.selectPlatformAsset(
         assets,
