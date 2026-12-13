@@ -662,7 +662,7 @@ mod tests {
         )
         .unwrap();
 
-        let cfg = OAuthClientConfig::resolve(None, None, Some(tmp.path())).unwrap();
+        let cfg = discover_from_local_config_files(Some(tmp.path()), None).unwrap();
         assert_eq!(cfg.client_id, "99999-test.apps.googleusercontent.com");
         assert_eq!(cfg.client_secret.as_deref(), Some("example-desktop-secret"));
         assert!(!cfg.use_quickshare_scopes);
