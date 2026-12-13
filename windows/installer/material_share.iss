@@ -55,6 +55,8 @@ russian.AppRunningUninstall=Material Share сейчас запущен (возм
 english.AppRunningUninstall=Material Share is currently running (it may be minimized to the system tray).%n%nClick OK to close it and remove the application completely, or Cancel to abort.
 russian.AppRunningInstall=Material Share сейчас запущен (возможно, свёрнут в системный трей).%n%nНажмите «ОК», чтобы закрыть приложение и продолжить установку, или «Отмена» для выхода.
 english.AppRunningInstall=Material Share is currently running (it may be minimized to the system tray).%n%nClick OK to close it and continue installation, or Cancel to abort.
+russian.AppCloseFailed=Не удалось закрыть запущенный процесс Material Share. Закройте его вручную (через трей или Диспетчер задач) и повторите попытку.
+english.AppCloseFailed=Failed to close the running Material Share process. Please close it manually (from the system tray or Task Manager) and try again.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -84,10 +86,19 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchAfterInstall}"; Flags
 Type: filesandordirs; Name: "{app}"
 
 [Code]
+const
+  AppMutexName = 'Local\MaterialShareAppMutex';
+
 function IsAppRunning(): Boolean;
 var
   ResultCode: Integer;
 begin
+  if CheckForMutexes(AppMutexName) then
+  begin
+    Result := True;
+    Exit;
+  end;
+
   Result := False;
   if Exec(
     ExpandConstant('{cmd}'),
@@ -100,7 +111,7 @@ begin
     Result := (ResultCode = 0);
 end;
 
-procedure CloseRunningApp();
+function CloseRunningApp(): Boolean;
 var
   ResultCode, Attempts: Integer;
 begin
@@ -113,12 +124,14 @@ begin
     ResultCode
   );
   Attempts := 0;
-  while IsAppRunning() and (Attempts < 25) do
+  while IsAppRunning() and (Attempts < 30) do
   begin
     Sleep(200);
     Attempts := Attempts + 1;
   end;
-  Sleep(300);
+  // Let Windows release file handles on DLLs after process termination.
+  Sleep(500);
+  Result := not IsAppRunning();
 end;
 
 function InitializeUninstall(): Boolean;
@@ -134,7 +147,31 @@ begin
         Exit;
       end;
     end;
-    CloseRunningApp();
+    if not CloseRunningApp() then
+    begin
+      if not UninstallSilent() then
+        MsgBox(CustomMessage('AppCloseFailed'), mbError, MB_OK);
+      Result := False;
+      Exit;
+    end;
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  AppDir: String;
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    // Safety net if the user relaunched the app during the confirmation prompt.
+    if IsAppRunning() then
+      CloseRunningApp();
+  end
+  else if CurUninstallStep = usPostUninstall then
+  begin
+    AppDir := ExpandConstant('{app}');
+    if DirExists(AppDir) then
+      DelTree(AppDir, True, True, True);
   end;
 end;
 
@@ -151,6 +188,10 @@ begin
         Exit;
       end;
     end;
-    CloseRunningApp();
+    if not CloseRunningApp() then
+    begin
+      Result := CustomMessage('AppCloseFailed');
+      Exit;
+    end;
   end;
 end;
