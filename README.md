@@ -57,6 +57,7 @@ flutter run -d windows   # или linux / macos
   ./scripts/build_linux_bundle.sh
   ```
   Создаёт `dist/QuickShare-Linux-x64.tar.gz` с `libnearby_core.so`, иконкой и `install.sh`.
+- **GitHub Actions (автосборка релизов):** [release.yml](.github/workflows/release.yml) собирает Windows `.exe` + `.zip`, macOS `.dmg` и Linux `.tar.gz` по тегу `v*` или вручную (`workflow_dispatch`). Для встраивания входа в Google в релизные библиотеки (`.dll`/`.dylib`/`.so`) достаточно добавить в `Settings → Secrets and variables → Actions` секреты `NEARBY_OAUTH_CLIENT_ID` и `NEARBY_OAUTH_CLIENT_SECRET` (при сборке без секретов всё компилируется штатно, локальный обмен работает полностью).
 
 ## Лицензия
 
