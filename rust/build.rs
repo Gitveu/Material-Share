@@ -69,6 +69,7 @@ fn resolve_build_oauth(
 
     // 3. Local official Quick Share binary on the build machine (if present) so the
     //    compiled library works standalone on machines without any `.exe` installed.
+    #[allow(unused_mut)]
     let mut bin_candidates = vec![repo_root.join("nearby_share.exe")];
     #[cfg(target_os = "windows")]
     {
