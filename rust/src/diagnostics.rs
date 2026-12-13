@@ -137,7 +137,7 @@ fn probe_bluetooth_hint() -> (bool, bool) {
             && std::fs::read_dir("/sys/class/bluetooth")
                 .map(|mut d| d.next().is_some())
                 .unwrap_or(false);
-        return (present, present);
+        (present, present)
     }
     #[cfg(not(target_os = "linux"))]
     {
