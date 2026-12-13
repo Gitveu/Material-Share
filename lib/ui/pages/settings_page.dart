@@ -445,43 +445,49 @@ class _SettingsPageState extends State<SettingsPage> {
                                     horizontal: 20,
                                     vertical: 16,
                                   ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'Тема интерфейса',
-                                        style: theme.textTheme.titleSmall
-                                            ?.copyWith(
-                                          fontWeight: FontWeight.w600,
+                                  child: SizedBox(
+                                    width: double.infinity,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Тема интерфейса',
+                                          style: theme.textTheme.titleSmall
+                                              ?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 15,
+                                            color: cs.onSurface,
+                                          ),
                                         ),
-                                      ),
-                                      const SizedBox(height: 10),
-                                      ExpressiveConnectedButtons<String>(
-                                        selected: s.themeMode,
-                                        onChanged: (mode) =>
-                                            ctrl.updateSettings(
-                                          s.copyWith(themeMode: mode),
+                                        const SizedBox(height: 10),
+                                        ExpressiveConnectedButtons<String>(
+                                          selected: s.themeMode,
+                                          onChanged: (mode) =>
+                                              ctrl.updateSettings(
+                                            s.copyWith(themeMode: mode),
+                                          ),
+                                          segments: const [
+                                            ExpressiveSegment(
+                                              value: 'system',
+                                              label: 'Системная',
+                                              icon:
+                                                  Icons.brightness_auto_rounded,
+                                            ),
+                                            ExpressiveSegment(
+                                              value: 'light',
+                                              label: 'Светлая',
+                                              icon: Icons.light_mode_rounded,
+                                            ),
+                                            ExpressiveSegment(
+                                              value: 'dark',
+                                              label: 'Тёмная',
+                                              icon: Icons.dark_mode_rounded,
+                                            ),
+                                          ],
                                         ),
-                                        segments: const [
-                                          ExpressiveSegment(
-                                            value: 'system',
-                                            label: 'Системная',
-                                            icon: Icons.brightness_auto_rounded,
-                                          ),
-                                          ExpressiveSegment(
-                                            value: 'light',
-                                            label: 'Светлая',
-                                            icon: Icons.light_mode_rounded,
-                                          ),
-                                          ExpressiveSegment(
-                                            value: 'dark',
-                                            label: 'Тёмная',
-                                            icon: Icons.dark_mode_rounded,
-                                          ),
-                                        ],
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
                                 _CleanSettingsTile(
@@ -504,45 +510,51 @@ class _SettingsPageState extends State<SettingsPage> {
                                   color: cs.surfaceContainer,
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 20,
-                                    vertical: 14,
+                                    vertical: 16,
                                   ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'Акцент палитры',
-                                        style: theme.textTheme.titleSmall
-                                            ?.copyWith(
-                                          fontWeight: FontWeight.w600,
+                                  child: SizedBox(
+                                    width: double.infinity,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Акцент палитры',
+                                          style: theme.textTheme.titleSmall
+                                              ?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 15,
+                                            color: cs.onSurface,
+                                          ),
                                         ),
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Wrap(
-                                        spacing: 8,
-                                        runSpacing: 8,
-                                        children: [
-                                          for (final seed in paletteSeeds)
-                                            ChoiceChip(
-                                              avatar: CircleAvatar(
-                                                backgroundColor:
-                                                    Color(seed.argb),
-                                                radius: 7,
-                                              ),
-                                              label: Text(seed.name),
-                                              selected: !s.useDynamicColor &&
-                                                  s.seedColorArgb == seed.argb,
-                                              onSelected: (_) =>
-                                                  ctrl.updateSettings(
-                                                s.copyWith(
-                                                  seedColorArgb: seed.argb,
-                                                  useDynamicColor: false,
+                                        const SizedBox(height: 10),
+                                        Wrap(
+                                          spacing: 8,
+                                          runSpacing: 8,
+                                          children: [
+                                            for (final seed in paletteSeeds)
+                                              ChoiceChip(
+                                                avatar: CircleAvatar(
+                                                  backgroundColor:
+                                                      Color(seed.argb),
+                                                  radius: 7,
+                                                ),
+                                                label: Text(seed.name),
+                                                selected: !s.useDynamicColor &&
+                                                    s.seedColorArgb ==
+                                                        seed.argb,
+                                                onSelected: (_) =>
+                                                    ctrl.updateSettings(
+                                                  s.copyWith(
+                                                    seedColorArgb: seed.argb,
+                                                    useDynamicColor: false,
+                                                  ),
                                                 ),
                                               ),
-                                            ),
-                                        ],
-                                      ),
-                                    ],
+                                          ],
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ],

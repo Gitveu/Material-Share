@@ -3,7 +3,8 @@
 
 #define MyAppName "Material Share"
 #define MyAppVersion "1.0.2757.0"
-#define MyAppPublisher "Material Share"
+#define MyAppPublisher "Gitveu"
+#define MyAppURL "https://github.com/Gitveu/MaterialShare"
 #define MyAppExeName "material_share.exe"
 
 [Setup]
@@ -12,6 +13,9 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
+AppPublisherURL={#MyAppURL}
+AppSupportURL={#MyAppURL}/issues
+AppUpdatesURL={#MyAppURL}/releases
 DefaultDirName={autopf}\MaterialShare
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
