@@ -129,7 +129,8 @@ pub struct GcmMetadata {
     pub version: Option<i32>,
 }
 
-pub const GCM_TYPE_DEVICE_TO_DEVICE_MESSAGE: i32 = 7;
+/// `securegcm.Type.DEVICE_TO_DEVICE_MESSAGE = 13` (verified against `securegcm.proto`).
+pub const GCM_TYPE_DEVICE_TO_DEVICE_MESSAGE: i32 = 13;
 
 /// `third_party/ukey2/src/main/proto/device_to_device_messages.proto`
 #[derive(Clone, PartialEq, Message)]
