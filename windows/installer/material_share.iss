@@ -51,6 +51,10 @@ russian.IntegrationGroup=Интеграция с Windows:
 english.IntegrationGroup=Windows integration:
 russian.LaunchAfterInstall=Запустить Material Share
 english.LaunchAfterInstall=Launch Material Share
+russian.AppRunningUninstall=Material Share сейчас запущен (возможно, свёрнут в системный трей).%n%nНажмите «ОК», чтобы закрыть приложение и полностью удалить его, или «Отмена» для выхода.
+english.AppRunningUninstall=Material Share is currently running (it may be minimized to the system tray).%n%nClick OK to close it and remove the application completely, or Cancel to abort.
+russian.AppRunningInstall=Material Share сейчас запущен (возможно, свёрнут в системный трей).%n%nНажмите «ОК», чтобы закрыть приложение и продолжить установку, или «Отмена» для выхода.
+english.AppRunningInstall=Material Share is currently running (it may be minimized to the system tray).%n%nClick OK to close it and continue installation, or Cancel to abort.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -75,3 +79,78 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchAfterInstall}"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}"
+
+[Code]
+function IsAppRunning(): Boolean;
+var
+  ResultCode: Integer;
+begin
+  Result := False;
+  if Exec(
+    ExpandConstant('{cmd}'),
+    '/C tasklist /FI "IMAGENAME eq {#MyAppExeName}" /NH | find /I "{#MyAppExeName}" > nul',
+    '',
+    SW_HIDE,
+    ewWaitUntilTerminated,
+    ResultCode
+  ) then
+    Result := (ResultCode = 0);
+end;
+
+procedure CloseRunningApp();
+var
+  ResultCode, Attempts: Integer;
+begin
+  Exec(
+    ExpandConstant('{sys}\taskkill.exe'),
+    '/F /T /IM {#MyAppExeName}',
+    '',
+    SW_HIDE,
+    ewWaitUntilTerminated,
+    ResultCode
+  );
+  Attempts := 0;
+  while IsAppRunning() and (Attempts < 25) do
+  begin
+    Sleep(200);
+    Attempts := Attempts + 1;
+  end;
+  Sleep(300);
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  Result := True;
+  if IsAppRunning() then
+  begin
+    if not UninstallSilent() then
+    begin
+      if MsgBox(CustomMessage('AppRunningUninstall'), mbConfirmation, MB_OKCANCEL) <> IDOK then
+      begin
+        Result := False;
+        Exit;
+      end;
+    end;
+    CloseRunningApp();
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if IsAppRunning() then
+  begin
+    if not WizardSilent() then
+    begin
+      if MsgBox(CustomMessage('AppRunningInstall'), mbConfirmation, MB_OKCANCEL) <> IDOK then
+      begin
+        Result := CustomMessage('AppRunningInstall');
+        Exit;
+      end;
+    end;
+    CloseRunningApp();
+  end;
+end;
