@@ -24,14 +24,13 @@ void main() {
     expect(find.text('Перетащите файлы или папки'), findsOneWidget);
     expect(find.text('Выбрать'), findsOneWidget);
 
-    // Open visibility dialog via top-bar pill and switch to Hidden
+    // Open visibility dropdown via top-bar pill and switch to Hidden directly
     await tester.tap(find.text('Все рядом'));
     await tester.pumpAndSettle();
-    expect(find.text('Кто может отправлять вам файлы'), findsOneWidget);
+    expect(find.text('Все рядом на 10 минут'), findsOneWidget);
+    expect(find.text('Ваши устройства'), findsOneWidget);
 
     await tester.tap(find.text('Скрыто'));
-    await tester.pump(const Duration(milliseconds: 150));
-    await tester.tap(find.text('Готово'));
     await tester.pumpAndSettle();
     expect(controller.settings.visibility, VisibilityMode.noOne);
     expect(find.text('Скрыто'), findsOneWidget);

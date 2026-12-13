@@ -21,6 +21,8 @@ enum _TopMenuAction { history, backup, qr, diagnostics, refresh }
 
 enum _SelectSource { files, folder, text, clipboard, wifi, qr }
 
+enum _VisibilityChoice { noOne, yourDevices, contacts, everyone, everyone10Min }
+
 /// Main Quick Share window matching the official Google Quick Share layout:
 /// clean top bar (device name, visibility pill, help/tools, settings, avatar)
 /// and full-height dashed dropzone that smoothly transitions to the send &
@@ -266,10 +268,26 @@ class _SharePageState extends State<SharePage> {
                     ),
                   ),
                   const SizedBox(width: 12),
-                  _VisibilityPill(
+                  _VisibilityDropdownPill(
                     visibility: settings.visibility,
                     remaining: remaining,
-                    onTap: () => showVisibilityDialog(context, ctrl),
+                    onSelected: (choice) {
+                      switch (choice) {
+                        case _VisibilityChoice.noOne:
+                          ctrl.setVisibility(VisibilityMode.noOne);
+                        case _VisibilityChoice.yourDevices:
+                          ctrl.setVisibility(VisibilityMode.yourDevices);
+                        case _VisibilityChoice.contacts:
+                          ctrl.setVisibility(VisibilityMode.allContacts);
+                        case _VisibilityChoice.everyone:
+                          ctrl.setVisibility(VisibilityMode.everyone);
+                        case _VisibilityChoice.everyone10Min:
+                          ctrl.setVisibility(
+                            VisibilityMode.everyone,
+                            temporarySeconds: 600,
+                          );
+                      }
+                    },
                   ),
                   const SizedBox(width: 6),
                   PopupMenuButton<_TopMenuAction>(
@@ -994,33 +1012,141 @@ class _SharePageState extends State<SharePage> {
   }
 }
 
-class _VisibilityPill extends StatelessWidget {
-  const _VisibilityPill({
+class _VisibilityDropdownPill extends StatelessWidget {
+  const _VisibilityDropdownPill({
     required this.visibility,
     required this.remaining,
-    required this.onTap,
+    required this.onSelected,
   });
 
   final VisibilityMode visibility;
   final Duration? remaining;
-  final VoidCallback onTap;
+  final ValueChanged<_VisibilityChoice> onSelected;
+
+  _VisibilityChoice get _currentChoice {
+    if (visibility == VisibilityMode.everyone && remaining != null) {
+      return _VisibilityChoice.everyone10Min;
+    }
+    return switch (visibility) {
+      VisibilityMode.noOne => _VisibilityChoice.noOne,
+      VisibilityMode.yourDevices => _VisibilityChoice.yourDevices,
+      VisibilityMode.allContacts ||
+      VisibilityMode.selectedContacts =>
+        _VisibilityChoice.contacts,
+      VisibilityMode.everyone => _VisibilityChoice.everyone,
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final isHidden = visibility == VisibilityMode.noOne;
+    final current = _currentChoice;
 
     final label = remaining != null
         ? '${visibility.label} · ${remaining!.inMinutes}:${(remaining!.inSeconds % 60).toString().padLeft(2, '0')}'
         : visibility.label;
 
-    return Material(
-      color: cs.surfaceContainerHigh,
-      shape: const StadiumBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
+    const options = [
+      (
+        choice: _VisibilityChoice.noOne,
+        icon: Icons.visibility_off_outlined,
+        label: 'Скрыто',
+      ),
+      (
+        choice: _VisibilityChoice.yourDevices,
+        icon: Icons.devices_rounded,
+        label: 'Ваши устройства',
+      ),
+      (
+        choice: _VisibilityChoice.contacts,
+        icon: Icons.contacts_outlined,
+        label: 'Контакты',
+      ),
+      (
+        choice: _VisibilityChoice.everyone,
+        icon: Icons.people_alt_outlined,
+        label: 'Все рядом',
+      ),
+      (
+        choice: _VisibilityChoice.everyone10Min,
+        icon: Icons.people_alt_outlined,
+        label: 'Все рядом на 10 минут',
+      ),
+    ];
+
+    return PopupMenuButton<_VisibilityChoice>(
+      tooltip: 'Видимость устройства',
+      position: PopupMenuPosition.under,
+      offset: const Offset(0, 6),
+      padding: EdgeInsets.zero,
+      menuPadding: const EdgeInsets.symmetric(vertical: 6),
+      constraints: const BoxConstraints(minWidth: 256, maxWidth: 290),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+      ),
+      color: cs.surfaceContainerLow,
+      onSelected: onSelected,
+      itemBuilder: (ctx) {
+        final menuTheme = Theme.of(ctx);
+        final menuCs = menuTheme.colorScheme;
+        return [
+          for (final opt in options)
+            PopupMenuItem<_VisibilityChoice>(
+              value: opt.choice,
+              padding: EdgeInsets.zero,
+              height: 46,
+              child: Container(
+                width: double.infinity,
+                color: current == opt.choice
+                    ? menuCs.primaryContainer
+                    : Colors.transparent,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      opt.icon,
+                      size: 20,
+                      color: current == opt.choice
+                          ? menuCs.onPrimaryContainer
+                          : menuCs.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Text(
+                        opt.label,
+                        style: menuTheme.textTheme.bodyMedium?.copyWith(
+                          color: current == opt.choice
+                              ? menuCs.onPrimaryContainer
+                              : menuCs.onSurface,
+                          fontWeight: current == opt.choice
+                              ? FontWeight.w500
+                              : FontWeight.w400,
+                        ),
+                      ),
+                    ),
+                    if (current == opt.choice) ...[
+                      const SizedBox(width: 8),
+                      Icon(
+                        Icons.check_rounded,
+                        size: 18,
+                        color: menuCs.onPrimaryContainer,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+        ];
+      },
+      child: Material(
+        color: cs.surfaceContainerHigh,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(6, 5, 12, 5),
           child: Row(
