@@ -6,7 +6,9 @@ import 'package:kequi/kequi.dart';
 
 import '../../core/desktop_shell.dart';
 import '../../core/nearby_controller.dart';
+import '../../core/update_service.dart';
 import '../widgets/quick_share_dialogs.dart';
+import '../widgets/update_dialog.dart';
 import 'backup_page.dart';
 import 'history_page.dart';
 
@@ -26,6 +28,9 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   bool _aboutExpanded = false;
   bool _contextMenuEnabled = false;
+  bool _checkingUpdates = false;
+  UpdateInfo? _availableUpdate = UpdateService.cachedUpdate;
+  String? _updateStatusNote;
 
   @override
   void initState() {
@@ -36,6 +41,53 @@ class _SettingsPageState extends State<SettingsPage> {
           setState(() => _contextMenuEnabled = enabled);
         }
       });
+    }
+  }
+
+  Future<void> _checkForUpdates() async {
+    if (_checkingUpdates) return;
+    final existing = _availableUpdate;
+    if (existing != null && existing.hasNewVersion) {
+      await showUpdateDialog(context, existing, controller: widget.controller);
+      return;
+    }
+
+    setState(() {
+      _checkingUpdates = true;
+      _updateStatusNote = null;
+    });
+    try {
+      final info = await UpdateService.checkForUpdate(force: true);
+      if (!mounted) return;
+      setState(() {
+        _checkingUpdates = false;
+        _availableUpdate = info;
+        _updateStatusNote =
+            info == null ? 'Установлена последняя версия ($currentAppVersion)' : null;
+      });
+      if (info != null && info.hasNewVersion) {
+        await showUpdateDialog(context, info, controller: widget.controller);
+      } else {
+        LiquidToast.show(
+          const LiquidToast(
+            icon: Icons.check_circle_outline_rounded,
+            message: Text('Установлена последняя версия'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e.toString();
+      setState(() {
+        _checkingUpdates = false;
+        _updateStatusNote = msg;
+      });
+      LiquidToast.show(
+        LiquidToast(
+          icon: Icons.info_outline_rounded,
+          message: Text(msg),
+        ),
+      );
     }
   }
 
@@ -219,18 +271,49 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                         ),
                         _CleanSettingsTile(
-                          title: 'Отправлять данные диагностики',
-                          subtitle:
-                              'Помогать улучшать работу Material Share, собирая данные диагностики',
-                          trailing: Switch(
-                            value: s.analyticsEnabled,
-                            onChanged: (v) => ctrl.updateSettings(
-                              s.copyWith(analyticsEnabled: v),
-                            ),
-                          ),
-                          onTap: () => ctrl.updateSettings(
-                            s.copyWith(analyticsEnabled: !s.analyticsEnabled),
-                          ),
+                          title: 'Обновления',
+                          subtitle: _checkingUpdates
+                              ? 'Проверка обновлений на GitHub…'
+                              : _availableUpdate != null &&
+                                      _availableUpdate!.hasNewVersion
+                                  ? 'Доступна версия ${_availableUpdate!.displayLatestVersion}'
+                                  : _updateStatusNote ??
+                                      'Проверить наличие новой версии ($currentAppVersion)',
+                          trailing: _checkingUpdates
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.2,
+                                  ),
+                                )
+                              : _availableUpdate != null &&
+                                      _availableUpdate!.hasNewVersion
+                                  ? Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: cs.primaryContainer,
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        _availableUpdate!.displayLatestVersion,
+                                        style: theme.textTheme.labelMedium
+                                            ?.copyWith(
+                                          color: cs.onPrimaryContainer,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    )
+                                  : Icon(
+                                      Icons.system_update_alt_rounded,
+                                      size: 20,
+                                      color: cs.onSurfaceVariant,
+                                    ),
+                          onTap: _checkForUpdates,
                         ),
                         _CleanSettingsTile(
                           title: 'О приложении Material Share',

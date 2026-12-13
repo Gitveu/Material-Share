@@ -44,7 +44,8 @@ void main() {
     expect(find.text('Видимость устройства'), findsOneWidget);
     expect(find.text('Сохранять полученные файлы в'), findsOneWidget);
     expect(find.text('Запускать автоматически при входе'), findsOneWidget);
-    expect(find.text('Отправлять данные диагностики'), findsOneWidget);
+    expect(find.text('Отправлять данные диагностики'), findsNothing);
+    expect(find.text('Обновления'), findsOneWidget);
     expect(find.text('О приложении Material Share'), findsOneWidget);
 
     // Expand About Material Share and navigate to History

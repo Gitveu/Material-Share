@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dynamic_color/dynamic_color.dart';
@@ -8,10 +9,12 @@ import 'core/desktop_shell.dart';
 import 'core/models.dart';
 import 'core/nearby_controller.dart';
 import 'core/nearby_ffi.dart';
+import 'core/update_service.dart';
 import 'ui/pages/onboarding_page.dart';
 import 'ui/pages/share_page.dart';
 import 'ui/theme.dart';
 import 'ui/widgets/transfer_request_dialog.dart';
+import 'ui/widgets/update_dialog.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -167,6 +170,19 @@ class _ControllerEffectsHostState extends State<_ControllerEffectsHost> {
   void initState() {
     super.initState();
     widget.controller.addListener(_handleControllerEffects);
+    if (DesktopShell.isWindowInitialized) {
+      unawaited(_checkStartupUpdates());
+    }
+  }
+
+  Future<void> _checkStartupUpdates() async {
+    await Future<void>.delayed(const Duration(seconds: 3));
+    if (!mounted) return;
+    final info = await UpdateService.checkForUpdate();
+    if (!mounted || info == null || !info.hasNewVersion) return;
+    final navCtx = widget.navigatorKey.currentContext;
+    if (navCtx == null || !navCtx.mounted) return;
+    await autoPromptForUpdate(navCtx, info, controller: widget.controller);
   }
 
   @override

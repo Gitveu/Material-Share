@@ -1,0 +1,677 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import 'desktop_shell.dart';
+import 'models.dart';
+
+/// Current Material Share version (kept in sync with `pubspec.yaml` and `material_share.iss`).
+const String currentAppVersion = '1.0.2757';
+
+class UpdateInfo {
+  const UpdateInfo({
+    required this.currentVersion,
+    required this.latestVersion,
+    required this.downloadUrl,
+    this.releaseNotes,
+    required this.assetSize,
+    this.openInBrowser = false,
+    this.assetName = '',
+  });
+
+  final String currentVersion;
+  final String latestVersion;
+  final String downloadUrl;
+  final String? releaseNotes;
+  final int assetSize;
+  final bool openInBrowser;
+  final String assetName;
+
+  String get formattedSize => assetSize > 0 ? formatBytes(assetSize) : '';
+
+  String get displayCurrentVersion =>
+      UpdateService.displayVersion(currentVersion);
+
+  String get displayLatestVersion =>
+      UpdateService.displayVersion(latestVersion);
+
+  bool get hasNewVersion =>
+      UpdateService.isNewerRelease(latestVersion, currentVersion);
+}
+
+class UpdateCheckException implements Exception {
+  const UpdateCheckException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Cross-platform GitHub Releases updater modeled after `keqdroid`:
+/// - Checks `https://api.github.com/repos/Gitveu/MaterialShare/releases/latest`
+/// - Picks platform asset automatically (Windows Inno Setup vs Portable ZIP, macOS DMG, Linux tar.gz)
+/// - Downloads with live progress and applies silently on Windows (relaunching the app afterwards)
+/// - Persists skipped versions & auto-prompt cooldown in `<appSupport>/update_state.json`
+class UpdateService {
+  UpdateService._();
+
+  static const owner = 'Gitveu';
+  static const repo = 'MaterialShare';
+
+  static final _releaseTagPattern = RegExp(
+    r'^v?\d+\.\d+(?:\.\d+){0,2}(?:-[\w.]+)?$',
+    caseSensitive: false,
+  );
+
+  static UpdateInfo? _cachedResult;
+  static DateTime? _lastAutoCheckAt;
+  static Future<UpdateInfo?>? _autoCheckInFlight;
+  static String? promptedVersionThisSession;
+
+  @visibleForTesting
+  static Duration minAutoCheckGap = const Duration(minutes: 30);
+
+  @visibleForTesting
+  static Future<UpdateInfo?> Function()? fetchOverride;
+
+  static UpdateInfo? get cachedUpdate => _cachedResult;
+
+  @visibleForTesting
+  static void resetForTest() {
+    _cachedResult = null;
+    _lastAutoCheckAt = null;
+    _autoCheckInFlight = null;
+    promptedVersionThisSession = null;
+    fetchOverride = null;
+  }
+
+  static String displayVersion(String raw) {
+    final cleaned = raw.trim();
+    if (cleaned.isEmpty) return 'v0.0.0';
+    return cleaned.startsWith('v') || cleaned.startsWith('V')
+        ? 'v${cleaned.substring(1)}'
+        : 'v$cleaned';
+  }
+
+  /// Compares two release version strings (e.g. `v1.0.2758` vs `1.0.2757`, supporting
+  /// 2–4 numeric components and optional pre-release suffixes like `-beta.1`).
+  static bool isNewerRelease(String latestRaw, String currentRaw) {
+    final latest = _parseVersion(latestRaw);
+    final current = _parseVersion(currentRaw);
+    if (latest == null || current == null) return false;
+
+    final maxLen = latest.numbers.length > current.numbers.length
+        ? latest.numbers.length
+        : current.numbers.length;
+    for (var i = 0; i < maxLen; i++) {
+      final a = i < latest.numbers.length ? latest.numbers[i] : 0;
+      final b = i < current.numbers.length ? current.numbers[i] : 0;
+      if (a != b) return a > b;
+    }
+
+    // Stable release beats pre-release of the same numeric tuple
+    if (latest.pre == null && current.pre != null) return true;
+    if (latest.pre != null && current.pre == null) return false;
+    if (latest.pre != null && current.pre != null) {
+      return latest.pre!.compareTo(current.pre!) > 0;
+    }
+    return false;
+  }
+
+  static ({List<int> numbers, String? pre})? _parseVersion(String raw) {
+    var s = raw.trim();
+    if (s.startsWith('v') || s.startsWith('V')) {
+      s = s.substring(1);
+    }
+    // Strip build metadata (+123)
+    final plusIdx = s.indexOf('+');
+    if (plusIdx != -1) {
+      s = s.substring(0, plusIdx);
+    }
+    String? pre;
+    final dashIdx = s.indexOf('-');
+    if (dashIdx != -1) {
+      pre = s.substring(dashIdx + 1).trim();
+      s = s.substring(0, dashIdx);
+    }
+    final parts = s.split('.');
+    if (parts.length < 2) return null;
+    final nums = <int>[];
+    for (final part in parts) {
+      final n = int.tryParse(part);
+      if (n == null || n < 0) return null;
+      nums.add(n);
+    }
+    return (numbers: nums, pre: pre?.isEmpty == true ? null : pre);
+  }
+
+  /// Detects whether this Windows copy was installed via Inno Setup (`unins000.exe` next to exe).
+  static bool isWindowsInstalledCopy() {
+    if (!Platform.isWindows) return false;
+    final exeDir = p.dirname(Platform.resolvedExecutable);
+    return File(p.join(exeDir, 'unins000.exe')).existsSync();
+  }
+
+  /// Selects the best GitHub Release asset for the target platform & install mode.
+  @visibleForTesting
+  static ({String name, String url, int size, bool openInBrowser})
+      selectPlatformAsset(
+    List<Map<String, dynamic>> assets, {
+    required String fallbackHtmlUrl,
+    bool? isWindows,
+    bool? isMacOS,
+    bool? isLinux,
+    bool? windowsInstalled,
+  }) {
+    final win = isWindows ?? Platform.isWindows;
+    final mac = isMacOS ?? Platform.isMacOS;
+    final lin = isLinux ?? Platform.isLinux;
+    final installed = windowsInstalled ?? isWindowsInstalledCopy();
+
+    Map<String, dynamic>? pick(bool Function(String lowerName) predicate) {
+      for (final asset in assets) {
+        final name = (asset['name'] as String? ?? '').toLowerCase();
+        final url = asset['browser_download_url'] as String? ?? '';
+        if (url.isNotEmpty && predicate(name)) {
+          return asset;
+        }
+      }
+      return null;
+    }
+
+    Map<String, dynamic>? chosen;
+    if (win) {
+      if (installed) {
+        chosen = pick((n) => n.endsWith('.exe') && n.contains('setup')) ??
+            pick((n) => n.endsWith('.exe')) ??
+            pick((n) => n.endsWith('.zip') && n.contains('windows'));
+      } else {
+        chosen = pick((n) => n.endsWith('.zip') && n.contains('portable')) ??
+            pick((n) => n.endsWith('.zip') && n.contains('windows')) ??
+            pick((n) => n.endsWith('.exe') && n.contains('setup'));
+      }
+    } else if (mac) {
+      chosen = pick((n) => n.endsWith('.dmg'));
+    } else if (lin) {
+      chosen = pick((n) => n.endsWith('.tar.gz') && n.contains('linux')) ??
+          pick((n) => n.endsWith('.appimage')) ??
+          pick((n) => n.endsWith('.tar.gz'));
+    }
+
+    if (chosen != null) {
+      return (
+        name: chosen['name'] as String? ?? '',
+        url: chosen['browser_download_url'] as String? ?? fallbackHtmlUrl,
+        size: (chosen['size'] as num?)?.toInt() ?? 0,
+        openInBrowser: false,
+      );
+    }
+
+    return (
+      name: '',
+      url: fallbackHtmlUrl,
+      size: 0,
+      openInBrowser: true,
+    );
+  }
+
+  /// Checks GitHub Releases for a newer version.
+  /// When `force == false`, caches results for 30 minutes and swallows errors silently.
+  static Future<UpdateInfo?> checkForUpdate({bool force = false}) async {
+    if (!force) {
+      final last = _lastAutoCheckAt;
+      if (last != null && DateTime.now().difference(last) < minAutoCheckGap) {
+        return _cachedResult;
+      }
+      if (_autoCheckInFlight != null) return _autoCheckInFlight;
+      _autoCheckInFlight = _runAutoCheck().whenComplete(() {
+        _autoCheckInFlight = null;
+      });
+      return _autoCheckInFlight;
+    }
+
+    final result = await (fetchOverride ?? _fetchLatestRelease)();
+    _cachedResult = result;
+    _lastAutoCheckAt = DateTime.now();
+    return result;
+  }
+
+  static Future<UpdateInfo?> _runAutoCheck() async {
+    try {
+      final result = await (fetchOverride ?? _fetchLatestRelease)();
+      _cachedResult = result;
+      _lastAutoCheckAt = DateTime.now();
+      return result;
+    } catch (_) {
+      return _cachedResult;
+    }
+  }
+
+  static Future<UpdateInfo?> _fetchLatestRelease() async {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 12);
+    try {
+      final uri = Uri.https(
+        'api.github.com',
+        '/repos/$owner/$repo/releases/latest',
+      );
+      final req = await client.getUrl(uri);
+      req.headers.set(HttpHeaders.userAgentHeader, '$repo-updater');
+      req.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
+
+      final resp = await req.close().timeout(const Duration(seconds: 15));
+      final body = await resp.transform(utf8.decoder).join();
+
+      if (resp.statusCode == 404) {
+        throw const UpdateCheckException(
+          'Релизы пока не опубликованы или репозиторий приватный',
+        );
+      }
+      if (resp.statusCode == 403 || resp.statusCode == 429) {
+        throw const UpdateCheckException(
+          'Превышен лимит запросов GitHub API. Попробуйте позже',
+        );
+      }
+      if (resp.statusCode != 200) {
+        throw UpdateCheckException(
+          'GitHub API вернул код ${resp.statusCode}',
+        );
+      }
+
+      final decoded = jsonDecode(body);
+      if (decoded is! Map<String, dynamic>) {
+        throw const UpdateCheckException('Некорректный ответ GitHub API');
+      }
+
+      final tag = (decoded['tag_name'] as String? ?? '').trim();
+      if (tag.isEmpty || !_releaseTagPattern.hasMatch(tag)) {
+        return null;
+      }
+      if (!isNewerRelease(tag, currentAppVersion)) {
+        return null;
+      }
+
+      final htmlUrl = decoded['html_url'] as String? ??
+          'https://github.com/$owner/$repo/releases/latest';
+      final rawNotes = decoded['body'] as String?;
+      final rawAssets = (decoded['assets'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .toList();
+
+      final selected = selectPlatformAsset(
+        rawAssets,
+        fallbackHtmlUrl: htmlUrl,
+      );
+
+      return UpdateInfo(
+        currentVersion: currentAppVersion,
+        latestVersion: tag,
+        downloadUrl: selected.url,
+        releaseNotes: rawNotes,
+        assetSize: selected.size,
+        openInBrowser: selected.openInBrowser,
+        assetName: selected.name,
+      );
+    } on UpdateCheckException {
+      rethrow;
+    } catch (e) {
+      throw UpdateCheckException('Не удалось проверить обновления: $e');
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Downloads the release asset with progress and launches the platform updater.
+  /// Returns `true` if the application is about to restart/exit to apply the update.
+  static Future<bool> downloadAndInstall(
+    UpdateInfo info, {
+    void Function(int received, int total)? onProgress,
+    VoidCallback? onApplying,
+    Future<void> Function()? beforeRestart,
+  }) async {
+    if (info.openInBrowser || info.downloadUrl.isEmpty) {
+      await DesktopShell.openUrl(info.downloadUrl);
+      return false;
+    }
+
+    final fileName = info.assetName.isNotEmpty
+        ? p.basename(info.assetName)
+        : 'material_share_update';
+    final updateDir = Directory(
+      p.join(Directory.systemTemp.path, 'material_share_update'),
+    );
+    await updateDir.create(recursive: true);
+    final destPath = p.join(updateDir.path, fileName);
+    final destFile = File(destPath);
+    if (await destFile.exists()) {
+      await destFile.delete();
+    }
+
+    await _downloadFile(
+      info.downloadUrl,
+      destFile,
+      expectedSize: info.assetSize,
+      onProgress: onProgress,
+    );
+
+    onApplying?.call();
+
+    if (Platform.isWindows) {
+      final lower = fileName.toLowerCase();
+      if (lower.endsWith('.exe')) {
+        await _runWindowsSilentSetup(
+          setupPath: destPath,
+          beforeRestart: beforeRestart,
+        );
+        return true;
+      }
+      if (lower.endsWith('.zip')) {
+        await _runWindowsPortableZipUpdate(
+          zipPath: destPath,
+          beforeRestart: beforeRestart,
+        );
+        return true;
+      }
+      await DesktopShell.openPathInFileManager(updateDir.path);
+      return false;
+    }
+
+    if (Platform.isMacOS) {
+      await Process.start('open', [destPath]);
+      return false;
+    }
+
+    if (Platform.isLinux) {
+      await DesktopShell.openPathInFileManager(updateDir.path);
+      return false;
+    }
+
+    return false;
+  }
+
+  static Future<void> _downloadFile(
+    String url,
+    File destFile, {
+    required int expectedSize,
+    void Function(int received, int total)? onProgress,
+  }) async {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final req = await client.getUrl(Uri.parse(url));
+      req.followRedirects = true;
+      req.maxRedirects = 8;
+      req.headers.set(HttpHeaders.userAgentHeader, '$repo-updater');
+
+      final resp = await req.close();
+      if (resp.statusCode != 200) {
+        throw UpdateCheckException(
+          'Не удалось скачать обновление (HTTP ${resp.statusCode})',
+        );
+      }
+
+      final total = resp.contentLength > 0 ? resp.contentLength : expectedSize;
+      var received = 0;
+      final sink = destFile.openWrite();
+      try {
+        await for (final chunk in resp) {
+          sink.add(chunk);
+          received += chunk.length;
+          onProgress?.call(received, total);
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Applies Inno Setup `.exe` silently (1:1 with `keqdroid`'s `WindowsSetupUpdater`),
+  /// waits for this app to close, installs, relaunches `material_share.exe`, and cleans up.
+  static Future<void> _runWindowsSilentSetup({
+    required String setupPath,
+    Future<void> Function()? beforeRestart,
+  }) async {
+    final scriptPath = p.join(
+      p.dirname(setupPath),
+      'material_share_setup_${DateTime.now().millisecondsSinceEpoch}.ps1',
+    );
+    // UTF-8 BOM is required for Windows PowerShell 5.1
+    await File(scriptPath).writeAsString('\u{FEFF}$_windowsSetupScript', flush: true);
+
+    await beforeRestart?.call();
+    final proc = await Process.start(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-WindowStyle',
+        'Hidden',
+        '-File',
+        scriptPath,
+        '-Setup',
+        setupPath,
+        '-ExePath',
+        Platform.resolvedExecutable,
+        '-AppPid',
+        '$pid',
+      ],
+      mode: ProcessStartMode.normal,
+    );
+    unawaited(proc.stdout.drain<void>());
+    unawaited(proc.stderr.drain<void>());
+    await DesktopShell.quitApp();
+  }
+
+  /// Applies Portable `.zip` update over the current executable directory and relaunches.
+  static Future<void> _runWindowsPortableZipUpdate({
+    required String zipPath,
+    Future<void> Function()? beforeRestart,
+  }) async {
+    final scriptPath = p.join(
+      p.dirname(zipPath),
+      'material_share_zip_${DateTime.now().millisecondsSinceEpoch}.ps1',
+    );
+    await File(scriptPath).writeAsString('\u{FEFF}$_windowsZipScript', flush: true);
+
+    await beforeRestart?.call();
+    final proc = await Process.start(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-WindowStyle',
+        'Hidden',
+        '-File',
+        scriptPath,
+        '-ZipPath',
+        zipPath,
+        '-AppDir',
+        p.dirname(Platform.resolvedExecutable),
+        '-ExePath',
+        Platform.resolvedExecutable,
+        '-AppPid',
+        '$pid',
+      ],
+      mode: ProcessStartMode.normal,
+    );
+    unawaited(proc.stdout.drain<void>());
+    unawaited(proc.stderr.drain<void>());
+    await DesktopShell.quitApp();
+  }
+
+  static const _windowsSetupScript = r'''
+param(
+  [Parameter(Mandatory = $true)][string]$Setup,
+  [Parameter(Mandatory = $true)][string]$ExePath,
+  [Parameter(Mandatory = $true)][int]$AppPid
+)
+
+$ErrorActionPreference = 'Continue'
+for ($i = 0; $i -lt 120; $i++) {
+  if (-not (Get-Process -Id $AppPid -ErrorAction SilentlyContinue)) { break }
+  Start-Sleep -Seconds 1
+}
+Start-Sleep -Seconds 1
+
+$setupLog = Join-Path $env:TEMP 'material_share_setup.log'
+try {
+  $p = Start-Process -FilePath $Setup -PassThru -Wait -ArgumentList @(
+    '/SP-', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$setupLog`"")
+} catch {}
+
+try {
+  Start-Process -FilePath $ExePath -WorkingDirectory (Split-Path -Parent $ExePath)
+} catch {}
+
+Remove-Item -LiteralPath $Setup -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
+''';
+
+  static const _windowsZipScript = r'''
+param(
+  [Parameter(Mandatory = $true)][string]$ZipPath,
+  [Parameter(Mandatory = $true)][string]$AppDir,
+  [Parameter(Mandatory = $true)][string]$ExePath,
+  [Parameter(Mandatory = $true)][int]$AppPid
+)
+
+$ErrorActionPreference = 'Continue'
+for ($i = 0; $i -lt 120; $i++) {
+  if (-not (Get-Process -Id $AppPid -ErrorAction SilentlyContinue)) { break }
+  Start-Sleep -Seconds 1
+}
+Start-Sleep -Seconds 1
+
+try {
+  Expand-Archive -LiteralPath $ZipPath -DestinationPath $AppDir -Force
+} catch {}
+
+try {
+  Start-Process -FilePath $ExePath -WorkingDirectory $AppDir
+} catch {}
+
+Remove-Item -LiteralPath $ZipPath -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
+''';
+
+  // ---- Persistent update state (`update_state.json`) ----
+
+  static Future<File> _stateFile() async {
+    final dir = await getApplicationSupportDirectory();
+    return File(p.join(dir.path, 'update_state.json'));
+  }
+
+  static Future<Map<String, dynamic>> _readState() async {
+    try {
+      final f = await _stateFile();
+      if (!await f.exists()) return {};
+      final decoded = jsonDecode(await f.readAsString());
+      return decoded is Map<String, dynamic> ? decoded : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> _writeState(Map<String, dynamic> state) async {
+    try {
+      final f = await _stateFile();
+      await f.parent.create(recursive: true);
+      await f.writeAsString(jsonEncode(state), flush: true);
+    } catch (_) {}
+  }
+
+  static Future<bool> isSkipped(String version) async {
+    final st = await _readState();
+    return st['skipped_version'] == version;
+  }
+
+  static Future<void> skipVersion(String version) async {
+    final st = await _readState();
+    st['skipped_version'] = version;
+    await _writeState(st);
+  }
+
+  static Future<bool> autoPromptDue({int days = 1}) async {
+    final st = await _readState();
+    final last = (st['auto_prompted_at'] as num?)?.toInt();
+    if (last == null) return true;
+    final since = DateTime.now().difference(
+      DateTime.fromMillisecondsSinceEpoch(last),
+    );
+    return since.isNegative || since >= Duration(days: days);
+  }
+
+  static Future<void> markAutoPrompted() async {
+    final st = await _readState();
+    st['auto_prompted_at'] = DateTime.now().millisecondsSinceEpoch;
+    await _writeState(st);
+  }
+}
+
+/// Cleans GitHub release notes of HTML blocks, image badges, and extra blank lines
+/// (ported from `keqdroid`'s `sanitizeReleaseNotes`).
+String sanitizeReleaseNotes(String raw) {
+  var text = raw.replaceAll('\r\n', '\n');
+  final codeSpans = <String>[];
+  text = text.replaceAllMapped(RegExp(r'```[\s\S]*?```|`[^`\n]+`'), (m) {
+    final idx = codeSpans.length;
+    codeSpans.add(m.group(0)!);
+    return '\u0000CODE$idx\u0000';
+  });
+
+  text = text
+      .replaceAll(RegExp(r'<!--[\s\S]*?-->'), '')
+      .replaceAll(
+        RegExp(
+          r'<div\b[^>]*\balign\s*=\s*["\x27]?center["\x27]?[^>]*>[\s\S]*?</div>',
+          caseSensitive: false,
+        ),
+        '',
+      )
+      .replaceAll(
+        RegExp(r'<table\b[^>]*>[\s\S]*?</table>', caseSensitive: false),
+        '',
+      )
+      .replaceAll(
+        RegExp(r'<picture\b[^>]*>[\s\S]*?</picture>', caseSensitive: false),
+        '',
+      )
+      .replaceAll(
+        RegExp(r'<a\b[^>]*>\s*(?:<img\b[^>]*>\s*)+</a>', caseSensitive: false),
+        '',
+      )
+      .replaceAll(RegExp(r'\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)'), '')
+      .replaceAll(RegExp(r'!\[[^\]]*\]\([^)]*\)'), '')
+      .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+      .replaceAll(RegExp(r'</?p\b[^>]*>', caseSensitive: false), '\n')
+      .replaceAll(
+        RegExp(r'</?(?:details|summary)\b[^>]*>', caseSensitive: false),
+        '\n',
+      )
+      .replaceAll(RegExp(r'<h[1-6]\b[^>]*>', caseSensitive: false), '\n')
+      .replaceAll(RegExp(r'</h[1-6]>', caseSensitive: false), '\n')
+      .replaceAll(RegExp(r'<[a-zA-Z!/][^>]*>'), '')
+      .replaceAll(RegExp(r'&nbsp;|&#160;|&#xa0;', caseSensitive: false), ' ')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&quot;', '"')
+      .replaceAll(RegExp(r'&#39;|&apos;', caseSensitive: false), "'")
+      .replaceAll('&amp;', '&')
+      .replaceAll(RegExp(r'^[ \t]+$', multiLine: true), '')
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+      .trim();
+
+  for (var i = 0; i < codeSpans.length; i++) {
+    text = text.replaceAll('\u0000CODE$i\u0000', codeSpans[i]);
+  }
+  return text;
+}

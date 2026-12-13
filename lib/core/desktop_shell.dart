@@ -41,6 +41,8 @@ class DesktopShell with WindowListener, TrayListener {
   static bool get _isDesktop =>
       !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
 
+  static bool get isWindowInitialized => _windowInitialized;
+
   /// Parses CLI arguments (`--minimized` and any existing file/directory paths).
   static ({bool minimized, List<String> paths}) parseLaunchArgs(
     List<String> args,
