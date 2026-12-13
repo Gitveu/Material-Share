@@ -6,25 +6,13 @@ import '../../core/desktop_shell.dart';
 import '../../core/models.dart';
 import '../../core/nearby_controller.dart';
 import '../theme.dart';
-import 'oauth_setup_dialog.dart';
 
-/// Shared 1-click Google Sign-In trigger with automatic fallback to OAuth setup.
+/// Shared 1-click Google Sign-In trigger.
 Future<void> triggerGoogleSignIn(
   BuildContext context,
   NearbyController controller,
 ) async {
-  final result = await controller.signInWithGoogle();
-  if (!context.mounted) return;
-  if (result == SignInTriggerResult.needsOAuthConfig) {
-    final saved = await OAuthSetupDialog.show(
-      context,
-      controller,
-      proceedToSignIn: true,
-    );
-    if (saved && context.mounted) {
-      await controller.signInWithGoogle();
-    }
-  }
+  await controller.signInWithGoogle();
 }
 
 /// 1:1 equivalent of Quick Share's `/visibility_dialog`, shared by the top-bar
@@ -373,14 +361,6 @@ Future<void> showAccountDialog(
                           },
                           icon: const Icon(Icons.login_rounded, size: 18),
                           label: const Text('Войти в аккаунт Google'),
-                        ),
-                        const SizedBox(height: 6),
-                        TextButton(
-                          onPressed: () {
-                            Navigator.of(ctx).pop();
-                            OAuthSetupDialog.show(context, controller);
-                          },
-                          child: const Text('Настройки OAuth 2.0 Client'),
                         ),
                       ],
                     ),

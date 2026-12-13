@@ -4,7 +4,6 @@ import 'package:kequi/kequi.dart';
 import '../../core/models.dart';
 import '../../core/nearby_controller.dart';
 import '../theme.dart';
-import '../widgets/oauth_setup_dialog.dart';
 
 /// 1:1 equivalent of Quick Share's `/onboarding_page` styled with `kequi`.
 class OnboardingPage extends StatefulWidget {
@@ -29,18 +28,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
   }
 
   Future<void> _signIn() async {
-    final result = await widget.controller.signInWithGoogle();
-    if (!mounted) return;
-    if (result == SignInTriggerResult.needsOAuthConfig) {
-      final saved = await OAuthSetupDialog.show(
-        context,
-        widget.controller,
-        proceedToSignIn: true,
-      );
-      if (saved && mounted) {
-        await widget.controller.signInWithGoogle();
-      }
-    }
+    await widget.controller.signInWithGoogle();
   }
 
   void _finish() {

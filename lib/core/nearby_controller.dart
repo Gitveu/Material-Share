@@ -8,7 +8,6 @@ import 'nearby_ffi.dart';
 
 enum SignInTriggerResult {
   openedBrowser,
-  needsOAuthConfig,
   failed,
 }
 
@@ -536,11 +535,7 @@ class NearbyController extends ChangeNotifier {
       notifyListeners();
       return SignInTriggerResult.openedBrowser;
     } catch (e) {
-      final msg = e.toString();
-      if (msg.contains('OAuth client_id is not configured')) {
-        return SignInTriggerResult.needsOAuthConfig;
-      }
-      _setError(msg);
+      _setError(e.toString());
       return SignInTriggerResult.failed;
     }
   }

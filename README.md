@@ -58,16 +58,6 @@ flutter run -d windows   # или linux / macos
   ```
   Создаёт `dist/QuickShare-Linux-x64.tar.gz` с `libnearby_core.so`, иконкой и `install.sh`.
 
-### 4. Настройка Google OAuth 2.0 (опционально)
-
-Локальный обмен (файлы, папки, текст, Wi-Fi, QR, mDNS) работает сразу без аккаунта Google.
-Для входа в аккаунт Google и облачной синхронизации сертификатов/привязок укажите Desktop OAuth Client ID в разделе **Настройки → Аккаунт Google и облако → Настройки OAuth 2.0 Client** или через переменные окружения:
-
-```bash
-NEARBY_OAUTH_CLIENT_ID=<your-desktop-client-id>
-NEARBY_OAUTH_CLIENT_SECRET=<optional-client-secret>
-```
-
 ## Лицензия
 
 Проект распространяется под лицензией **GNU AGPLv3** (см. [LICENSE](LICENSE)), в соответствии с лицензией включённого пакета `packages/kequi`.

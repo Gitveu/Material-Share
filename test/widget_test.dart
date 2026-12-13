@@ -95,14 +95,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('Начать работу'), findsOneWidget);
-
-    // Tapping Google Sign-In on onboarding opens OAuth setup when unconfigured
-    await tester.ensureVisible(find.text('Войти в аккаунт Google'));
-    await tester.tap(find.text('Войти в аккаунт Google'));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Настройка входа Google OAuth 2.0'), findsOneWidget);
-    await tester.tap(find.text('Отмена'));
-    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Войти в аккаунт Google'), findsOneWidget);
 
     await tester.ensureVisible(find.text('Начать работу'));
     await tester.tap(find.text('Начать работу'));
@@ -146,6 +139,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('Перетащите файлы или папки'), findsOneWidget);
 
+    await tester.pump(const Duration(seconds: 5));
     controller.dispose();
   });
 }

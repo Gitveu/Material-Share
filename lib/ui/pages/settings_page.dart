@@ -6,7 +6,6 @@ import 'package:kequi/kequi.dart';
 
 import '../../core/desktop_shell.dart';
 import '../../core/nearby_controller.dart';
-import '../widgets/oauth_setup_dialog.dart';
 import '../widgets/quick_share_dialogs.dart';
 import 'backup_page.dart';
 import 'history_page.dart';
@@ -304,13 +303,6 @@ class _SettingsPageState extends State<SettingsPage> {
                                     onTap: () => ctrl.syncCloudNow(),
                                   ),
                                 ],
-                                _CleanSettingsTile(
-                                  title: 'Настройки OAuth 2.0 Client',
-                                  subtitle: s.oauthClientId ??
-                                      'Встроен при сборке / автоопределение',
-                                  onTap: () =>
-                                      OAuthSetupDialog.show(context, ctrl),
-                                ),
                                 _CleanSettingsTile(
                                   title: 'Уведомления о быстрой передаче рядом',
                                   subtitle:
