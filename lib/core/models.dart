@@ -594,7 +594,7 @@ class AppSettings {
         oauthClientId: j['oauth_client_id'] as String?,
         oauthClientSecret: j['oauth_client_secret'] as String?,
         themeMode: j['theme_mode'] as String? ?? 'system',
-        useDynamicColor: j['use_dynamic_color'] as bool? ?? true,
+        useDynamicColor: j['use_dynamic_color'] as bool? ?? false,
         seedColorArgb: (j['seed_color_argb'] as num?)?.toInt() ?? 0xFF1A73E8,
       );
 
@@ -611,7 +611,7 @@ class AppSettings {
         onboardingCompleted: true,
         allowedContactIds: [],
         themeMode: 'system',
-        useDynamicColor: true,
+        useDynamicColor: false,
         seedColorArgb: 0xFF1A73E8,
       );
 }

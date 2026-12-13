@@ -6,43 +6,74 @@ import 'package:nearby_share/core/nearby_ffi.dart';
 import 'package:nearby_share/main.dart';
 
 void main() {
-  testWidgets('NearbyApp renders kequi navigation rail and switches tabs', (
+  testWidgets('NearbyApp renders original-style Quick Share shell & Settings', (
     tester,
   ) async {
-    await tester.binding.setSurfaceSize(const Size(1200, 800));
+    await tester.binding.setSurfaceSize(const Size(1000, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     final controller = NearbyController(backend: MockNearbyCoreBackend());
     await controller.start();
 
     await tester.pumpWidget(NearbyApp(controller: controller));
-    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 150));
 
-    expect(find.text('Quick Share'), findsOneWidget);
-    expect(find.text('Обмен'), findsOneWidget);
-    expect(find.text('История'), findsOneWidget);
-    expect(find.text('Бэкап'), findsOneWidget);
-    expect(find.text('Настройки'), findsOneWidget);
+    // Main screen: device name, visibility pill, full dropzone
+    expect(find.text('Nearby Desktop'), findsOneWidget);
+    expect(find.text('Все рядом'), findsOneWidget);
+    expect(find.text('Перетащите файлы или папки'), findsOneWidget);
+    expect(find.text('Выбрать'), findsOneWidget);
 
-    // Switch visibility mode via ExpressiveConnectedButtons
+    // Open visibility dialog via top-bar pill and switch to Hidden
+    await tester.tap(find.text('Все рядом'));
+    await tester.pumpAndSettle();
+    expect(find.text('Кто может отправлять вам файлы'), findsOneWidget);
+
     await tester.tap(find.text('Скрыто'));
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.tap(find.text('Готово'));
+    await tester.pumpAndSettle();
     expect(controller.settings.visibility, VisibilityMode.noOne);
+    expect(find.text('Скрыто'), findsOneWidget);
 
-    // Switch to History tab
-    await tester.tap(find.text('История'));
-    await tester.pump(const Duration(milliseconds: 400));
+    // Open Settings via top-bar gear icon
+    await tester.tap(find.byTooltip('Настройки'));
+    await tester.pumpAndSettle();
+    expect(find.text('Настройки'), findsOneWidget);
+    expect(find.text('Имя устройства'), findsOneWidget);
+    expect(find.text('Видимость устройства'), findsOneWidget);
+    expect(find.text('Сохранять полученные файлы в'), findsOneWidget);
+    expect(find.text('Запускать автоматически при входе'), findsOneWidget);
+    expect(find.text('Отправлять данные диагностики'), findsOneWidget);
+    expect(find.text('О приложении Quick Share'), findsOneWidget);
+
+    // Expand About Quick Share and navigate to History
+    await tester.ensureVisible(find.text('О приложении Quick Share'));
+    await tester.tap(find.text('О приложении Quick Share'));
+    await tester.pumpAndSettle();
+    expect(find.text('Войти в аккаунт Google'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('История передач'));
+    await tester.tap(find.text('История передач'));
+    await tester.pumpAndSettle();
     expect(find.text('История передач пока пуста'), findsOneWidget);
 
-    // Switch to Backup tab
-    await tester.tap(find.text('Бэкап'));
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('Синхронизация и бэкап'), findsOneWidget);
+    // Return back to SharePage
+    await tester.tap(find.byTooltip('Назад'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Назад'));
+    await tester.pumpAndSettle();
+    expect(find.text('Перетащите файлы или папки'), findsOneWidget);
 
-    // Switch to Settings tab
-    await tester.tap(find.text('Настройки'));
+    // Staging text switches dropzone into send workspace
+    controller.setStagedText(
+      title: 'Ссылка',
+      body: 'https://example.com',
+      type: TextType.url,
+    );
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('Аккаунт Google и облако'), findsOneWidget);
+    expect(find.text('Готово к отправке'), findsOneWidget);
+    expect(find.text('Устройства рядом'), findsOneWidget);
 
     controller.dispose();
   });
@@ -50,7 +81,7 @@ void main() {
   testWidgets('Onboarding page completes and enters main shell', (
     tester,
   ) async {
-    await tester.binding.setSurfaceSize(const Size(1200, 800));
+    await tester.binding.setSurfaceSize(const Size(1000, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     final backend = MockNearbyCoreBackend();
@@ -78,7 +109,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(controller.settings.onboardingCompleted, isTrue);
-    expect(find.text('Устройства рядом'), findsOneWidget);
+    expect(find.text('Перетащите файлы или папки'), findsOneWidget);
 
     controller.dispose();
   });

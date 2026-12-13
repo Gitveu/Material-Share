@@ -5,10 +5,7 @@ import 'package:kequi/kequi.dart';
 import 'core/desktop_shell.dart';
 import 'core/nearby_controller.dart';
 import 'core/nearby_ffi.dart';
-import 'ui/pages/backup_page.dart';
-import 'ui/pages/history_page.dart';
 import 'ui/pages/onboarding_page.dart';
-import 'ui/pages/settings_page.dart';
 import 'ui/pages/share_page.dart';
 import 'ui/theme.dart';
 import 'ui/widgets/transfer_request_dialog.dart';
@@ -206,92 +203,14 @@ class _ControllerEffectsHostState extends State<_ControllerEffectsHost> {
   Widget build(BuildContext context) => widget.child;
 }
 
-class _MainShell extends StatefulWidget {
+class _MainShell extends StatelessWidget {
   const _MainShell({required this.controller});
 
   final NearbyController controller;
 
   @override
-  State<_MainShell> createState() => _MainShellState();
-}
-
-class _MainShellState extends State<_MainShell> {
-  int _tabIndex = 0;
-
-  @override
   Widget build(BuildContext context) {
-    final ctrl = widget.controller;
-    final hasActive = ctrl.activeTransfers.isNotEmpty;
-    final destinations = [
-      KequiNavDestination(
-        icon: Icons.near_me_rounded,
-        label: 'Обмен',
-        badge: hasActive,
-      ),
-      KequiNavDestination(
-        icon: Icons.history_rounded,
-        label: 'История',
-      ),
-      KequiNavDestination(
-        icon: Icons.backup_rounded,
-        label: 'Бэкап',
-        badge: ctrl.pairingScanning,
-      ),
-      KequiNavDestination(
-        icon: Icons.settings_rounded,
-        label: 'Настройки',
-      ),
-    ];
-
-    final pages = [
-      SharePage(controller: ctrl),
-      HistoryPage(controller: ctrl),
-      BackupPage(controller: ctrl),
-      SettingsPage(controller: ctrl),
-    ];
-
-    final width = MediaQuery.sizeOf(context).width;
-    final useRail = width >= 640;
-
-    if (useRail) {
-      LiquidToast.source.value = KequiNavRail.width;
-      return Scaffold(
-        body: Row(
-          children: [
-            KequiNavRail(
-              index: _tabIndex,
-              destinations: destinations,
-              onTap: (i) => setState(() => _tabIndex = i),
-            ),
-            VerticalDivider(
-              width: 1,
-              thickness: 1,
-              color: Theme.of(context).colorScheme.outlineVariant.withValues(
-                    alpha: 0.45,
-                  ),
-            ),
-            Expanded(
-              child: KequiDesktopTabSwitcher(
-                index: _tabIndex,
-                children: pages,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
     LiquidToast.source.value = null;
-    return Scaffold(
-      body: KequiDesktopTabSwitcher(
-        index: _tabIndex,
-        children: pages,
-      ),
-      bottomNavigationBar: KequiBottomNav(
-        index: _tabIndex,
-        destinations: destinations,
-        onTap: (i) => setState(() => _tabIndex = i),
-      ),
-    );
+    return SharePage(controller: controller);
   }
 }

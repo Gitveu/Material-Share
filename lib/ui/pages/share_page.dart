@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -9,10 +11,20 @@ import '../../core/desktop_shell.dart';
 import '../../core/models.dart';
 import '../../core/nearby_controller.dart';
 import '../theme.dart';
+import '../widgets/quick_share_dialogs.dart';
 import '../widgets/transfer_request_dialog.dart';
+import 'backup_page.dart';
+import 'history_page.dart';
+import 'settings_page.dart';
 
-/// Main Quick Share workspace combining `/send_surface_view` and `/receive_surface_view`
-/// in `kequi`'s Material 3 Expressive design system.
+enum _TopMenuAction { history, backup, qr, diagnostics, refresh }
+
+enum _SelectSource { files, folder, text, clipboard, wifi, qr }
+
+/// Main Quick Share window matching the official Google Quick Share layout:
+/// clean top bar (device name, visibility pill, help/tools, settings, avatar)
+/// and full-height dashed dropzone that smoothly transitions to the send &
+/// transfer surface once files are staged or transfers are active.
 class SharePage extends StatefulWidget {
   const SharePage({super.key, required this.controller});
 
@@ -24,6 +36,30 @@ class SharePage extends StatefulWidget {
 
 class _SharePageState extends State<SharePage> {
   bool _dragging = false;
+
+  void _openSettings() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsPage(controller: widget.controller),
+      ),
+    );
+  }
+
+  void _openHistory() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => HistoryPage(controller: widget.controller),
+      ),
+    );
+  }
+
+  void _openBackup() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BackupPage(controller: widget.controller),
+      ),
+    );
+  }
 
   Future<void> _pickFiles() async {
     final result = await FilePicker.platform.pickFiles(allowMultiple: true);
@@ -89,51 +125,262 @@ class _SharePageState extends State<SharePage> {
     );
   }
 
+  void _handleSelectSource(_SelectSource source) {
+    switch (source) {
+      case _SelectSource.files:
+        _pickFiles();
+      case _SelectSource.folder:
+        _pickFolder();
+      case _SelectSource.text:
+        _composeText();
+      case _SelectSource.clipboard:
+        _composeText(fromClipboard: true);
+      case _SelectSource.wifi:
+        _composeWifi();
+      case _SelectSource.qr:
+        _openQrDialog();
+    }
+  }
+
+  void _handleTopMenu(_TopMenuAction action) {
+    switch (action) {
+      case _TopMenuAction.history:
+        _openHistory();
+      case _TopMenuAction.backup:
+        _openBackup();
+      case _TopMenuAction.qr:
+        _openQrDialog();
+      case _TopMenuAction.diagnostics:
+        showDiagnosticsDialog(context, widget.controller);
+      case _TopMenuAction.refresh:
+        widget.controller.refreshRadioAndHealth();
+    }
+  }
+
+  List<PopupMenuEntry<_SelectSource>> _buildSelectMenuItems(
+    BuildContext context,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    return [
+      PopupMenuItem(
+        value: _SelectSource.files,
+        child: Row(
+          children: [
+            Icon(Icons.insert_drive_file_outlined,
+                size: 18, color: cs.onSurfaceVariant),
+            const SizedBox(width: 12),
+            const Text('Файлы'),
+          ],
+        ),
+      ),
+      PopupMenuItem(
+        value: _SelectSource.folder,
+        child: Row(
+          children: [
+            Icon(Icons.folder_outlined, size: 18, color: cs.onSurfaceVariant),
+            const SizedBox(width: 12),
+            const Text('Папка'),
+          ],
+        ),
+      ),
+      const PopupMenuDivider(),
+      PopupMenuItem(
+        value: _SelectSource.text,
+        child: Row(
+          children: [
+            Icon(Icons.text_fields_rounded,
+                size: 18, color: cs.onSurfaceVariant),
+            const SizedBox(width: 12),
+            const Text('Текст или ссылка'),
+          ],
+        ),
+      ),
+      PopupMenuItem(
+        value: _SelectSource.clipboard,
+        child: Row(
+          children: [
+            Icon(Icons.content_paste_rounded,
+                size: 18, color: cs.onSurfaceVariant),
+            const SizedBox(width: 12),
+            const Text('Из буфера обмена'),
+          ],
+        ),
+      ),
+      PopupMenuItem(
+        value: _SelectSource.wifi,
+        child: Row(
+          children: [
+            Icon(Icons.wifi_rounded, size: 18, color: cs.onSurfaceVariant),
+            const SizedBox(width: 12),
+            const Text('Сеть Wi-Fi'),
+          ],
+        ),
+      ),
+      const PopupMenuDivider(),
+      PopupMenuItem(
+        value: _SelectSource.qr,
+        child: Row(
+          children: [
+            Icon(Icons.qr_code_2_rounded, size: 18, color: cs.onSurfaceVariant),
+            const SizedBox(width: 12),
+            const Text('Обмен по QR-коду'),
+          ],
+        ),
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final ctrl = widget.controller;
     final settings = ctrl.settings;
-    final radio = ctrl.radio;
     final health = ctrl.health;
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final remaining = ctrl.highVisibilityRemaining;
 
-    return ExpressivePage(
-      title: 'Quick Share',
-      largeTitle: false,
-      actions: [
-        IconButton(
-          tooltip: 'Обмен по QR-коду',
-          icon: const Icon(Icons.qr_code_2_rounded),
-          onPressed: _openQrDialog,
-        ),
-        IconButton(
-          tooltip: 'Обновить статус сети',
-          icon: const Icon(Icons.refresh_rounded),
-          onPressed: ctrl.refreshRadioAndHealth,
-        ),
-        const SizedBox(width: 8),
-      ],
-      children: [
-        DesktopPageLayout(
-          maxWidth: DesktopBreakpoints.serversContentMaxWidth,
-          padding: EdgeInsets.zero,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (!ctrl.isNativeLoaded) ...[
-                ExpressiveNotice(
+    final showActiveWorkspace =
+        ctrl.hasStagedPayload || ctrl.activeTransfers.isNotEmpty;
+
+    return Scaffold(
+      backgroundColor: cs.surface,
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // ---- Top Bar (identical to official Quick Share) ----
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 20, 14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      settings.deviceName,
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w400,
+                        fontSize: 22,
+                        color: cs.onSurface,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  _VisibilityPill(
+                    visibility: settings.visibility,
+                    remaining: remaining,
+                    onTap: () => showVisibilityDialog(context, ctrl),
+                  ),
+                  const SizedBox(width: 6),
+                  PopupMenuButton<_TopMenuAction>(
+                    tooltip: 'Справка и инструменты',
+                    icon: Icon(
+                      Icons.help_outline_rounded,
+                      size: 22,
+                      color: cs.onSurfaceVariant,
+                    ),
+                    onSelected: _handleTopMenu,
+                    itemBuilder: (ctx) {
+                      final menuCs = Theme.of(ctx).colorScheme;
+                      return [
+                        PopupMenuItem(
+                          value: _TopMenuAction.history,
+                          child: Row(
+                            children: [
+                              Icon(Icons.history_rounded,
+                                  size: 18, color: menuCs.onSurfaceVariant),
+                              const SizedBox(width: 12),
+                              const Text('История передач'),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: _TopMenuAction.backup,
+                          child: Row(
+                            children: [
+                              Icon(Icons.backup_outlined,
+                                  size: 18, color: menuCs.onSurfaceVariant),
+                              const SizedBox(width: 12),
+                              const Text('Синхронизация и бэкап'),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: _TopMenuAction.qr,
+                          child: Row(
+                            children: [
+                              Icon(Icons.qr_code_2_rounded,
+                                  size: 18, color: menuCs.onSurfaceVariant),
+                              const SizedBox(width: 12),
+                              const Text('Обмен по QR-коду'),
+                            ],
+                          ),
+                        ),
+                        const PopupMenuDivider(),
+                        PopupMenuItem(
+                          value: _TopMenuAction.diagnostics,
+                          child: Row(
+                            children: [
+                              Icon(Icons.monitor_heart_outlined,
+                                  size: 18, color: menuCs.onSurfaceVariant),
+                              const SizedBox(width: 12),
+                              const Text('Диагностика сети'),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: _TopMenuAction.refresh,
+                          child: Row(
+                            children: [
+                              Icon(Icons.refresh_rounded,
+                                  size: 18, color: menuCs.onSurfaceVariant),
+                              const SizedBox(width: 12),
+                              const Text('Обновить статус сети'),
+                            ],
+                          ),
+                        ),
+                      ];
+                    },
+                  ),
+                  IconButton(
+                    tooltip: 'Настройки',
+                    icon: Icon(
+                      Icons.settings_outlined,
+                      size: 22,
+                      color: cs.onSurfaceVariant,
+                    ),
+                    onPressed: _openSettings,
+                  ),
+                  const SizedBox(width: 4),
+                  AccountAvatarButton(
+                    account: ctrl.account,
+                    onTap: () => showAccountDialog(
+                      context,
+                      ctrl,
+                      onOpenHistory: _openHistory,
+                      onOpenBackup: _openBackup,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // ---- Critical connectivity notices only ----
+            if (!ctrl.isNativeLoaded)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+                child: ExpressiveNotice(
                   color: AppTheme.orange(context),
                   icon: Icons.warning_amber_rounded,
                   outlined: true,
                   text:
-                      'Режим предпросмотра UI: нативное Rust-ядро ещё не собрано (${ctrl.nativeLoadError ?? 'nearby_core'}).',
+                      'Режим предпросмотра UI: нативное Rust-ядро не загружено (${ctrl.nativeLoadError ?? 'nearby_core'}).',
                 ),
-                const SizedBox(height: ExpressiveSpacing.medium),
-              ],
-              if (health != null && health.lanDisabled) ...[
-                ExpressiveNotice(
+              ),
+            if (health != null && health.lanDisabled)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+                child: ExpressiveNotice(
                   color: cs.error,
                   icon: Icons.wifi_off_rounded,
                   outlined: true,
@@ -144,373 +391,727 @@ class _SharePageState extends State<SharePage> {
                     child: const Text('Настройки сети'),
                   ),
                 ),
-                const SizedBox(height: ExpressiveSpacing.medium),
-              ],
-              if (health != null && health.bluetoothDisabled) ...[
-                ExpressiveNotice(
-                  color: AppTheme.orange(context),
-                  icon: Icons.bluetooth_disabled_rounded,
-                  outlined: true,
-                  text:
-                      'Bluetooth выключен. Обмен по Wi-Fi LAN работает, но быстрое обнаружение BLE недоступно.',
-                  action: TextButton(
-                    onPressed: () => DesktopShell.openSystemSettings('bluetooth'),
-                    child: const Text('Bluetooth'),
-                  ),
-                ),
-                const SizedBox(height: ExpressiveSpacing.medium),
-              ],
-
-              // ---- Receive Surface & Visibility Card ----
-              ExpressiveCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        ExpressiveIconBadge(
-                          icon: iconForVisibility(settings.visibility.wireName),
-                          accent: settings.visibility == VisibilityMode.noOne
-                              ? ExpressiveAccent.secondary
-                              : ExpressiveAccent.primary,
-                          size: 46,
-                        ),
-                        const SizedBox(width: ExpressiveSpacing.large),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                settings.deviceName,
-                                style: theme.textTheme.titleLarge,
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                remaining != null
-                                    ? 'Видно всем ещё ${remaining.inMinutes}:${(remaining.inSeconds % 60).toString().padLeft(2, '0')}'
-                                    : '${settings.visibility.label} · ${settings.visibility.description}',
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: cs.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (settings.visibility != VisibilityMode.everyone ||
-                            remaining == null)
-                          FilledButton.tonalIcon(
-                            onPressed: () => ctrl.setVisibility(
-                              VisibilityMode.everyone,
-                              temporarySeconds: 600,
-                            ),
-                            icon: const Icon(Icons.timer_rounded, size: 18),
-                            label: const Text('Всем на 10 мин'),
-                          )
-                        else
-                          OutlinedButton.icon(
-                            onPressed: () => ctrl.setVisibility(
-                              settings.fallbackVisibility,
-                            ),
-                            icon: const Icon(Icons.timer_off_rounded, size: 18),
-                            label: const Text('Завершить'),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: ExpressiveSpacing.large),
-                    ExpressiveConnectedButtons<VisibilityMode>(
-                      selected: settings.visibility,
-                      onChanged: (mode) => ctrl.setVisibility(mode),
-                      segments: const [
-                        ExpressiveSegment(
-                          value: VisibilityMode.everyone,
-                          label: 'Все',
-                          icon: Icons.public_rounded,
-                        ),
-                        ExpressiveSegment(
-                          value: VisibilityMode.allContacts,
-                          label: 'Контакты',
-                          icon: Icons.contacts_rounded,
-                        ),
-                        ExpressiveSegment(
-                          value: VisibilityMode.yourDevices,
-                          label: 'Ваши',
-                          icon: Icons.devices_rounded,
-                        ),
-                        ExpressiveSegment(
-                          value: VisibilityMode.noOne,
-                          label: 'Скрыто',
-                          icon: Icons.visibility_off_rounded,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: ExpressiveSpacing.medium),
-                    StatStrip(
-                      fill: true,
-                      metrics: [
-                        StatMetric(
-                          icon: Icons.wifi_rounded,
-                          label: 'Сеть',
-                          value: radio.localIps.isEmpty
-                              ? 'Офлайн'
-                              : radio.localIps.first,
-                          template: '255.255.255.255',
-                        ),
-                        StatMetric(
-                          icon: Icons.lan_rounded,
-                          label: 'Порт TCP',
-                          value: radio.listeningPort > 0
-                              ? ':${radio.listeningPort}'
-                              : '—',
-                          template: ':65535',
-                        ),
-                        StatMetric(
-                          icon: Icons.bluetooth_rounded,
-                          label: 'Bluetooth',
-                          value: radio.bluetoothEnabled ? 'Готов' : 'Выкл',
-                          template: 'Готов',
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
               ),
 
-              // ---- Active Transfers ----
-              if (ctrl.activeTransfers.isNotEmpty) ...[
-                const ExpressiveSectionHeader(
-                  'Активные передачи',
-                  icon: Icons.swap_vert_rounded,
+            // ---- Main Full-Height Dropzone / Active Workspace ----
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+                child: DropTarget(
+                  onDragEntered: (_) => setState(() => _dragging = true),
+                  onDragExited: (_) => setState(() => _dragging = false),
+                  onDragDone: (details) {
+                    setState(() => _dragging = false);
+                    ctrl.addFiles(details.files.map((f) => f.path));
+                  },
+                  child: AnimatedContainer(
+                    duration: ExpressiveMotion.durationFast,
+                    curve: ExpressiveMotion.emphasized,
+                    decoration: BoxDecoration(
+                      color: _dragging
+                          ? cs.primaryContainer.withValues(alpha: 0.28)
+                          : cs.surfaceContainer,
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                    child: AnimatedSwitcher(
+                      duration: ExpressiveMotion.durationDefault,
+                      switchInCurve: ExpressiveMotion.emphasized,
+                      switchOutCurve: ExpressiveMotion.emphasized,
+                      child: showActiveWorkspace
+                          ? _buildActiveWorkspace(context, ctrl)
+                          : _buildIdleDropzone(context, ctrl),
+                    ),
+                  ),
                 ),
-                ExpressiveGroup(
-                  children: [
-                    for (final entry in ctrl.activeTransfers.entries)
-                      _ActiveTransferTile(
-                        target: ctrl.transferTarget(entry.key),
-                        meta: entry.value,
-                        onCancel: () => ctrl.cancelTransfer(entry.key),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildIdleDropzone(BuildContext context, NearbyController ctrl) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final targets = ctrl.discoveredTargets;
+
+    return Padding(
+      key: const ValueKey('idle_dropzone'),
+      padding: const EdgeInsets.all(14),
+      child: CustomPaint(
+        painter: _DashedRoundedRectPainter(
+          color: _dragging
+              ? cs.primary
+              : cs.outlineVariant.withValues(alpha: 0.78),
+          radius: 18,
+          strokeWidth: _dragging ? 2.0 : 1.5,
+          dashLength: 7,
+          gapLength: 5,
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedScale(
+                    scale: _dragging ? 1.07 : 1.0,
+                    duration: ExpressiveMotion.durationFast,
+                    curve: ExpressiveMotion.emphasized,
+                    child: Container(
+                      width: 72,
+                      height: 72,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: cs.primary,
                       ),
-                  ],
-                ),
-              ],
-
-              // ---- Send Dropzone & Staged Payloads ----
-              const ExpressiveSectionHeader(
-                'Отправка',
-                icon: Icons.upload_rounded,
-              ),
-              DropTarget(
-                onDragEntered: (_) => setState(() => _dragging = true),
-                onDragExited: (_) => setState(() => _dragging = false),
-                onDragDone: (details) {
-                  setState(() => _dragging = false);
-                  ctrl.addFiles(details.files.map((f) => f.path));
-                },
-                child: AnimatedContainer(
-                  duration: ExpressiveMotion.durationFast,
-                  curve: ExpressiveMotion.emphasized,
-                  decoration: BoxDecoration(
-                    color: _dragging
-                        ? cs.primaryContainer.withValues(alpha: 0.45)
-                        : cs.surfaceContainerHigh,
-                    borderRadius: ExpressiveShape.radius(
-                      ExpressiveShape.extraLarge,
-                    ),
-                    border: Border.all(
-                      color: _dragging ? cs.primary : cs.outlineVariant,
-                      width: _dragging ? 2 : 1,
+                      child: Icon(
+                        _dragging
+                            ? Icons.file_download_done_rounded
+                            : Icons.note_add_outlined,
+                        size: 32,
+                        color: cs.onPrimary,
+                      ),
                     ),
                   ),
-                  padding: const EdgeInsets.all(ExpressiveSpacing.large),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (!ctrl.hasStagedPayload)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Column(
-                            children: [
-                              Icon(
-                                _dragging
-                                    ? Icons.file_download_done_rounded
-                                    : Icons.drive_folder_upload_rounded,
-                                size: 36,
-                                color: _dragging
-                                    ? cs.primary
-                                    : cs.onSurfaceVariant,
-                              ),
-                              const SizedBox(height: ExpressiveSpacing.small),
-                              Text(
-                                _dragging
-                                    ? 'Отпустите, чтобы добавить файлы'
-                                    : 'Перетащите файлы или папки сюда',
-                                style: theme.textTheme.titleMedium,
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Или выберите вложения кнопками ниже, затем нажмите на нужное устройство',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: cs.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        )
-                      else ...[
-                        Row(
-                          children: [
-                            Text(
-                              'Готово к отправке',
-                              style: theme.textTheme.titleMedium,
-                            ),
-                            const Spacer(),
-                            TextButton.icon(
-                              onPressed: ctrl.clearAllStaged,
-                              icon: const Icon(Icons.close_rounded, size: 18),
-                              label: const Text('Очистить'),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: ExpressiveSpacing.small),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (final path in ctrl.stagedFiles)
-                              InputChip(
-                                avatar: const Icon(
-                                  Icons.insert_drive_file_outlined,
-                                  size: 16,
-                                ),
-                                label: Text(p.basename(path)),
-                                onDeleted: () => ctrl.removeFile(path),
-                              ),
-                            if (ctrl.stagedTextBody != null)
-                              InputChip(
-                                avatar: Icon(
-                                  ctrl.stagedTextType == TextType.url
-                                      ? Icons.link_rounded
-                                      : Icons.notes_rounded,
-                                  size: 16,
-                                ),
-                                label: Text(
-                                  ctrl.stagedTextTitle ?? 'Текст',
-                                ),
-                                onDeleted: ctrl.clearStagedText,
-                              ),
-                            if (ctrl.stagedWifiSsid != null)
-                              InputChip(
-                                avatar: const Icon(Icons.wifi_rounded, size: 16),
-                                label: Text('Wi-Fi: ${ctrl.stagedWifiSsid}'),
-                                onDeleted: ctrl.clearStagedWifi,
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: ExpressiveSpacing.medium),
-                      ],
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        alignment: WrapAlignment.center,
+                  const SizedBox(height: 18),
+                  Text(
+                    _dragging
+                        ? 'Отпустите, чтобы отправить'
+                        : 'Перетащите файлы или папки',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: cs.onSurface,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 8),
+                  PopupMenuButton<_SelectSource>(
+                    tooltip: 'Выбрать файлы или данные',
+                    onSelected: _handleSelectSource,
+                    itemBuilder: _buildSelectMenuItems,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          FilledButton.icon(
-                            onPressed: _pickFiles,
-                            icon: const Icon(Icons.attach_file_rounded, size: 18),
-                            label: const Text('Файлы'),
+                          Icon(
+                            Icons.add_rounded,
+                            size: 18,
+                            color: cs.primary,
                           ),
-                          FilledButton.tonalIcon(
-                            onPressed: _pickFolder,
-                            icon: const Icon(Icons.folder_open_rounded, size: 18),
-                            label: const Text('Папка'),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: () => _composeText(),
-                            icon: const Icon(Icons.text_fields_rounded, size: 18),
-                            label: const Text('Текст / URL'),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: () => _composeText(fromClipboard: true),
-                            icon: const Icon(Icons.content_paste_rounded, size: 18),
-                            label: const Text('Из буфера'),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: _composeWifi,
-                            icon: const Icon(Icons.wifi_password_rounded, size: 18),
-                            label: const Text('Wi-Fi'),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: _openQrDialog,
-                            icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                            label: const Text('QR-код'),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Выбрать',
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: cs.primary,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
                         ],
                       ),
-                    ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (targets.isNotEmpty)
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: 16,
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: cs.surfaceContainerHigh.withValues(alpha: 0.85),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: cs.primary,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            targets.length == 1
+                                ? 'Рядом: ${targets.first.deviceName}'
+                                : 'Рядом устройств: ${targets.length}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
+          ],
+        ),
+      ),
+    );
+  }
 
-              // ---- Nearby Discovered Devices ----
-              ExpressiveSectionHeader(
-                'Устройства рядом',
-                icon: Icons.radar_rounded,
-                trailing: Row(
+  Widget _buildActiveWorkspace(BuildContext context, NearbyController ctrl) {
+    final cs = Theme.of(context).colorScheme;
+
+    // Receive-only state (incoming transfer active without staged outgoing items)
+    if (!ctrl.hasStagedPayload && ctrl.activeTransfers.isNotEmpty) {
+      return Center(
+        key: const ValueKey('receive_only_workspace'),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 540),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildActiveTransfersSection(context, ctrl),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return LayoutBuilder(
+      key: const ValueKey('send_workspace'),
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 720;
+        if (wide) {
+          return Padding(
+            padding: const EdgeInsets.all(20),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  flex: 4,
+                  child: _buildStagedColumn(context, ctrl),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: VerticalDivider(
+                    width: 1,
+                    thickness: 1,
+                    color: cs.outlineVariant.withValues(alpha: 0.4),
+                  ),
+                ),
+                Expanded(
+                  flex: 6,
+                  child: _buildTargetsAndTransfersColumn(context, ctrl),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildStagedSectionCompact(context, ctrl),
+              const SizedBox(height: 16),
+              Divider(
+                height: 1,
+                color: cs.outlineVariant.withValues(alpha: 0.4),
+              ),
+              const SizedBox(height: 16),
+              if (ctrl.activeTransfers.isNotEmpty) ...[
+                _buildActiveTransfersSection(context, ctrl),
+                const SizedBox(height: 16),
+              ],
+              _buildNearbyDevicesSection(context, ctrl),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildStagedColumn(BuildContext context, NearbyController ctrl) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Text(
+              'Готово к отправке',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const Spacer(),
+            TextButton(
+              onPressed: ctrl.clearAllStaged,
+              child: const Text('Очистить'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Expanded(
+          child: SingleChildScrollView(
+            child: _buildStagedItemsList(context, ctrl),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            PopupMenuButton<_SelectSource>(
+              tooltip: 'Добавить вложения',
+              onSelected: _handleSelectSource,
+              itemBuilder: _buildSelectMenuItems,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const ShapeLoadingIndicator(size: 20),
-                    const SizedBox(width: 8),
+                    Icon(Icons.add_rounded, size: 18, color: cs.primary),
+                    const SizedBox(width: 6),
                     Text(
-                      'Поиск по mDNS',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: cs.onSurfaceVariant,
+                      'Добавить',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: cs.primary,
                       ),
                     ),
                   ],
                 ),
               ),
-              if (ctrl.discoveredTargets.isEmpty)
-                ExpressiveCard(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 28,
-                  ),
-                  child: Column(
-                    children: [
-                      const ShapeLoadingIndicator(size: 44),
-                      const SizedBox(height: ExpressiveSpacing.medium),
-                      Text(
-                        'Поиск устройств Quick Share в локальной сети…',
-                        style: theme.textTheme.titleMedium,
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Убедитесь, что на втором устройстве включён Quick Share и оно подключено к той же сети Wi-Fi, либо используйте QR-код.',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
-                )
-              else
-                ExpressiveGroup(
-                  children: [
-                    for (final target in ctrl.discoveredTargets)
-                      _DiscoveredTargetTile(
-                        target: target,
-                        canSend: ctrl.hasStagedPayload,
-                        activeMeta: ctrl.activeTransfers[target.id],
-                        onTap: () => ctrl.sendToTarget(target.id),
-                      ),
-                  ],
-                ),
-            ],
-          ),
+            ),
+            OutlinedButton.icon(
+              onPressed: _openQrDialog,
+              icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+              label: const Text('QR-код'),
+            ),
+          ],
         ),
       ],
     );
   }
+
+  Widget _buildStagedSectionCompact(
+    BuildContext context,
+    NearbyController ctrl,
+  ) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Text(
+              'Готово к отправке',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const Spacer(),
+            PopupMenuButton<_SelectSource>(
+              tooltip: 'Добавить вложения',
+              onSelected: _handleSelectSource,
+              itemBuilder: _buildSelectMenuItems,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.add_rounded, size: 18, color: cs.primary),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Добавить',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: cs.primary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: ctrl.clearAllStaged,
+              child: const Text('Очистить'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        _buildStagedItemsList(context, ctrl),
+      ],
+    );
+  }
+
+  Widget _buildStagedItemsList(BuildContext context, NearbyController ctrl) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return ExpressiveGroup(
+      outerCorner: 16,
+      innerCorner: 4,
+      spacing: 2,
+      children: [
+        for (final path in ctrl.stagedFiles)
+          ExpressiveGroupTile(
+            color: cs.surfaceContainerHigh,
+            padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.insert_drive_file_outlined,
+                  size: 20,
+                  color: cs.primary,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    p.basename(path),
+                    style: theme.textTheme.bodyMedium,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Убрать',
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  onPressed: () => ctrl.removeFile(path),
+                ),
+              ],
+            ),
+          ),
+        if (ctrl.stagedTextBody != null)
+          ExpressiveGroupTile(
+            color: cs.surfaceContainerHigh,
+            padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+            child: Row(
+              children: [
+                Icon(
+                  ctrl.stagedTextType == TextType.url
+                      ? Icons.link_rounded
+                      : Icons.notes_rounded,
+                  size: 20,
+                  color: cs.primary,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    ctrl.stagedTextTitle ?? 'Текст',
+                    style: theme.textTheme.bodyMedium,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Убрать',
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  onPressed: ctrl.clearStagedText,
+                ),
+              ],
+            ),
+          ),
+        if (ctrl.stagedWifiSsid != null)
+          ExpressiveGroupTile(
+            color: cs.surfaceContainerHigh,
+            padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+            child: Row(
+              children: [
+                Icon(Icons.wifi_rounded, size: 20, color: cs.primary),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Wi-Fi: ${ctrl.stagedWifiSsid}',
+                    style: theme.textTheme.bodyMedium,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Убрать',
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  onPressed: ctrl.clearStagedWifi,
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildTargetsAndTransfersColumn(
+    BuildContext context,
+    NearbyController ctrl,
+  ) {
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (ctrl.activeTransfers.isNotEmpty) ...[
+            _buildActiveTransfersSection(context, ctrl),
+            const SizedBox(height: 18),
+          ],
+          _buildNearbyDevicesSection(context, ctrl),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActiveTransfersSection(
+    BuildContext context,
+    NearbyController ctrl,
+  ) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Активные передачи',
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 10),
+        ExpressiveGroup(
+          outerCorner: 16,
+          innerCorner: 4,
+          spacing: 2,
+          children: [
+            for (final entry in ctrl.activeTransfers.entries)
+              _ActiveTransferTile(
+                target: ctrl.transferTarget(entry.key),
+                meta: entry.value,
+                onCancel: () => ctrl.cancelTransfer(entry.key),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildNearbyDevicesSection(
+    BuildContext context,
+    NearbyController ctrl,
+  ) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Text(
+              'Устройства рядом',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const Spacer(),
+            const ShapeLoadingIndicator(size: 16),
+            const SizedBox(width: 8),
+            Text(
+              'Поиск…',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: cs.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (ctrl.discoveredTargets.isEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 36),
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerHigh.withValues(alpha: 0.55),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Column(
+              children: [
+                const ShapeLoadingIndicator(size: 38),
+                const SizedBox(height: 14),
+                Text(
+                  'Поиск устройств Quick Share поблизости…',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Убедитесь, что оба устройства подключены к одной сети Wi-Fi, или отправьте по QR-коду.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          )
+        else
+          ExpressiveGroup(
+            outerCorner: 16,
+            innerCorner: 4,
+            spacing: 2,
+            children: [
+              for (final target in ctrl.discoveredTargets)
+                _DiscoveredTargetTile(
+                  target: target,
+                  canSend: ctrl.hasStagedPayload,
+                  activeMeta: ctrl.activeTransfers[target.id],
+                  onTap: () => ctrl.sendToTarget(target.id),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+class _VisibilityPill extends StatelessWidget {
+  const _VisibilityPill({
+    required this.visibility,
+    required this.remaining,
+    required this.onTap,
+  });
+
+  final VisibilityMode visibility;
+  final Duration? remaining;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isHidden = visibility == VisibilityMode.noOne;
+
+    final label = remaining != null
+        ? '${visibility.label} · ${remaining!.inMinutes}:${(remaining!.inSeconds % 60).toString().padLeft(2, '0')}'
+        : visibility.label;
+
+    return Material(
+      color: cs.surfaceContainerHigh,
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(6, 5, 12, 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: isHidden ? cs.surfaceContainerHighest : cs.primary,
+                ),
+                child: Icon(
+                  iconForVisibility(visibility.wireName),
+                  size: 16,
+                  color: isHidden ? cs.onSurfaceVariant : cs.onPrimary,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                label,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: cs.onSurface,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 18,
+                color: cs.onSurfaceVariant,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DashedRoundedRectPainter extends CustomPainter {
+  const _DashedRoundedRectPainter({
+    required this.color,
+    required this.radius,
+    required this.strokeWidth,
+    required this.dashLength,
+    required this.gapLength,
+  });
+
+  final Color color;
+  final double radius;
+  final double strokeWidth;
+  final double dashLength;
+  final double gapLength;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = strokeWidth
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+
+    final rect = Rect.fromLTWH(
+      strokeWidth / 2,
+      strokeWidth / 2,
+      size.width - strokeWidth,
+      size.height - strokeWidth,
+    );
+    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
+    final path = ui.Path()..addRRect(rrect);
+
+    final dashed = ui.Path();
+    for (final metric in path.computeMetrics()) {
+      double distance = 0;
+      while (distance < metric.length) {
+        final next = (distance + dashLength).clamp(0.0, metric.length);
+        dashed.addPath(metric.extractPath(distance, next), Offset.zero);
+        distance += dashLength + gapLength;
+      }
+    }
+    canvas.drawPath(dashed, paint);
+  }
+
+  @override
+  bool shouldRepaint(_DashedRoundedRectPainter old) =>
+      old.color != color ||
+      old.radius != radius ||
+      old.strokeWidth != strokeWidth ||
+      old.dashLength != dashLength ||
+      old.gapLength != gapLength;
 }
 
 class _DiscoveredTargetTile extends StatelessWidget {
@@ -532,27 +1133,45 @@ class _DiscoveredTargetTile extends StatelessWidget {
     final cs = theme.colorScheme;
 
     final subtitleParts = <String>[
-      if (target.forSelfShare) 'Ваше устройство' else if (target.isKnown) 'Контакт',
+      if (target.forSelfShare)
+        'Ваше устройство'
+      else if (target.isKnown)
+        'Контакт',
       if (target.ipAddress != null) target.ipAddress!,
-      target.medium,
     ];
 
     return ExpressiveGroupTile(
-      onTap: onTap,
+      color: cs.surfaceContainerHigh,
+      onTap: canSend ? onTap : null,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: Row(
         children: [
-          ExpressiveIconBadge(
-            icon: iconForDeviceType(target.deviceType.name),
-            accent: target.forSelfShare
-                ? ExpressiveAccent.tertiary
-                : ExpressiveAccent.primary,
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: target.forSelfShare ? cs.primary : cs.secondaryContainer,
+            ),
+            child: Icon(
+              iconForDeviceType(target.deviceType.name),
+              size: 20,
+              color:
+                  target.forSelfShare ? cs.onPrimary : cs.onSecondaryContainer,
+            ),
           ),
-          const SizedBox(width: ExpressiveSpacing.large),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(target.deviceName, style: theme.textTheme.titleMedium),
+                Text(
+                  target.deviceName,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
                 Text(
                   activeMeta != null
                       ? activeMeta!.status.label
@@ -592,28 +1211,44 @@ class _ActiveTransferTile extends StatelessWidget {
     final cs = theme.colorScheme;
     final peerName = target?.deviceName ?? 'Устройство #${meta.shareTargetId}';
     final incoming = target?.isIncoming ?? false;
+    final showPin = meta.token != null &&
+        meta.token!.isNotEmpty &&
+        !(target?.forSelfShare ?? false) &&
+        !meta.isSelfShare;
 
     return ExpressiveGroupTile(
+      color: cs.surfaceContainerHigh,
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              ExpressiveIconBadge(
-                icon: incoming
-                    ? Icons.download_rounded
-                    : Icons.upload_rounded,
-                accent: ExpressiveAccent.primary,
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: cs.primary,
+                ),
+                child: Icon(
+                  incoming ? Icons.download_rounded : Icons.upload_rounded,
+                  size: 19,
+                  color: cs.onPrimary,
+                ),
               ),
-              const SizedBox(width: ExpressiveSpacing.medium),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       '$peerName · ${meta.status.label}',
-                      style: theme.textTheme.titleMedium,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
+                    const SizedBox(height: 2),
                     Text(
                       '${formatBytes(meta.transferredBytes)} / ${formatBytes(meta.totalBytes)} · ${formatSpeed(meta.transferSpeed)} · ${formatEta(meta.estimatedTimeRemaining)}',
                       style: theme.textTheme.bodySmall?.copyWith(
@@ -624,9 +1259,9 @@ class _ActiveTransferTile extends StatelessWidget {
                   ],
                 ),
               ),
-              if (meta.token != null)
+              if (showPin)
                 Padding(
-                  padding: const EdgeInsets.only(right: 8),
+                  padding: const EdgeInsets.only(right: 6),
                   child: Chip(
                     label: Text(
                       'PIN ${meta.token}',
@@ -639,15 +1274,19 @@ class _ActiveTransferTile extends StatelessWidget {
               IconButton(
                 tooltip: 'Отменить передачу',
                 onPressed: onCancel,
-                icon: const Icon(Icons.close_rounded),
+                icon: const Icon(Icons.close_rounded, size: 18),
               ),
             ],
           ),
-          const SizedBox(height: ExpressiveSpacing.small),
-          LinearProgressIndicator(
-            value: meta.status == TransferStatus.inProgress
-                ? meta.progress.clamp(0.0, 1.0)
-                : null,
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              minHeight: 5,
+              value: meta.status == TransferStatus.inProgress
+                  ? meta.progress.clamp(0.0, 1.0)
+                  : null,
+            ),
           ),
         ],
       ),

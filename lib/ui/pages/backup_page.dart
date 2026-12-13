@@ -8,8 +8,7 @@ import '../../core/nearby_controller.dart';
 import '../theme.dart';
 
 /// 1:1 equivalent of Quick Share's Backup & Sync Pairing flow
-/// (`/backup_edu_page`, `/backup_guide_page`, `/pairing_targets_dialog`,
-/// `StartPairingClientDart`, `InitiatePairingDart`, `SaveBackupSettingsDart`).
+/// (`/backup_edu_page`, `/backup_guide_page`, `/pairing_targets_dialog`).
 class BackupPage extends StatelessWidget {
   const BackupPage({super.key, required this.controller});
 
@@ -31,254 +30,441 @@ class BackupPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final backup = controller.backupSettings;
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final backup = controller.backupSettings;
+        final theme = Theme.of(context);
+        final cs = theme.colorScheme;
 
-    return ExpressivePage(
-      title: 'Синхронизация и бэкап',
-      largeTitle: false,
-      children: [
-        DesktopPageLayout(
-          maxWidth: DesktopBreakpoints.serversContentMaxWidth,
-          padding: EdgeInsets.zero,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ExpressiveCard(
-                child: Row(
+        return Scaffold(
+          backgroundColor: cs.surface,
+          appBar: AppBar(
+            backgroundColor: cs.surface,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            toolbarHeight: 64,
+            leading: IconButton(
+              tooltip: 'Назад',
+              icon: const Icon(Icons.arrow_back_rounded),
+              onPressed: () => Navigator.of(context).maybePop(),
+            ),
+            title: Text(
+              'Синхронизация и бэкап',
+              style: theme.textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w400,
+                fontSize: 22,
+                color: cs.onSurface,
+              ),
+            ),
+          ),
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 36),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const ExpressiveIconBadge(
-                      icon: Icons.backup_rounded,
-                      accent: ExpressiveAccent.tertiary,
-                      size: 48,
-                    ),
-                    const SizedBox(width: ExpressiveSpacing.large),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                    Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: cs.surfaceContainer,
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Row(
                         children: [
-                          Text(
-                            'Резервное копирование с Android и ПК',
-                            style: theme.textTheme.titleMedium,
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: cs.primary,
+                            ),
+                            child: Icon(
+                              Icons.backup_outlined,
+                              color: cs.onPrimary,
+                              size: 22,
+                            ),
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Привяжите устройства один раз, чтобы автоматически сохранять фото и файлы в выбранную папку по локальной сети.',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: cs.onSurfaceVariant,
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Резервное копирование с Android и ПК',
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  'Привяжите устройства один раз, чтобы автоматически сохранять фото и файлы в выбранную папку по локальной сети.',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          FilledButton.icon(
+                            onPressed: () => controller.togglePairingScan(
+                              !controller.pairingScanning,
+                            ),
+                            icon: Icon(
+                              controller.pairingScanning
+                                  ? Icons.stop_rounded
+                                  : Icons.add_link_rounded,
+                              size: 18,
+                            ),
+                            label: Text(
+                              controller.pairingScanning
+                                  ? 'Остановить'
+                                  : 'Привязать',
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(width: ExpressiveSpacing.medium),
-                    FilledButton.icon(
-                      onPressed: () => controller.togglePairingScan(
-                        !controller.pairingScanning,
+                    const SizedBox(height: 16),
+                    ExpressiveGroup(
+                      outerCorner: 18,
+                      innerCorner: 4,
+                      spacing: 2,
+                      children: [
+                        _BackupSettingRow(
+                          title: 'Включить приём резервных копий',
+                          subtitle:
+                              'Разрешать привязанным устройствам синхронизировать файлы на этот компьютер',
+                          trailing: Switch(
+                            value: backup.enabled,
+                            onChanged: (v) => controller.saveBackupSettings(
+                              backup.copyWith(enabled: v),
+                            ),
+                          ),
+                          onTap: () => controller.saveBackupSettings(
+                            backup.copyWith(enabled: !backup.enabled),
+                          ),
+                        ),
+                        _BackupSettingRow(
+                          title: 'Автоприём для привязанных устройств',
+                          subtitle: 'Сохранять копии без подтверждения',
+                          trailing: Switch(
+                            value: backup.autoAccept,
+                            onChanged: (v) => controller.saveBackupSettings(
+                              backup.copyWith(autoAccept: v),
+                            ),
+                          ),
+                          onTap: () => controller.saveBackupSettings(
+                            backup.copyWith(autoAccept: !backup.autoAccept),
+                          ),
+                        ),
+                        _BackupSettingRow(
+                          title: 'Только по Wi-Fi / LAN',
+                          subtitle:
+                              'Не использовать медленные каналы для синхронизации',
+                          trailing: Switch(
+                            value: backup.wifiOnly,
+                            onChanged: (v) => controller.saveBackupSettings(
+                              backup.copyWith(wifiOnly: v),
+                            ),
+                          ),
+                          onTap: () => controller.saveBackupSettings(
+                            backup.copyWith(wifiOnly: !backup.wifiOnly),
+                          ),
+                        ),
+                        _BackupSettingRow(
+                          title: 'Папка резервных копий по умолчанию',
+                          subtitle: backup.savePath.isEmpty
+                              ? 'Не выбрана'
+                              : backup.savePath,
+                          onTap: _pickDefaultBackupDir,
+                        ),
+                      ],
+                    ),
+                    if (controller.pairingScanning) ...[
+                      const SizedBox(height: 20),
+                      Row(
+                        children: [
+                          Text(
+                            'Устройства рядом для привязки',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                          const Spacer(),
+                          const ShapeLoadingIndicator(size: 16),
+                        ],
                       ),
-                      icon: Icon(
-                        controller.pairingScanning
-                            ? Icons.stop_rounded
-                            : Icons.add_link_rounded,
-                        size: 18,
-                      ),
-                      label: Text(
-                        controller.pairingScanning
-                            ? 'Остановить поиск'
-                            : 'Привязать устройство',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const ExpressiveSectionHeader(
-                'Параметры резервного копирования',
-                icon: Icons.tune_rounded,
-              ),
-              ExpressiveGroup(
-                children: [
-                  ExpressiveSwitchTile(
-                    icon: Icons.cloud_done_rounded,
-                    title: 'Включить приём резервных копий',
-                    subtitle:
-                        'Разрешать привязанным устройствам синхронизировать файлы на этот компьютер',
-                    value: backup.enabled,
-                    onChanged: (v) => controller.saveBackupSettings(
-                      backup.copyWith(enabled: v),
-                    ),
-                  ),
-                  ExpressiveSwitchTile(
-                    icon: Icons.bolt_rounded,
-                    title: 'Автоприём для привязанных устройств',
-                    subtitle: 'Сохранять копии без подтверждения PIN-кодом',
-                    value: backup.autoAccept,
-                    onChanged: (v) => controller.saveBackupSettings(
-                      backup.copyWith(autoAccept: v),
-                    ),
-                  ),
-                  ExpressiveSwitchTile(
-                    icon: Icons.wifi_rounded,
-                    title: 'Только по Wi-Fi / LAN',
-                    subtitle: 'Не использовать медленные каналы для синхронизации',
-                    value: backup.wifiOnly,
-                    onChanged: (v) => controller.saveBackupSettings(
-                      backup.copyWith(wifiOnly: v),
-                    ),
-                  ),
-                  ExpressiveActionTile(
-                    icon: Icons.folder_rounded,
-                    title: 'Папка резервных копий по умолчанию',
-                    subtitle: backup.savePath.isEmpty
-                        ? 'Не выбрана'
-                        : backup.savePath,
-                    onTap: _pickDefaultBackupDir,
-                  ),
-                ],
-              ),
-              if (controller.pairingScanning) ...[
-                ExpressiveSectionHeader(
-                  'Устройства рядом для привязки',
-                  icon: Icons.radar_rounded,
-                  trailing: const ShapeLoadingIndicator(size: 20),
-                ),
-                if (controller.discoveredTargets.isEmpty)
-                  ExpressiveCard(
-                    child: Text(
-                      'Поиск устройств для привязки… Убедитесь, что устройство открыто в Quick Share.',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                  )
-                else
-                  ExpressiveGroup(
-                    children: [
-                      for (final t in controller.discoveredTargets)
-                        ExpressiveGroupTile(
-                          onTap: () => controller.pairDevice(t.id),
-                          child: Row(
-                            children: [
-                              ExpressiveIconBadge(
-                                icon: iconForDeviceType(t.deviceType.name),
-                                accent: ExpressiveAccent.primary,
-                              ),
-                              const SizedBox(width: ExpressiveSpacing.large),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                      const SizedBox(height: 10),
+                      if (controller.discoveredTargets.isEmpty)
+                        Container(
+                          padding: const EdgeInsets.all(20),
+                          decoration: BoxDecoration(
+                            color: cs.surfaceContainer,
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: Text(
+                            'Поиск устройств для привязки… Убедитесь, что устройство открыто в Quick Share.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        )
+                      else
+                        ExpressiveGroup(
+                          outerCorner: 18,
+                          innerCorner: 4,
+                          spacing: 2,
+                          children: [
+                            for (final t in controller.discoveredTargets)
+                              ExpressiveGroupTile(
+                                color: cs.surfaceContainer,
+                                onTap: () => controller.pairDevice(t.id),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 18,
+                                  vertical: 14,
+                                ),
+                                child: Row(
                                   children: [
-                                    Text(
-                                      t.deviceName,
-                                      style: theme.textTheme.titleMedium,
-                                    ),
-                                    Text(
-                                      t.ipAddress ?? t.endpointId,
-                                      style: theme.textTheme.bodySmall?.copyWith(
-                                        color: cs.onSurfaceVariant,
+                                    Container(
+                                      width: 38,
+                                      height: 38,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: cs.primary,
                                       ),
+                                      child: Icon(
+                                        iconForDeviceType(t.deviceType.name),
+                                        size: 19,
+                                        color: cs.onPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            t.deviceName,
+                                            style: theme.textTheme.titleSmall
+                                                ?.copyWith(
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                          Text(
+                                            t.ipAddress ?? t.endpointId,
+                                            style: theme.textTheme.bodySmall
+                                                ?.copyWith(
+                                              color: cs.onSurfaceVariant,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    FilledButton.tonal(
+                                      onPressed: () =>
+                                          controller.pairDevice(t.id),
+                                      child: const Text('Привязать'),
                                     ),
                                   ],
                                 ),
                               ),
-                              FilledButton.tonal(
-                                onPressed: () => controller.pairDevice(t.id),
-                                child: const Text('Привязать'),
-                              ),
-                            ],
-                          ),
+                          ],
                         ),
                     ],
-                  ),
-              ],
-              const ExpressiveSectionHeader(
-                'Привязанные устройства',
-                icon: Icons.devices_rounded,
-              ),
-              if (backup.bindings.isEmpty)
-                ExpressiveCard(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 28,
-                  ),
-                  child: Column(
-                    children: [
-                      Icon(
-                        Icons.link_off_rounded,
-                        size: 36,
+                    const SizedBox(height: 20),
+                    Text(
+                      'Привязанные устройства',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
                         color: cs.onSurfaceVariant,
                       ),
-                      const SizedBox(height: ExpressiveSpacing.small),
-                      Text(
-                        'Нет привязанных устройств',
-                        style: theme.textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Нажмите «Привязать устройство», чтобы выбрать телефон или компьютер в сети.',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
+                    ),
+                    const SizedBox(height: 10),
+                    if (backup.bindings.isEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 28,
                         ),
-                      ),
-                    ],
-                  ),
-                )
-              else
-                ExpressiveGroup(
-                  children: [
-                    for (final b in backup.bindings)
-                      ExpressiveGroupTile(
-                        onTap: () =>
-                            DesktopShell.openPathInFileManager(b.savePath),
-                        child: Row(
+                        decoration: BoxDecoration(
+                          color: cs.surfaceContainer,
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: Column(
                           children: [
-                            ExpressiveIconBadge(
-                              icon: iconForDeviceType(b.remoteDeviceType.name),
-                              accent: ExpressiveAccent.tertiary,
+                            Icon(
+                              Icons.link_off_rounded,
+                              size: 34,
+                              color: cs.onSurfaceVariant,
                             ),
-                            const SizedBox(width: ExpressiveSpacing.large),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                            const SizedBox(height: 10),
+                            Text(
+                              'Нет привязанных устройств',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Нажмите «Привязать», чтобы выбрать телефон или компьютер в сети.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      ExpressiveGroup(
+                        outerCorner: 18,
+                        innerCorner: 4,
+                        spacing: 2,
+                        children: [
+                          for (final b in backup.bindings)
+                            ExpressiveGroupTile(
+                              color: cs.surfaceContainer,
+                              onTap: () => DesktopShell.openPathInFileManager(
+                                b.savePath,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                                vertical: 14,
+                              ),
+                              child: Row(
                                 children: [
-                                  Text(
-                                    b.remoteDeviceName,
-                                    style: theme.textTheme.titleMedium,
+                                  Container(
+                                    width: 38,
+                                    height: 38,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: cs.secondaryContainer,
+                                    ),
+                                    child: Icon(
+                                      iconForDeviceType(
+                                          b.remoteDeviceType.name),
+                                      size: 19,
+                                      color: cs.onSecondaryContainer,
+                                    ),
                                   ),
-                                  Text(
-                                    b.savePath,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: cs.onSurfaceVariant,
+                                  const SizedBox(width: 14),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          b.remoteDeviceName,
+                                          style: theme.textTheme.titleSmall
+                                              ?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        Text(
+                                          b.savePath,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                            color: cs.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Сменить папку сохранения',
+                                    onPressed: () => _pickBindingDir(b),
+                                    icon: const Icon(
+                                      Icons.folder_outlined,
+                                      size: 20,
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Удалить привязку',
+                                    onPressed: () =>
+                                        controller.deleteBinding(b.bindingId),
+                                    icon: Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 20,
+                                      color: cs.error,
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                            IconButton(
-                              tooltip: 'Сменить папку сохранения',
-                              onPressed: () => _pickBindingDir(b),
-                              icon: const Icon(Icons.folder_outlined),
-                            ),
-                            IconButton(
-                              tooltip: 'Удалить привязку',
-                              onPressed: () =>
-                                  controller.deleteBinding(b.bindingId),
-                              icon: Icon(
-                                Icons.delete_outline_rounded,
-                                color: cs.error,
-                              ),
-                            ),
-                          ],
-                        ),
+                        ],
                       ),
                   ],
                 ),
-            ],
+              ),
+            ),
           ),
-        ),
-      ],
+        );
+      },
+    );
+  }
+}
+
+class _BackupSettingRow extends StatelessWidget {
+  const _BackupSettingRow({
+    required this.title,
+    required this.subtitle,
+    this.trailing,
+    this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return ExpressiveGroupTile(
+      color: cs.surfaceContainer,
+      onTap: onTap,
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 15,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: 13,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (trailing != null) ...[
+            const SizedBox(width: 16),
+            trailing!,
+          ],
+        ],
+      ),
     );
   }
 }

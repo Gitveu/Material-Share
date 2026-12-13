@@ -71,7 +71,7 @@ impl AppStorage {
             oauth_client_id: None,
             oauth_client_secret: None,
             theme_mode: "system".into(),
-            use_dynamic_color: true,
+            use_dynamic_color: false,
             seed_color_argb: 0xFF1A73E8,
         })
     }

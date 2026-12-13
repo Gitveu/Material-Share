@@ -13,61 +13,96 @@ class HistoryPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final items = controller.history;
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final items = controller.history;
+        final theme = Theme.of(context);
+        final cs = theme.colorScheme;
 
-    return ExpressivePage(
-      title: 'История',
-      largeTitle: false,
-      actions: [
-        if (items.isNotEmpty)
-          TextButton.icon(
-            onPressed: controller.clearHistory,
-            icon: const Icon(Icons.delete_outline_rounded, size: 18),
-            label: const Text('Очистить'),
-          ),
-        const SizedBox(width: 8),
-      ],
-      children: [
-        DesktopPageLayout(
-          maxWidth: DesktopBreakpoints.serversContentMaxWidth,
-          padding: EdgeInsets.zero,
-          child: items.isEmpty
-              ? ExpressiveCard(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 40,
-                  ),
-                  child: Column(
-                    children: [
-                      Icon(
-                        Icons.history_rounded,
-                        size: 40,
-                        color: cs.onSurfaceVariant,
-                      ),
-                      const SizedBox(height: ExpressiveSpacing.medium),
-                      Text(
-                        'История передач пока пуста',
-                        style: theme.textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Здесь появятся все отправленные и полученные файлы, ссылки и сети Wi-Fi.',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                )
-              : ExpressiveGroup(
-                  children: [
-                    for (final item in items) _HistoryTile(item: item),
-                  ],
+        return Scaffold(
+          backgroundColor: cs.surface,
+          appBar: AppBar(
+            backgroundColor: cs.surface,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            toolbarHeight: 64,
+            leading: IconButton(
+              tooltip: 'Назад',
+              icon: const Icon(Icons.arrow_back_rounded),
+              onPressed: () => Navigator.of(context).maybePop(),
+            ),
+            title: Text(
+              'История передач',
+              style: theme.textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w400,
+                fontSize: 22,
+                color: cs.onSurface,
+              ),
+            ),
+            actions: [
+              if (items.isNotEmpty)
+                TextButton.icon(
+                  onPressed: controller.clearHistory,
+                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                  label: const Text('Очистить'),
                 ),
-        ),
-      ],
+              const SizedBox(width: 12),
+            ],
+          ),
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 36),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: items.isEmpty
+                    ? Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 24,
+                          vertical: 48,
+                        ),
+                        decoration: BoxDecoration(
+                          color: cs.surfaceContainer,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Column(
+                          children: [
+                            Icon(
+                              Icons.history_rounded,
+                              size: 40,
+                              color: cs.onSurfaceVariant,
+                            ),
+                            const SizedBox(height: 14),
+                            Text(
+                              'История передач пока пуста',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Здесь появятся все отправленные и полученные файлы, ссылки и сети Wi-Fi.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
+                      )
+                    : ExpressiveGroup(
+                        outerCorner: 18,
+                        innerCorner: 4,
+                        spacing: 2,
+                        children: [
+                          for (final item in items) _HistoryTile(item: item),
+                        ],
+                      ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -95,30 +130,42 @@ class _HistoryTile extends StatelessWidget {
         .firstOrNull;
 
     return ExpressiveGroupTile(
+      color: cs.surfaceContainer,
       onTap: item.destinationDirectory != null
           ? () => DesktopShell.openPathInFileManager(item.destinationDirectory!)
           : null,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
       child: Row(
         children: [
-          ExpressiveIconBadge(
-            icon: item.isIncoming
-                ? Icons.download_rounded
-                : Icons.upload_rounded,
-            background: ok ? null : cs.errorContainer,
-            foreground: ok ? null : cs.onErrorContainer,
-            accent: item.isIncoming
-                ? ExpressiveAccent.primary
-                : ExpressiveAccent.secondary,
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: ok
+                  ? (item.isIncoming ? cs.primary : cs.secondaryContainer)
+                  : cs.errorContainer,
+            ),
+            child: Icon(
+              item.isIncoming ? Icons.download_rounded : Icons.upload_rounded,
+              size: 19,
+              color: ok
+                  ? (item.isIncoming ? cs.onPrimary : cs.onSecondaryContainer)
+                  : cs.onErrorContainer,
+            ),
           ),
-          const SizedBox(width: ExpressiveSpacing.large),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   '${item.isIncoming ? 'От' : 'Кому'}: ${item.peerName}',
-                  style: theme.textTheme.titleMedium,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
+                const SizedBox(height: 2),
                 Text(
                   '${item.status.label} · ${item.attachments.length} влож. · ${formatBytes(item.totalBytes)} · $timeLabel',
                   style: theme.textTheme.bodySmall?.copyWith(
@@ -154,7 +201,7 @@ class _HistoryTile extends StatelessWidget {
           if (firstText != null)
             IconButton(
               tooltip: 'Скопировать текст',
-              icon: const Icon(Icons.copy_rounded),
+              icon: const Icon(Icons.copy_rounded, size: 18),
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: firstText.textBody!));
                 LiquidToast.show(
@@ -168,7 +215,7 @@ class _HistoryTile extends StatelessWidget {
           if (firstWifi?.password != null)
             IconButton(
               tooltip: 'Скопировать пароль Wi-Fi',
-              icon: const Icon(Icons.wifi_password_rounded),
+              icon: const Icon(Icons.wifi_password_rounded, size: 18),
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: firstWifi!.password!));
                 LiquidToast.show(
@@ -182,7 +229,7 @@ class _HistoryTile extends StatelessWidget {
           if (item.destinationDirectory != null)
             IconButton(
               tooltip: 'Открыть папку',
-              icon: const Icon(Icons.folder_open_rounded),
+              icon: const Icon(Icons.folder_open_rounded, size: 18),
               onPressed: () =>
                   DesktopShell.openPathInFileManager(item.destinationDirectory!),
             ),

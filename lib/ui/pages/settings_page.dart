@@ -1,22 +1,34 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:kequi/kequi.dart';
 
 import '../../core/desktop_shell.dart';
 import '../../core/nearby_controller.dart';
 import '../widgets/oauth_setup_dialog.dart';
+import '../widgets/quick_share_dialogs.dart';
+import 'backup_page.dart';
+import 'history_page.dart';
 
-/// 1:1 equivalent of Quick Share's `/settings_page_v2`, `/account_menu`,
-/// `/device_name_dialog`, `/visibility_dialog`, and `/about_setting`
-/// built on `packages/kequi`.
-class SettingsPage extends StatelessWidget {
+/// 1:1 equivalent of Google Quick Share's `/settings_page_v2`:
+/// top bar with back arrow, title, and `?`, followed by a centered 560px
+/// column with two calm grouped cards (`ExpressiveGroup`) and an expandable
+/// `About Quick Share` drawer holding secondary & cross-platform options.
+class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, required this.controller});
 
   final NearbyController controller;
 
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  bool _aboutExpanded = false;
+
   Future<void> _editDeviceName(BuildContext context) async {
-    final ctrl = TextEditingController(text: controller.settings.deviceName);
+    final ctrl = TextEditingController(
+      text: widget.controller.settings.deviceName,
+    );
     final res = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -28,6 +40,7 @@ class SettingsPage extends StatelessWidget {
           decoration: const InputDecoration(
             labelText: 'Имя в Quick Share',
           ),
+          onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
         ),
         actions: [
           TextButton(
@@ -43,360 +56,508 @@ class SettingsPage extends StatelessWidget {
     );
     ctrl.dispose();
     if (res != null && res.isNotEmpty) {
-      controller.setDeviceName(res);
+      widget.controller.setDeviceName(res);
     }
   }
 
   Future<void> _pickSavePath() async {
     final dir = await FilePicker.platform.getDirectoryPath();
     if (dir != null && dir.isNotEmpty) {
-      controller.setSavePath(dir);
+      widget.controller.setSavePath(dir);
     }
-  }
-
-  Future<void> _editOAuthConfig(BuildContext context) async {
-    await OAuthSetupDialog.show(context, controller);
-  }
-
-  Future<void> _signInWithGoogle(BuildContext context) async {
-    final result = await controller.signInWithGoogle();
-    if (!context.mounted) return;
-    if (result == SignInTriggerResult.needsOAuthConfig) {
-      final saved = await OAuthSetupDialog.show(
-        context,
-        controller,
-        proceedToSignIn: true,
-      );
-      if (saved && context.mounted) {
-        await controller.signInWithGoogle();
-      }
-    }
-  }
-
-  Future<void> _showDiagnosticsDump(BuildContext context) async {
-    final dump = controller.dumpDiagnostics();
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Диагностический дамп Quick Share'),
-        content: SizedBox(
-          width: 540,
-          child: SingleChildScrollView(
-            child: SelectableText(
-              dump,
-              style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                    fontFamily: 'monospace',
-                    height: 1.4,
-                  ),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton.icon(
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: dump));
-              LiquidToast.show(
-                const LiquidToast(
-                  icon: Icons.check_rounded,
-                  message: Text('Дамп скопирован в буфер обмена'),
-                ),
-              );
-            },
-            icon: const Icon(Icons.copy_rounded, size: 18),
-            label: const Text('Копировать'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Закрыть'),
-          ),
-        ],
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final s = controller.settings;
-    final acc = controller.account;
-    final health = controller.health;
-    final cs = Theme.of(context).colorScheme;
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) {
+        final ctrl = widget.controller;
+        final s = ctrl.settings;
+        final acc = ctrl.account;
+        final health = ctrl.health;
+        final remaining = ctrl.highVisibilityRemaining;
+        final theme = Theme.of(context);
+        final cs = theme.colorScheme;
 
-    const paletteSeeds = [
-      (name: 'Google Blue', argb: 0xFF1A73E8),
-      (name: 'Sage', argb: 0xFF3E8E6E),
-      (name: 'Indigo', argb: 0xFF5C6BC0),
-      (name: 'Terracotta', argb: 0xFFC46D50),
-      (name: 'Plum', argb: 0xFF8E558A),
-    ];
+        final visibilitySubtitle = remaining != null
+            ? '${s.visibility.label} · ещё ${remaining.inMinutes}:${(remaining.inSeconds % 60).toString().padLeft(2, '0')}'
+            : s.visibility.description;
 
-    return ExpressivePage(
-      title: 'Настройки',
-      largeTitle: false,
-      children: [
-        DesktopPageLayout(
-          maxWidth: DesktopBreakpoints.serversContentMaxWidth,
-          padding: EdgeInsets.zero,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // ---- Google Account & Cloud RPCs ----
-              const ExpressiveSectionHeader(
-                'Аккаунт Google и облако',
-                icon: Icons.account_circle_rounded,
+        const paletteSeeds = [
+          (name: 'Google Blue', argb: 0xFF1A73E8),
+          (name: 'Sage', argb: 0xFF3E8E6E),
+          (name: 'Indigo', argb: 0xFF5C6BC0),
+          (name: 'Terracotta', argb: 0xFFC46D50),
+          (name: 'Plum', argb: 0xFF8E558A),
+        ];
+
+        return Scaffold(
+          backgroundColor: cs.surface,
+          appBar: AppBar(
+            backgroundColor: cs.surface,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            toolbarHeight: 64,
+            leading: IconButton(
+              tooltip: 'Назад',
+              icon: const Icon(Icons.arrow_back_rounded),
+              onPressed: () => Navigator.of(context).maybePop(),
+            ),
+            title: Text(
+              'Настройки',
+              style: theme.textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w400,
+                fontSize: 22,
+                color: cs.onSurface,
               ),
-              ExpressiveGroup(
-                children: [
-                  if (acc == null)
-                    ExpressiveActionTile(
-                      icon: Icons.login_rounded,
-                      title: 'Войти в аккаунт Google',
-                      subtitle:
-                          'OAuth 2.0 PKCE + сертификаты контактов и «Ваших устройств»',
-                      accent: ExpressiveAccent.primary,
-                      onTap: () => _signInWithGoogle(context),
-                    )
-                  else ...[
-                    ExpressiveGroupTile(
-                      child: Row(
-                        children: [
-                          ExpressiveIconBadge(
-                            icon: Icons.verified_user_rounded,
-                            accent: ExpressiveAccent.primary,
+            ),
+            actions: [
+              IconButton(
+                tooltip: 'Состояние сети и диагностика',
+                icon: Icon(
+                  Icons.help_outline_rounded,
+                  size: 22,
+                  color: cs.onSurfaceVariant,
+                ),
+                onPressed: () => showDiagnosticsDialog(context, ctrl),
+              ),
+              const SizedBox(width: 8),
+            ],
+          ),
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 36),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // ---- Group 1: Device identity & visibility ----
+                    ExpressiveGroup(
+                      outerCorner: 18,
+                      innerCorner: 4,
+                      spacing: 2,
+                      children: [
+                        _CleanSettingsTile(
+                          title: 'Имя устройства',
+                          subtitle: s.deviceName,
+                          onTap: () => _editDeviceName(context),
+                        ),
+                        _CleanSettingsTile(
+                          title: 'Видимость устройства',
+                          subtitle: visibilitySubtitle,
+                          onTap: () => showVisibilityDialog(context, ctrl),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+
+                    // ---- Group 2: Storage, startup, diagnostics & About ----
+                    ExpressiveGroup(
+                      outerCorner: 18,
+                      innerCorner: 4,
+                      spacing: 2,
+                      children: [
+                        _CleanSettingsTile(
+                          title: 'Сохранять полученные файлы в',
+                          subtitle: s.customSavePath.isEmpty
+                              ? 'Загрузки по умолчанию'
+                              : s.customSavePath,
+                          onTap: _pickSavePath,
+                        ),
+                        _CleanSettingsTile(
+                          title: 'Запускать автоматически при входе',
+                          subtitle:
+                              'Быть готовым к приёму файлов после запуска компьютера',
+                          trailing: Switch(
+                            value: s.launchOnStartup,
+                            onChanged: (v) => ctrl.updateSettings(
+                              s.copyWith(launchOnStartup: v),
+                            ),
                           ),
-                          const SizedBox(width: ExpressiveSpacing.large),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                          onTap: () => ctrl.updateSettings(
+                            s.copyWith(launchOnStartup: !s.launchOnStartup),
+                          ),
+                        ),
+                        _CleanSettingsTile(
+                          title: 'Автоприём с ваших устройств',
+                          subtitle:
+                              'Принимать файлы с устройств того же аккаунта без подтверждения',
+                          trailing: Switch(
+                            value: s.autoAcceptSelfShare,
+                            onChanged: (v) => ctrl.updateSettings(
+                              s.copyWith(autoAcceptSelfShare: v),
+                            ),
+                          ),
+                          onTap: () => ctrl.updateSettings(
+                            s.copyWith(
+                              autoAcceptSelfShare: !s.autoAcceptSelfShare,
+                            ),
+                          ),
+                        ),
+                        _CleanSettingsTile(
+                          title: 'Отправлять данные диагностики',
+                          subtitle:
+                              'Помогать улучшать работу Quick Share, собирая данные диагностики',
+                          trailing: Switch(
+                            value: s.analyticsEnabled,
+                            onChanged: (v) => ctrl.updateSettings(
+                              s.copyWith(analyticsEnabled: v),
+                            ),
+                          ),
+                          onTap: () => ctrl.updateSettings(
+                            s.copyWith(analyticsEnabled: !s.analyticsEnabled),
+                          ),
+                        ),
+                        _CleanSettingsTile(
+                          title: 'О приложении Quick Share',
+                          subtitle:
+                              'Версия ${health?.appVersion ?? '1.0.2757.0'}',
+                          trailing: AnimatedRotation(
+                            turns: _aboutExpanded ? 0.5 : 0.0,
+                            duration: ExpressiveMotion.durationFast,
+                            curve: ExpressiveMotion.emphasized,
+                            child: Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                          onTap: () =>
+                              setState(() => _aboutExpanded = !_aboutExpanded),
+                        ),
+                      ],
+                    ),
+
+                    // ---- Expandable Advanced / Account / Theme section ----
+                    AnimatedCrossFade(
+                      duration: ExpressiveMotion.durationDefault,
+                      sizeCurve: ExpressiveMotion.emphasized,
+                      crossFadeState: _aboutExpanded
+                          ? CrossFadeState.showSecond
+                          : CrossFadeState.showFirst,
+                      firstChild: const SizedBox.shrink(),
+                      secondChild: Padding(
+                        padding: const EdgeInsets.only(top: 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ExpressiveGroup(
+                              outerCorner: 18,
+                              innerCorner: 4,
+                              spacing: 2,
                               children: [
-                                Text(
-                                  acc.displayName,
-                                  style: Theme.of(context).textTheme.titleMedium,
+                                if (acc == null)
+                                  _CleanSettingsTile(
+                                    title: 'Войти в аккаунт Google',
+                                    subtitle:
+                                        'Для «Ваших устройств» и синхронизации сертификатов контактов',
+                                    trailing: Icon(
+                                      Icons.login_rounded,
+                                      size: 20,
+                                      color: cs.primary,
+                                    ),
+                                    onTap: () =>
+                                        triggerGoogleSignIn(context, ctrl),
+                                  )
+                                else ...[
+                                  _CleanSettingsTile(
+                                    title: acc.displayName,
+                                    subtitle: acc.email,
+                                    trailing: OutlinedButton(
+                                      onPressed: ctrl.signOut,
+                                      child: const Text('Выйти'),
+                                    ),
+                                  ),
+                                  _CleanSettingsTile(
+                                    title: 'Синхронизировать сертификаты',
+                                    subtitle:
+                                        'PublishDevice / QuerySharedCredentials (nearby.googleapis.com)',
+                                    trailing: Icon(
+                                      Icons.sync_rounded,
+                                      size: 20,
+                                      color: cs.onSurfaceVariant,
+                                    ),
+                                    onTap: () => ctrl.syncCloudNow(),
+                                  ),
+                                ],
+                                _CleanSettingsTile(
+                                  title: 'Настройки OAuth 2.0 Client',
+                                  subtitle: s.oauthClientId ??
+                                      'Встроен при сборке / автоопределение',
+                                  onTap: () =>
+                                      OAuthSetupDialog.show(context, ctrl),
                                 ),
-                                Text(
-                                  acc.email,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodySmall
-                                      ?.copyWith(color: cs.onSurfaceVariant),
+                                _CleanSettingsTile(
+                                  title: 'Уведомления о быстрой передаче рядом',
+                                  subtitle:
+                                      'Реагировать на BLE Fast Initiation поблизости',
+                                  trailing: Switch(
+                                    value: s.fastInitiationNotification,
+                                    onChanged: (v) => ctrl.updateSettings(
+                                      s.copyWith(fastInitiationNotification: v),
+                                    ),
+                                  ),
+                                  onTap: () => ctrl.updateSettings(
+                                    s.copyWith(
+                                      fastInitiationNotification:
+                                          !s.fastInitiationNotification,
+                                    ),
+                                  ),
+                                ),
+                                _CleanSettingsTile(
+                                  title: 'Сворачивать в системный трей',
+                                  subtitle:
+                                      'Не завершать приём при закрытии окна',
+                                  trailing: Switch(
+                                    value: s.minimizeToTray,
+                                    onChanged: (v) => ctrl.updateSettings(
+                                      s.copyWith(minimizeToTray: v),
+                                    ),
+                                  ),
+                                  onTap: () => ctrl.updateSettings(
+                                    s.copyWith(
+                                      minimizeToTray: !s.minimizeToTray,
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),
-                          ),
-                          OutlinedButton(
-                            onPressed: controller.signOut,
-                            child: const Text('Выйти'),
-                          ),
-                        ],
-                      ),
-                    ),
-                    ExpressiveActionTile(
-                      icon: Icons.sync_rounded,
-                      title: 'Синхронизировать сертификаты и привязки',
-                      subtitle:
-                          'PublishDevice / QuerySharedCredentials / ListBindings (nearby.googleapis.com)',
-                      onTap: () => controller.syncCloudNow(),
-                    ),
-                  ],
-                  ExpressiveActionTile(
-                    icon: Icons.key_rounded,
-                    title: 'Настройки OAuth 2.0 Client',
-                    subtitle: s.oauthClientId ??
-                        'Встроен при сборке / автоопределение',
-                    onTap: () => _editOAuthConfig(context),
-                  ),
-                ],
-              ),
-
-              // ---- Device & Sharing ----
-              const ExpressiveSectionHeader(
-                'Устройство и приём',
-                icon: Icons.devices_rounded,
-              ),
-              ExpressiveGroup(
-                children: [
-                  ExpressiveActionTile(
-                    icon: Icons.badge_outlined,
-                    title: 'Имя устройства',
-                    subtitle: s.deviceName,
-                    onTap: () => _editDeviceName(context),
-                  ),
-                  ExpressiveActionTile(
-                    icon: Icons.folder_open_rounded,
-                    title: 'Папка сохранения файлов',
-                    subtitle: s.customSavePath.isEmpty
-                        ? 'Загрузки по умолчанию'
-                        : s.customSavePath,
-                    onTap: _pickSavePath,
-                  ),
-                  ExpressiveSwitchTile(
-                    icon: Icons.verified_rounded,
-                    title: 'Автоприём с ваших устройств',
-                    subtitle:
-                        'Принимать файлы от устройств с тем же аккаунтом без подтверждения PIN',
-                    value: s.autoAcceptSelfShare,
-                    onChanged: (v) => controller.updateSettings(
-                      s.copyWith(autoAcceptSelfShare: v),
-                    ),
-                  ),
-                  ExpressiveSwitchTile(
-                    icon: Icons.notifications_active_outlined,
-                    title: 'Уведомления о быстрой передаче рядом',
-                    subtitle: 'Реагировать на BLE Fast Initiation поблизости',
-                    value: s.fastInitiationNotification,
-                    onChanged: (v) => controller.updateSettings(
-                      s.copyWith(fastInitiationNotification: v),
-                    ),
-                  ),
-                ],
-              ),
-
-              // ---- Appearance (kequi) ----
-              const ExpressiveSectionHeader(
-                'Оформление (kequi)',
-                icon: Icons.palette_outlined,
-              ),
-              ExpressiveGroup(
-                children: [
-                  ExpressiveGroupTile(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Тема интерфейса',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: ExpressiveSpacing.small),
-                        ExpressiveConnectedButtons<String>(
-                          selected: s.themeMode,
-                          onChanged: (mode) => controller.updateSettings(
-                            s.copyWith(themeMode: mode),
-                          ),
-                          segments: const [
-                            ExpressiveSegment(
-                              value: 'system',
-                              label: 'Системная',
-                              icon: Icons.brightness_auto_rounded,
-                            ),
-                            ExpressiveSegment(
-                              value: 'light',
-                              label: 'Светлая',
-                              icon: Icons.light_mode_rounded,
-                            ),
-                            ExpressiveSegment(
-                              value: 'dark',
-                              label: 'Тёмная',
-                              icon: Icons.dark_mode_rounded,
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  ExpressiveSwitchTile(
-                    icon: Icons.auto_awesome_rounded,
-                    title: 'Динамический цвет системы',
-                    subtitle:
-                        'Использовать системный акцент Material You (если поддерживается ОС)',
-                    value: s.useDynamicColor,
-                    onChanged: (v) => controller.updateSettings(
-                      s.copyWith(useDynamicColor: v),
-                    ),
-                  ),
-                  ExpressiveGroupTile(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Базовый акцент палитры',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: ExpressiveSpacing.small),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (final seed in paletteSeeds)
-                              ChoiceChip(
-                                avatar: CircleAvatar(
-                                  backgroundColor: Color(seed.argb),
-                                  radius: 8,
-                                ),
-                                label: Text(seed.name),
-                                selected: s.seedColorArgb == seed.argb,
-                                onSelected: (_) => controller.updateSettings(
-                                  s.copyWith(
-                                    seedColorArgb: seed.argb,
-                                    useDynamicColor: false,
+                            const SizedBox(height: 16),
+                            ExpressiveGroup(
+                              outerCorner: 18,
+                              innerCorner: 4,
+                              spacing: 2,
+                              children: [
+                                ExpressiveGroupTile(
+                                  color: cs.surfaceContainer,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 20,
+                                    vertical: 16,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Тема интерфейса',
+                                        style: theme.textTheme.titleSmall
+                                            ?.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 10),
+                                      ExpressiveConnectedButtons<String>(
+                                        selected: s.themeMode,
+                                        onChanged: (mode) =>
+                                            ctrl.updateSettings(
+                                          s.copyWith(themeMode: mode),
+                                        ),
+                                        segments: const [
+                                          ExpressiveSegment(
+                                            value: 'system',
+                                            label: 'Системная',
+                                            icon: Icons.brightness_auto_rounded,
+                                          ),
+                                          ExpressiveSegment(
+                                            value: 'light',
+                                            label: 'Светлая',
+                                            icon: Icons.light_mode_rounded,
+                                          ),
+                                          ExpressiveSegment(
+                                            value: 'dark',
+                                            label: 'Тёмная',
+                                            icon: Icons.dark_mode_rounded,
+                                          ),
+                                        ],
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              ),
+                                _CleanSettingsTile(
+                                  title: 'Динамический цвет системы',
+                                  subtitle:
+                                      'Использовать системный акцент Material You вместо стандартной палитры Quick Share',
+                                  trailing: Switch(
+                                    value: s.useDynamicColor,
+                                    onChanged: (v) => ctrl.updateSettings(
+                                      s.copyWith(useDynamicColor: v),
+                                    ),
+                                  ),
+                                  onTap: () => ctrl.updateSettings(
+                                    s.copyWith(
+                                      useDynamicColor: !s.useDynamicColor,
+                                    ),
+                                  ),
+                                ),
+                                ExpressiveGroupTile(
+                                  color: cs.surfaceContainer,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 20,
+                                    vertical: 14,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Акцент палитры',
+                                        style: theme.textTheme.titleSmall
+                                            ?.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 8,
+                                        children: [
+                                          for (final seed in paletteSeeds)
+                                            ChoiceChip(
+                                              avatar: CircleAvatar(
+                                                backgroundColor:
+                                                    Color(seed.argb),
+                                                radius: 7,
+                                              ),
+                                              label: Text(seed.name),
+                                              selected: !s.useDynamicColor &&
+                                                  s.seedColorArgb == seed.argb,
+                                              onSelected: (_) =>
+                                                  ctrl.updateSettings(
+                                                s.copyWith(
+                                                  seedColorArgb: seed.argb,
+                                                  useDynamicColor: false,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 16),
+                            ExpressiveGroup(
+                              outerCorner: 18,
+                              innerCorner: 4,
+                              spacing: 2,
+                              children: [
+                                _CleanSettingsTile(
+                                  title: 'История передач',
+                                  subtitle:
+                                      'Полученные и отправленные файлы, ссылки и Wi-Fi',
+                                  trailing: Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                  onTap: () => Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) =>
+                                          HistoryPage(controller: ctrl),
+                                    ),
+                                  ),
+                                ),
+                                _CleanSettingsTile(
+                                  title: 'Синхронизация и бэкап',
+                                  subtitle:
+                                      'Привязанные устройства и автосохранение резервных копий',
+                                  trailing: Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                  onTap: () => Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) =>
+                                          BackupPage(controller: ctrl),
+                                    ),
+                                  ),
+                                ),
+                                _CleanSettingsTile(
+                                  title: 'Экспорт диагностического дампа',
+                                  subtitle:
+                                      'Состояние радио, локальной сети, сертификатов и сессий',
+                                  onTap: () =>
+                                      showDiagnosticsDialog(context, ctrl),
+                                ),
+                                _CleanSettingsTile(
+                                  title: 'Открыть настройки сети ОС',
+                                  subtitle: 'Проверить Wi-Fi и брандмауэр',
+                                  onTap: () =>
+                                      DesktopShell.openSystemSettings('network'),
+                                ),
+                              ],
+                            ),
                           ],
                         ),
-                      ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-
-              // ---- Desktop & Diagnostics ----
-              const ExpressiveSectionHeader(
-                'Система и диагностика',
-                icon: Icons.tune_rounded,
-              ),
-              ExpressiveGroup(
-                children: [
-                  ExpressiveSwitchTile(
-                    icon: Icons.power_settings_new_rounded,
-                    title: 'Запускать при входе в систему',
-                    subtitle: 'Поддерживать приём Quick Share в фоне',
-                    value: s.launchOnStartup,
-                    onChanged: (v) => controller.updateSettings(
-                      s.copyWith(launchOnStartup: v),
-                    ),
-                  ),
-                  ExpressiveSwitchTile(
-                    icon: Icons.minimize_rounded,
-                    title: 'Сворачивать в системный трей',
-                    subtitle: 'Не завершать приём при закрытии окна',
-                    value: s.minimizeToTray,
-                    onChanged: (v) => controller.updateSettings(
-                      s.copyWith(minimizeToTray: v),
-                    ),
-                  ),
-                  ExpressiveSwitchTile(
-                    icon: Icons.analytics_outlined,
-                    title: 'Диагностические данные',
-                    subtitle: 'Собирать локальную телеметрию для отладки',
-                    value: s.analyticsEnabled,
-                    onChanged: (v) => controller.updateSettings(
-                      s.copyWith(analyticsEnabled: v),
-                    ),
-                  ),
-                  ExpressiveActionTile(
-                    icon: Icons.bug_report_outlined,
-                    title: 'Экспорт диагностического дампа',
-                    subtitle: 'Сформировать отчёт о состоянии радио, сети и сессий',
-                    onTap: () => _showDiagnosticsDump(context),
-                  ),
-                  ExpressiveActionTile(
-                    icon: Icons.settings_ethernet_rounded,
-                    title: 'Открыть настройки сети ОС',
-                    subtitle: 'Проверить Wi-Fi и брандмауэр',
-                    onTap: () => DesktopShell.openSystemSettings('network'),
-                  ),
-                  ExpressiveActionTile(
-                    icon: Icons.info_outline_rounded,
-                    title: 'О приложении Quick Share',
-                    subtitle:
-                        'Версия протокола ${health?.appVersion ?? '1.0.2757'} · Rust Core FFI + Flutter kequi (AGPL-3.0)',
-                    onTap: () => _showDiagnosticsDump(context),
-                  ),
-                ],
-              ),
-            ],
+            ),
           ),
-        ),
-      ],
+        );
+      },
+    );
+  }
+}
+
+/// Clean Quick Share settings row matching Screenshot 2:
+/// bold title, muted subtitle, optional right switch/chevron, zero visual noise.
+class _CleanSettingsTile extends StatelessWidget {
+  const _CleanSettingsTile({
+    required this.title,
+    required this.subtitle,
+    this.trailing,
+    this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return ExpressiveGroupTile(
+      color: cs.surfaceContainer,
+      onTap: onTap,
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 15,
+                    color: cs.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: 13,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (trailing != null) ...[
+            const SizedBox(width: 16),
+            trailing!,
+          ],
+        ],
+      ),
     );
   }
 }
