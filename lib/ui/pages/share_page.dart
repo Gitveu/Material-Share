@@ -39,7 +39,7 @@ class SharePage extends StatefulWidget {
 
 class _SharePageState extends State<SharePage> {
   bool _dragging = false;
-  bool _showStagedList = false;
+  bool _filesCardExpanded = true;
 
   void _openSettings() {
     Navigator.of(context).push(
@@ -699,25 +699,18 @@ class _SharePageState extends State<SharePage> {
       );
     }
 
-    return Center(
+    return Padding(
       key: const ValueKey('send_workspace'),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 740),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 12, 24, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildQuickSharePreviewHeader(context, ctrl),
-              const SizedBox(height: 16),
-              Expanded(
-                child: _buildQuickShareDevicesCard(context, ctrl),
-              ),
-              const SizedBox(height: 16),
-              _buildQuickShareBottomActions(context, ctrl),
-            ],
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildSelectedFilesCard(context, ctrl),
+          const SizedBox(height: 12),
+          Expanded(
+            child: _buildOtherDevicesCard(context, ctrl),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -963,28 +956,19 @@ class _SharePageState extends State<SharePage> {
     );
   }
 
-  int _stagedTotalCount(NearbyController ctrl) {
-    var count = ctrl.stagedFiles.length;
-    if (ctrl.stagedTextBody != null) count++;
-    if (ctrl.stagedWifiSsid != null) count++;
-    return count;
-  }
-
-  String _stagedPrimaryTitle(AppStrings tr, NearbyController ctrl) {
-    final totalCount = _stagedTotalCount(ctrl);
-    if (totalCount == 1) {
-      if (ctrl.stagedFiles.length == 1) {
-        return p.basename(ctrl.stagedFiles.first);
-      }
-      if (ctrl.stagedTextBody != null) {
-        return ctrl.stagedTextTitle ??
-            (ctrl.stagedTextType == TextType.url
-                ? tr.linkLabel
-                : tr.textLabel);
-      }
-      if (ctrl.stagedWifiSsid != null) {
-        return 'Wi-Fi: ${ctrl.stagedWifiSsid}';
-      }
+  String _selectedFilesSubtitle(AppStrings tr, NearbyController ctrl) {
+    final summary = _stagedSummaryLabel(ctrl);
+    if (ctrl.stagedFiles.length == 1 &&
+        ctrl.stagedTextBody == null &&
+        ctrl.stagedWifiSsid == null) {
+      final path = ctrl.stagedFiles.first;
+      final isImg =
+          _imageExtensions.contains(p.extension(path).toLowerCase());
+      final label = isImg
+          ? (tr.isRu ? '1 изображение' : 'Sharing 1 image')
+          : p.basename(path);
+      final size = _fileSubtitle(tr, path);
+      return size != null ? '$label · $size' : label;
     }
     if (ctrl.stagedFiles.isNotEmpty &&
         ctrl.stagedTextBody == null &&
@@ -993,275 +977,381 @@ class _SharePageState extends State<SharePage> {
         (path) => _imageExtensions.contains(p.extension(path).toLowerCase()),
       );
       if (allImages) {
-        return tr.isRu
-            ? '${ctrl.stagedFiles.length} изображений'
-            : '${ctrl.stagedFiles.length} images';
+        final count = ctrl.stagedFiles.length;
+        final prefix = tr.isRu ? '$count изображений' : 'Sharing $count images';
+        final totalBytes = ctrl.stagedFiles.fold<int>(0, (acc, path) {
+          try {
+            final st = FileStat.statSync(path);
+            return acc + (st.type == FileSystemEntityType.file ? st.size : 0);
+          } catch (_) {
+            return acc;
+          }
+        });
+        return totalBytes > 0
+            ? '$prefix · ${tr.formatBytes(totalBytes)}'
+            : prefix;
       }
     }
-    return tr.attachmentsCount(totalCount);
+    return summary;
   }
 
-  Widget _buildQuickShareHeroThumbnail(
-    BuildContext context,
-    NearbyController ctrl,
-  ) {
-    final cs = Theme.of(context).colorScheme;
-    final totalCount = _stagedTotalCount(ctrl);
-    final extraCount = totalCount - 1;
+  Widget _buildSelectedFilesCard(BuildContext context, NearbyController ctrl) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final tr = AppStrings.of(context);
+    final subtitle = _selectedFilesSubtitle(tr, ctrl);
 
-    String? firstImagePath;
-    for (final path in ctrl.stagedFiles) {
-      final ext = p.extension(path).toLowerCase();
-      if (_imageExtensions.contains(ext)) {
-        try {
-          if (FileStat.statSync(path).type == FileSystemEntityType.file) {
-            firstImagePath = path;
-            break;
-          }
-        } catch (_) {}
-      }
-    }
-
-    Widget box;
-    if (firstImagePath != null) {
-      box = _FileThumbnailImage(
-        path: firstImagePath,
-        size: 64,
-        borderRadius: 14,
-      );
-    } else if (ctrl.stagedFiles.isNotEmpty) {
-      var isDir = false;
-      try {
-        isDir = FileStat.statSync(ctrl.stagedFiles.first).type ==
-            FileSystemEntityType.directory;
-      } catch (_) {}
-      box = Container(
-        width: 64,
-        height: 64,
-        decoration: BoxDecoration(
-          color: isDir ? cs.secondaryContainer : cs.primaryContainer,
-          borderRadius: BorderRadius.circular(14),
+    return Container(
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHigh.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: cs.outlineVariant.withValues(alpha: 0.22),
         ),
-        child: Icon(
-          isDir ? Icons.folder_outlined : Icons.insert_drive_file_outlined,
-          size: 28,
-          color: isDir ? cs.onSecondaryContainer : cs.onPrimaryContainer,
-        ),
-      );
-    } else if (ctrl.stagedWifiSsid != null) {
-      box = Container(
-        width: 64,
-        height: 64,
-        decoration: BoxDecoration(
-          color: cs.primaryContainer,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Icon(
-          Icons.wifi_rounded,
-          size: 28,
-          color: cs.onPrimaryContainer,
-        ),
-      );
-    } else {
-      box = Container(
-        width: 64,
-        height: 64,
-        decoration: BoxDecoration(
-          color: cs.primaryContainer,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Icon(
-          ctrl.stagedTextType == TextType.url
-              ? Icons.link_rounded
-              : Icons.notes_rounded,
-          size: 28,
-          color: cs.onPrimaryContainer,
-        ),
-      );
-    }
-
-    if (extraCount <= 0) return box;
-
-    return SizedBox(
-      width: 64,
-      height: 64,
-      child: Stack(
-        clipBehavior: Clip.none,
+      ),
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          box,
-          Positioned(
-            right: -4,
-            bottom: -4,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: cs.primary,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: cs.surface, width: 2),
+          Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: cs.surfaceContainerHighest,
+                ),
+                child: Icon(
+                  Icons.check_rounded,
+                  size: 18,
+                  color: cs.onSurface,
+                ),
               ),
-              child: Text(
-                '+$extraCount',
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: cs.onPrimary,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      tr.isRu ? 'Выбранные файлы' : 'Selected files',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
+                    if (subtitle.isNotEmpty)
+                      Text(
+                        subtitle,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Material(
+                color: cs.surfaceContainerHighest,
+                shape: const CircleBorder(),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => setState(
+                    () => _filesCardExpanded = !_filesCardExpanded,
+                  ),
+                  child: SizedBox(
+                    width: 32,
+                    height: 32,
+                    child: Icon(
+                      _filesCardExpanded
+                          ? Icons.keyboard_arrow_up_rounded
+                          : Icons.keyboard_arrow_down_rounded,
+                      size: 20,
+                      color: cs.onSurface,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (_filesCardExpanded) ...[
+            const SizedBox(height: 14),
+            SizedBox(
+              height: 100,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  for (final path in ctrl.stagedFiles)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: _buildStagedPreviewTile(context, ctrl, path),
+                    ),
+                  if (ctrl.stagedTextBody != null)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: _buildStagedSpecialTile(
+                        context,
+                        icon: ctrl.stagedTextType == TextType.url
+                            ? Icons.link_rounded
+                            : Icons.notes_rounded,
+                        title: ctrl.stagedTextTitle ?? tr.textLabel,
+                        subtitle: ctrl.stagedTextBody!,
+                        onRemove: ctrl.clearStagedText,
+                      ),
+                    ),
+                  if (ctrl.stagedWifiSsid != null)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: _buildStagedSpecialTile(
+                        context,
+                        icon: Icons.wifi_rounded,
+                        title: 'Wi-Fi',
+                        subtitle: ctrl.stagedWifiSsid!,
+                        onRemove: ctrl.clearStagedWifi,
+                      ),
+                    ),
+                ],
               ),
             ),
-          ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                FilledButton.tonalIcon(
+                  onPressed: ctrl.clearAllStaged,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: cs.surfaceContainerHighest,
+                    foregroundColor: cs.onSurface,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    shape: const StadiumBorder(),
+                  ),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 17),
+                  label: Text(tr.clearSelection),
+                ),
+                const SizedBox(width: 8),
+                PopupMenuButton<_SelectSource>(
+                  tooltip: tr.selectFiles,
+                  onSelected: _handleSelectSource,
+                  itemBuilder: _buildSelectMenuItems,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: cs.primary,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.add_rounded, size: 18, color: cs.onPrimary),
+                        const SizedBox(width: 6),
+                        Text(
+                          tr.isRu ? 'Добавить' : 'Add',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: cs.onPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildQuickSharePreviewHeader(
+  Widget _buildStagedPreviewTile(
     BuildContext context,
     NearbyController ctrl,
+    String path,
   ) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tr = AppStrings.of(context);
-    final totalCount = _stagedTotalCount(ctrl);
-    final title = _stagedPrimaryTitle(tr, ctrl);
-    final summary = _stagedSummaryLabel(ctrl);
-    final showExpandToggle = totalCount > 1;
-    final listExpanded = showExpandToggle && _showStagedList;
+    final ext = p.extension(path).toLowerCase();
+    final name = p.basename(path);
+    FileStat? stat;
+    try {
+      stat = FileStat.statSync(path);
+    } catch (_) {}
+    final isDir = stat?.type == FileSystemEntityType.directory;
+    final isImage =
+        stat?.type == FileSystemEntityType.file && _imageExtensions.contains(ext);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
+    Widget content;
+    if (isImage) {
+      content = Tooltip(
+        message: name,
+        child: _FileThumbnailImage(
+          path: path,
+          size: 96,
+          borderRadius: 16,
+        ),
+      );
+    } else {
+      content = Container(
+        width: 112,
+        height: 96,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            _buildQuickShareHeroThumbnail(context, ctrl),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    title,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 2),
-                  Row(
-                    children: [
-                      if (summary.isNotEmpty)
-                        Flexible(
-                          child: Text(
-                            summary,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: cs.onSurfaceVariant,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      if (showExpandToggle) ...[
-                        const SizedBox(width: 8),
-                        InkWell(
-                          borderRadius: BorderRadius.circular(999),
-                          onTap: () => setState(
-                            () => _showStagedList = !_showStagedList,
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  listExpanded
-                                      ? (tr.isRu ? 'Скрыть' : 'Hide')
-                                      : (tr.isRu ? 'Список' : 'Details'),
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: cs.primary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                Icon(
-                                  listExpanded
-                                      ? Icons.keyboard_arrow_up_rounded
-                                      : Icons.keyboard_arrow_down_rounded,
-                                  size: 16,
-                                  color: cs.primary,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ],
-              ),
+            Icon(
+              isDir ? Icons.folder_outlined : Icons.insert_drive_file_outlined,
+              size: 26,
+              color: cs.primary,
             ),
-            const SizedBox(width: 12),
-            PopupMenuButton<_SelectSource>(
-              tooltip: tr.selectFiles,
-              onSelected: _handleSelectSource,
-              itemBuilder: _buildSelectMenuItems,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.add_rounded, size: 18, color: cs.primary),
-                    const SizedBox(width: 6),
-                    Text(
-                      tr.isRu ? 'Добавить' : 'Add',
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: cs.primary,
-                      ),
-                    ),
-                  ],
-                ),
+            Text(
+              name,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: cs.onSurface,
               ),
-            ),
-            const SizedBox(width: 4),
-            TextButton(
-              onPressed: () {
-                setState(() => _showStagedList = false);
-                ctrl.clearAllStaged();
-              },
-              child: Text(tr.clearSelection),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
             ),
           ],
         ),
-        if (listExpanded) ...[
-          const SizedBox(height: 12),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 168),
-            child: SingleChildScrollView(
-              child: _buildStagedItemsList(context, ctrl),
+      );
+    }
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: content,
+        ),
+        Positioned(
+          top: 0,
+          right: -4,
+          child: Material(
+            color: cs.surface.withValues(alpha: 0.92),
+            shape: const CircleBorder(),
+            elevation: 1,
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: () => ctrl.removeFile(path),
+              child: Tooltip(
+                message: tr.removeTooltip,
+                child: SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: Icon(
+                    Icons.close_rounded,
+                    size: 14,
+                    color: cs.onSurface,
+                  ),
+                ),
+              ),
             ),
           ),
-        ],
+        ),
       ],
     );
   }
 
-  Widget _buildQuickShareDevicesCard(
-    BuildContext context,
-    NearbyController ctrl,
-  ) {
+  Widget _buildStagedSpecialTile(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onRemove,
+  }) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final tr = AppStrings.of(context);
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Container(
+            width: 168,
+            height: 96,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(icon, size: 18, color: cs.primary),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  subtitle,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ),
+        Positioned(
+          top: 0,
+          right: -4,
+          child: Material(
+            color: cs.surface.withValues(alpha: 0.92),
+            shape: const CircleBorder(),
+            elevation: 1,
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onRemove,
+              child: Tooltip(
+                message: tr.removeTooltip,
+                child: SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: Icon(
+                    Icons.close_rounded,
+                    size: 14,
+                    color: cs.onSurface,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildOtherDevicesCard(BuildContext context, NearbyController ctrl) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tr = AppStrings.of(context);
@@ -1279,55 +1369,66 @@ class _SharePageState extends State<SharePage> {
 
     return Container(
       decoration: BoxDecoration(
-        color: cs.surfaceContainerHigh.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(24),
+        color: cs.surfaceContainerHigh.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: cs.outlineVariant.withValues(alpha: 0.25),
+          color: cs.outlineVariant.withValues(alpha: 0.22),
         ),
       ),
-      padding: const EdgeInsets.fromLTRB(24, 18, 24, 20),
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              const SizedBox(width: 84),
-              Expanded(
-                child: Text(
-                  tr.isRu
-                      ? 'Нажмите на устройство для отправки'
-                      : 'Click the device you want to send files to',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: cs.onSurfaceVariant,
-                  ),
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: cs.primary,
+                ),
+                child: Icon(
+                  Icons.devices_rounded,
+                  size: 17,
+                  color: cs.onPrimary,
                 ),
               ),
-              SizedBox(
-                width: 84,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    const ShapeLoadingIndicator(size: 14),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        tr.isRu ? 'Поиск' : 'Scanning',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
+              const SizedBox(width: 12),
+              Text(
+                tr.isRu ? 'Устройства рядом' : 'Other devices',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
                 ),
+              ),
+              const Spacer(),
+              const ShapeLoadingIndicator(size: 14),
+              const SizedBox(width: 6),
+              Text(
+                tr.isRu ? 'Поиск' : 'Scanning',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(width: 10),
+              FilledButton.tonalIcon(
+                onPressed: _openQrDialog,
+                style: FilledButton.styleFrom(
+                  backgroundColor: cs.surfaceContainerHighest,
+                  foregroundColor: cs.onSurface,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  shape: const StadiumBorder(),
+                  visualDensity: VisualDensity.compact,
+                ),
+                icon: const Icon(Icons.qr_code_2_rounded, size: 16),
+                label: Text(tr.qrCode),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           Expanded(
             child: targets.isEmpty && extraTransfers.isEmpty
                 ? Center(
@@ -1336,8 +1437,8 @@ class _SharePageState extends State<SharePage> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const ShapeLoadingIndicator(size: 40),
-                          const SizedBox(height: 16),
+                          const ShapeLoadingIndicator(size: 36),
+                          const SizedBox(height: 14),
                           Text(
                             tr.searchingDevices,
                             style: theme.textTheme.titleSmall?.copyWith(
@@ -1362,32 +1463,29 @@ class _SharePageState extends State<SharePage> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         if (targets.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            child: Wrap(
-                              alignment: WrapAlignment.center,
-                              spacing: 24,
-                              runSpacing: 20,
-                              children: [
-                                for (final target in targets)
-                                  _QuickShareTargetAvatar(
-                                    target: target,
-                                    canSend: ctrl.hasStagedPayload,
-                                    activeMeta: ctrl.activeTransfers[target.id],
-                                    onTap: () {
-                                      if (ctrl.activeTransfers
-                                          .containsKey(target.id)) {
-                                        ctrl.cancelTransfer(target.id);
-                                      } else {
-                                        ctrl.sendToTarget(target.id);
-                                      }
-                                    },
-                                  ),
-                              ],
-                            ),
+                          Wrap(
+                            alignment: WrapAlignment.start,
+                            spacing: 16,
+                            runSpacing: 16,
+                            children: [
+                              for (final target in targets)
+                                _QuickShareTargetAvatar(
+                                  target: target,
+                                  canSend: ctrl.hasStagedPayload,
+                                  activeMeta: ctrl.activeTransfers[target.id],
+                                  onTap: () {
+                                    if (ctrl.activeTransfers
+                                        .containsKey(target.id)) {
+                                      ctrl.cancelTransfer(target.id);
+                                    } else {
+                                      ctrl.sendToTarget(target.id);
+                                    }
+                                  },
+                                ),
+                            ],
                           ),
                         if (extraTransfers.isNotEmpty) ...[
-                          if (targets.isNotEmpty) const SizedBox(height: 16),
+                          if (targets.isNotEmpty) const SizedBox(height: 14),
                           ExpressiveGroup(
                             outerCorner: 16,
                             innerCorner: 4,
@@ -1412,24 +1510,6 @@ class _SharePageState extends State<SharePage> {
     );
   }
 
-  Widget _buildQuickShareBottomActions(
-    BuildContext context,
-    NearbyController ctrl,
-  ) {
-    final tr = AppStrings.of(context);
-    return Center(
-      child: FilledButton.tonalIcon(
-        onPressed: _openQrDialog,
-        style: FilledButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-          shape: const StadiumBorder(),
-        ),
-        icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-        label: Text(tr.qrCode),
-      ),
-    );
-  }
-
   static const _imageExtensions = {
     '.png',
     '.jpg',
@@ -1438,54 +1518,6 @@ class _SharePageState extends State<SharePage> {
     '.gif',
     '.bmp',
   };
-
-  Widget _buildFileLeadingPreview(BuildContext context, String path) {
-    final cs = Theme.of(context).colorScheme;
-    final ext = p.extension(path).toLowerCase();
-    FileStat? stat;
-    try {
-      stat = FileStat.statSync(path);
-    } catch (_) {}
-
-    if (stat?.type == FileSystemEntityType.directory) {
-      return Container(
-        width: 34,
-        height: 34,
-        decoration: BoxDecoration(
-          color: cs.secondaryContainer,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Icon(
-          Icons.folder_outlined,
-          size: 18,
-          color: cs.onSecondaryContainer,
-        ),
-      );
-    }
-
-    if (stat?.type == FileSystemEntityType.file &&
-        _imageExtensions.contains(ext)) {
-      return _FileThumbnailImage(
-        path: path,
-        size: 34,
-        borderRadius: 8,
-      );
-    }
-
-    return Container(
-      width: 34,
-      height: 34,
-      decoration: BoxDecoration(
-        color: cs.primaryContainer.withValues(alpha: 0.65),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Icon(
-        Icons.insert_drive_file_outlined,
-        size: 18,
-        color: cs.onPrimaryContainer,
-      ),
-    );
-  }
 
   String? _fileSubtitle(AppStrings tr, String path) {
     try {
@@ -1496,111 +1528,6 @@ class _SharePageState extends State<SharePage> {
       }
     } catch (_) {}
     return null;
-  }
-
-  Widget _buildStagedItemsList(BuildContext context, NearbyController ctrl) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final tr = AppStrings.of(context);
-
-    return ExpressiveGroup(
-      outerCorner: 16,
-      innerCorner: 4,
-      spacing: 2,
-      children: [
-        for (final path in ctrl.stagedFiles)
-          ExpressiveGroupTile(
-            color: cs.surfaceContainerHigh,
-            padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
-            child: Row(
-              children: [
-                _buildFileLeadingPreview(context, path),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        p.basename(path),
-                        style: theme.textTheme.bodyMedium,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      if (_fileSubtitle(tr, path) case final sub?)
-                        Text(
-                          sub,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: cs.onSurfaceVariant,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: tr.removeTooltip,
-                  icon: const Icon(Icons.close_rounded, size: 18),
-                  onPressed: () => ctrl.removeFile(path),
-                ),
-              ],
-            ),
-          ),
-        if (ctrl.stagedTextBody != null)
-          ExpressiveGroupTile(
-            color: cs.surfaceContainerHigh,
-            padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
-            child: Row(
-              children: [
-                Icon(
-                  ctrl.stagedTextType == TextType.url
-                      ? Icons.link_rounded
-                      : Icons.notes_rounded,
-                  size: 20,
-                  color: cs.primary,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    ctrl.stagedTextTitle ?? tr.textLabel,
-                    style: theme.textTheme.bodyMedium,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                IconButton(
-                  tooltip: tr.removeTooltip,
-                  icon: const Icon(Icons.close_rounded, size: 18),
-                  onPressed: ctrl.clearStagedText,
-                ),
-              ],
-            ),
-          ),
-        if (ctrl.stagedWifiSsid != null)
-          ExpressiveGroupTile(
-            color: cs.surfaceContainerHigh,
-            padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
-            child: Row(
-              children: [
-                Icon(Icons.wifi_rounded, size: 20, color: cs.primary),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Wi-Fi: ${ctrl.stagedWifiSsid}',
-                    style: theme.textTheme.bodyMedium,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                IconButton(
-                  tooltip: tr.removeTooltip,
-                  icon: const Icon(Icons.close_rounded, size: 18),
-                  onPressed: ctrl.clearStagedWifi,
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
   }
 
   Widget _buildActiveTransfersSection(
@@ -1980,17 +1907,23 @@ class _QuickShareTargetAvatar extends StatelessWidget {
   final TransferMetadata? activeMeta;
   final VoidCallback onTap;
 
+  String _deviceTypeLabel(AppStrings tr, DeviceType type) => switch (type) {
+        DeviceType.phone => tr.isRu ? 'Телефон' : 'Phone',
+        DeviceType.tablet => tr.isRu ? 'Планшет' : 'Tablet',
+        DeviceType.laptop => tr.isRu ? 'Компьютер' : 'Laptop',
+        DeviceType.car => tr.isRu ? 'Авто' : 'Car',
+        DeviceType.foldable => tr.isRu ? 'Складной' : 'Foldable',
+        _ => tr.isRu ? 'Устройство' : 'Device',
+      };
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tr = AppStrings.of(context);
     final isTransferring = activeMeta != null;
-    final initial = target.deviceName.trim().isNotEmpty
-        ? target.deviceName.trim().characters.first.toUpperCase()
-        : '?';
 
-    String? statusText;
+    String statusText;
     if (activeMeta != null) {
       if (activeMeta!.status == TransferStatus.inProgress) {
         final pct = (activeMeta!.progress.clamp(0.0, 1.0) * 100).round();
@@ -2000,12 +1933,12 @@ class _QuickShareTargetAvatar extends StatelessWidget {
       }
     } else if (target.forSelfShare) {
       statusText = tr.yourDeviceBadge;
-    } else if (target.isKnown) {
-      statusText = tr.knownContactBadge;
+    } else {
+      statusText = _deviceTypeLabel(tr, target.deviceType);
     }
 
     return SizedBox(
-      width: 112,
+      width: 108,
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: (canSend || isTransferring) ? onTap : null,
@@ -2015,60 +1948,38 @@ class _QuickShareTargetAvatar extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               SizedBox(
-                width: 72,
-                height: 72,
+                width: 66,
+                height: 66,
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
                     if (isTransferring)
                       SizedBox(
-                        width: 72,
-                        height: 72,
+                        width: 66,
+                        height: 66,
                         child: CircularProgressIndicator(
-                          strokeWidth: 3.5,
+                          strokeWidth: 3.2,
                           value: activeMeta!.status == TransferStatus.inProgress
                               ? activeMeta!.progress.clamp(0.0, 1.0)
                               : null,
                         ),
                       ),
                     Container(
-                      width: 60,
-                      height: 60,
+                      width: 56,
+                      height: 56,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: target.forSelfShare
                             ? cs.primaryContainer
-                            : cs.secondaryContainer,
+                            : cs.surfaceContainerHighest,
                       ),
                       alignment: Alignment.center,
-                      child: Text(
-                        initial,
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w500,
-                          color: target.forSelfShare
-                              ? cs.onPrimaryContainer
-                              : cs.onSecondaryContainer,
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      right: 4,
-                      bottom: 4,
-                      child: Container(
-                        width: 24,
-                        height: 24,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: cs.surface,
-                          border: Border.all(
-                            color: cs.outlineVariant.withValues(alpha: 0.4),
-                          ),
-                        ),
-                        child: Icon(
-                          iconForDeviceType(target.deviceType.name),
-                          size: 14,
-                          color: cs.onSurfaceVariant,
-                        ),
+                      child: Icon(
+                        iconForDeviceType(target.deviceType.name),
+                        size: 26,
+                        color: target.forSelfShare
+                            ? cs.onPrimaryContainer
+                            : cs.onSurface,
                       ),
                     ),
                   ],
@@ -2085,19 +1996,17 @@ class _QuickShareTargetAvatar extends StatelessWidget {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
-              if (statusText != null) ...[
-                const SizedBox(height: 2),
-                Text(
-                  statusText,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: isTransferring ? cs.primary : cs.onSurfaceVariant,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              const SizedBox(height: 2),
+              Text(
+                statusText,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: isTransferring ? cs.primary : cs.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
-              ],
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ],
           ),
         ),

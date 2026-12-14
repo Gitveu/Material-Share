@@ -81,8 +81,8 @@ void main() {
       type: TextType.url,
     );
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('Ссылка'), findsOneWidget);
-    expect(find.text('Нажмите на устройство для отправки'), findsOneWidget);
+    expect(find.text('Выбранные файлы'), findsOneWidget);
+    expect(find.text('Устройства рядом'), findsOneWidget);
 
     controller.dispose();
   });
