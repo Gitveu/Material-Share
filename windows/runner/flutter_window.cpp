@@ -6,6 +6,8 @@
 #include <psapi.h>
 
 #include <cwchar>
+#include <cstdint>
+#include <cstring>
 #include <optional>
 #include <string>
 #include <vector>
@@ -76,6 +78,63 @@ constexpr const wchar_t kMenuOwnerClassName[] = L"MATERIAL_SHARE_TRAY_MENU_OWNER
 
 LRESULT CALLBACK MenuOwnerWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   return ::DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+std::vector<uint8_t> ExtractShellThumbnailBmp(const std::wstring& path,
+                                              int target_size) {
+  if (path.empty() || target_size <= 0) return {};
+  IShellItemImageFactory* factory = nullptr;
+  HRESULT hr = ::SHCreateItemFromParsingName(
+      path.c_str(), nullptr, IID_PPV_ARGS(&factory));
+  if (FAILED(hr) || factory == nullptr) return {};
+
+  SIZE sz{target_size, target_size};
+  HBITMAP hbm = nullptr;
+  hr = factory->GetImage(sz, SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK, &hbm);
+  if (FAILED(hr) || hbm == nullptr) {
+    hr = factory->GetImage(sz, SIIGBF_RESIZETOFIT, &hbm);
+  }
+  factory->Release();
+  if (FAILED(hr) || hbm == nullptr) return {};
+
+  BITMAP bm{};
+  if (::GetObjectW(hbm, sizeof(bm), &bm) == 0 || bm.bmWidth <= 0 ||
+      bm.bmHeight <= 0) {
+    ::DeleteObject(hbm);
+    return {};
+  }
+
+  BITMAPINFO bi{};
+  bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+  bi.bmiHeader.biWidth = bm.bmWidth;
+  bi.bmiHeader.biHeight = bm.bmHeight;  // bottom-up DIB
+  bi.bmiHeader.biPlanes = 1;
+  bi.bmiHeader.biBitCount = 32;
+  bi.bmiHeader.biCompression = BI_RGB;
+
+  const uint32_t pixel_bytes =
+      static_cast<uint32_t>(bm.bmWidth) * static_cast<uint32_t>(bm.bmHeight) * 4;
+  std::vector<uint8_t> bmp(sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER) +
+                           pixel_bytes);
+
+  HDC hdc = ::GetDC(nullptr);
+  int lines = ::GetDIBits(
+      hdc, hbm, 0, static_cast<UINT>(bm.bmHeight),
+      bmp.data() + sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER), &bi,
+      DIB_RGB_COLORS);
+  ::ReleaseDC(nullptr, hdc);
+  ::DeleteObject(hbm);
+
+  if (lines == 0) return {};
+
+  BITMAPFILEHEADER bfh{};
+  bfh.bfType = 0x4D42;  // 'BM'
+  bfh.bfOffBits = sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER);
+  bfh.bfSize = static_cast<DWORD>(bmp.size());
+
+  std::memcpy(bmp.data(), &bfh, sizeof(bfh));
+  std::memcpy(bmp.data() + sizeof(bfh), &bi.bmiHeader, sizeof(bi.bmiHeader));
+  return bmp;
 }
 
 }  // namespace
@@ -224,6 +283,30 @@ void FlutterWindow::SetupShellChannel() {
           ::SetThreadExecutionState(
               enabled ? (ES_CONTINUOUS | ES_SYSTEM_REQUIRED) : ES_CONTINUOUS);
           result->Success(flutter::EncodableValue(true));
+        } else if (call.method_name() == "getFileThumbnail") {
+          std::string path;
+          int size = 160;
+          if (const auto* map =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto p_it = map->find(flutter::EncodableValue("path"));
+            if (p_it != map->end()) {
+              if (const auto* s = std::get_if<std::string>(&p_it->second)) {
+                path = *s;
+              }
+            }
+            auto s_it = map->find(flutter::EncodableValue("size"));
+            if (s_it != map->end()) {
+              if (const auto* i = std::get_if<int32_t>(&s_it->second)) {
+                size = *i;
+              }
+            }
+          }
+          auto bmp = ExtractShellThumbnailBmp(Utf8ToWide(path), size);
+          if (bmp.empty()) {
+            result->Success(flutter::EncodableValue());
+          } else {
+            result->Success(flutter::EncodableValue(bmp));
+          }
         } else {
           result->NotImplemented();
         }

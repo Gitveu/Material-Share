@@ -1024,25 +1024,10 @@ class _SharePageState extends State<SharePage> {
 
     Widget box;
     if (firstImagePath != null) {
-      box = ClipRRect(
-        borderRadius: BorderRadius.circular(14),
-        child: Image.file(
-          File(firstImagePath),
-          width: 64,
-          height: 64,
-          cacheWidth: 192,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => Container(
-            width: 64,
-            height: 64,
-            color: cs.primaryContainer,
-            child: Icon(
-              Icons.image_outlined,
-              size: 28,
-              color: cs.onPrimaryContainer,
-            ),
-          ),
-        ),
+      box = _FileThumbnailImage(
+        path: firstImagePath,
+        size: 64,
+        borderRadius: 14,
       );
     } else if (ctrl.stagedFiles.isNotEmpty) {
       var isDir = false;
@@ -1432,30 +1417,16 @@ class _SharePageState extends State<SharePage> {
     NearbyController ctrl,
   ) {
     final tr = AppStrings.of(context);
-    return Wrap(
-      alignment: WrapAlignment.center,
-      spacing: 12,
-      runSpacing: 8,
-      children: [
-        FilledButton.tonalIcon(
-          onPressed: _openQrDialog,
-          style: FilledButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            shape: const StadiumBorder(),
-          ),
-          icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-          label: Text(tr.qrCode),
+    return Center(
+      child: FilledButton.tonalIcon(
+        onPressed: _openQrDialog,
+        style: FilledButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          shape: const StadiumBorder(),
         ),
-        OutlinedButton.icon(
-          onPressed: () => showDirectHotspotDialog(context, ctrl),
-          style: OutlinedButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-            shape: const StadiumBorder(),
-          ),
-          icon: const Icon(Icons.wifi_tethering_rounded, size: 18),
-          label: Text(tr.directWifiTitle),
-        ),
-      ],
+        icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+        label: Text(tr.qrCode),
+      ),
     );
   }
 
@@ -1494,25 +1465,10 @@ class _SharePageState extends State<SharePage> {
 
     if (stat?.type == FileSystemEntityType.file &&
         _imageExtensions.contains(ext)) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: Image.file(
-          File(path),
-          width: 34,
-          height: 34,
-          cacheWidth: 96,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => Container(
-            width: 34,
-            height: 34,
-            color: cs.primaryContainer,
-            child: Icon(
-              Icons.image_outlined,
-              size: 18,
-              color: cs.onPrimaryContainer,
-            ),
-          ),
-        ),
+      return _FileThumbnailImage(
+        path: path,
+        size: 34,
+        borderRadius: 8,
       );
     }
 
@@ -1908,6 +1864,107 @@ class _DashedRoundedRectPainter extends CustomPainter {
       old.strokeWidth != strokeWidth ||
       old.dashLength != dashLength ||
       old.gapLength != gapLength;
+}
+
+class _FileThumbnailImage extends StatefulWidget {
+  const _FileThumbnailImage({
+    required this.path,
+    required this.size,
+    required this.borderRadius,
+  });
+
+  final String path;
+  final double size;
+  final double borderRadius;
+
+  @override
+  State<_FileThumbnailImage> createState() => _FileThumbnailImageState();
+}
+
+class _FileThumbnailImageState extends State<_FileThumbnailImage> {
+  Future<Uint8List?>? _nativeThumbFuture;
+  bool _useNativeFallback = false;
+
+  @override
+  void didUpdateWidget(covariant _FileThumbnailImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.path != widget.path) {
+      _useNativeFallback = false;
+      _nativeThumbFuture = null;
+    }
+  }
+
+  void _triggerNativeFallback() {
+    if (_useNativeFallback) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _useNativeFallback) return;
+      setState(() {
+        _useNativeFallback = true;
+        _nativeThumbFuture = DesktopShell.getFileThumbnail(
+          widget.path,
+          size: (widget.size * 2.5).round(),
+        );
+      });
+    });
+  }
+
+  Widget _placeholder(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      width: widget.size,
+      height: widget.size,
+      decoration: BoxDecoration(
+        color: cs.primaryContainer,
+        borderRadius: BorderRadius.circular(widget.borderRadius),
+      ),
+      child: Icon(
+        Icons.image_outlined,
+        size: widget.size * 0.45,
+        color: cs.onPrimaryContainer,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_useNativeFallback) {
+      return FutureBuilder<Uint8List?>(
+        future: _nativeThumbFuture,
+        builder: (context, snapshot) {
+          final bytes = snapshot.data;
+          if (bytes == null || bytes.isEmpty) {
+            return _placeholder(context);
+          }
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(widget.borderRadius),
+            child: Image.memory(
+              bytes,
+              width: widget.size,
+              height: widget.size,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => _placeholder(context),
+            ),
+          );
+        },
+      );
+    }
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(widget.borderRadius),
+      child: Image.file(
+        File(widget.path),
+        width: widget.size,
+        height: widget.size,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) {
+          _triggerNativeFallback();
+          return _placeholder(context);
+        },
+      ),
+    );
+  }
 }
 
 class _QuickShareTargetAvatar extends StatelessWidget {

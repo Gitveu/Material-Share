@@ -59,6 +59,7 @@ class DesktopShell {
   static DateTime _lastTaskbarUpdate = DateTime.fromMillisecondsSinceEpoch(0);
   static bool _wakeLockActive = false;
   static Process? _wakeLockProcess;
+  static final Map<String, Uint8List?> _thumbnailCache = {};
 
   static bool _windowInitialized = false;
   static bool _trayInitialized = false;
@@ -363,6 +364,32 @@ class DesktopShell {
       } catch (_) {
         _wakeLockProcess = null;
       }
+    }
+  }
+
+  /// Requests an OS-rendered thumbnail (BMP bytes) on Windows via
+  /// `IShellItemImageFactory` — handles CMYK JPEGs, HEIC, videos, PDFs, etc.
+  static Future<Uint8List?> getFileThumbnail(
+    String path, {
+    int size = 160,
+  }) async {
+    if (!Platform.isWindows || !_windowInitialized) return null;
+    final key = '$size:$path';
+    if (_thumbnailCache.containsKey(key)) {
+      return _thumbnailCache[key];
+    }
+    try {
+      final bytes = await _windowsChannel.invokeMethod<Uint8List>(
+        'getFileThumbnail',
+        {'path': path, 'size': size},
+      );
+      if (_thumbnailCache.length >= 32) {
+        _thumbnailCache.remove(_thumbnailCache.keys.first);
+      }
+      _thumbnailCache[key] = bytes;
+      return bytes;
+    } catch (_) {
+      return null;
     }
   }
 
