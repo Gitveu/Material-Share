@@ -774,6 +774,29 @@ class _SharePageState extends State<SharePage> {
             a.kind == 'wifi_credentials' && (a.password?.isNotEmpty ?? false))
         .map((a) => a.password!)
         .firstOrNull;
+    String? firstImagePath;
+    if (item.isIncoming) {
+      for (final att in item.attachments) {
+        if (att.kind != 'file') continue;
+        final candidates = <String>[
+          if (att.filePath != null && att.filePath!.isNotEmpty) att.filePath!,
+          if (destDir != null && destDir.isNotEmpty && att.displayName.isNotEmpty)
+            p.join(destDir, att.displayName),
+        ];
+        for (final candidate in candidates) {
+          if (!_imageExtensions.contains(p.extension(candidate).toLowerCase())) {
+            continue;
+          }
+          try {
+            if (FileStat.statSync(candidate).type == FileSystemEntityType.file) {
+              firstImagePath = candidate;
+              break;
+            }
+          } catch (_) {}
+        }
+        if (firstImagePath != null) break;
+      }
+    }
 
     final visibleAttachments = item.attachments.take(4).toList();
     final remainingCount = item.attachments.length - visibleAttachments.length;
@@ -789,19 +812,55 @@ class _SharePageState extends State<SharePage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Center(
-                child: Container(
-                  width: 68,
-                  height: 68,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: cs.primaryContainer,
-                  ),
-                  child: Icon(
-                    Icons.check_rounded,
-                    size: 36,
-                    color: cs.onPrimaryContainer,
-                  ),
-                ),
+                child: firstImagePath != null
+                    ? SizedBox(
+                        width: 112,
+                        height: 112,
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            _FileThumbnailImage(
+                              path: firstImagePath,
+                              size: 112,
+                              borderRadius: 20,
+                            ),
+                            Positioned(
+                              right: -6,
+                              bottom: -6,
+                              child: Container(
+                                width: 32,
+                                height: 32,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: cs.primary,
+                                  border: Border.all(
+                                    color: cs.surface,
+                                    width: 2.5,
+                                  ),
+                                ),
+                                child: Icon(
+                                  Icons.check_rounded,
+                                  size: 18,
+                                  color: cs.onPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : Container(
+                        width: 68,
+                        height: 68,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: cs.primaryContainer,
+                        ),
+                        child: Icon(
+                          Icons.check_rounded,
+                          size: 36,
+                          color: cs.onPrimaryContainer,
+                        ),
+                      ),
               ),
               const SizedBox(height: 16),
               Text(
@@ -904,6 +963,34 @@ class _SharePageState extends State<SharePage> {
                           DesktopShell.openPathInFileManager(destDir),
                       icon: const Icon(Icons.folder_open_rounded, size: 18),
                       label: Text(AppStrings.of(context).openFolder),
+                    ),
+                  if (item.isIncoming && firstImagePath != null)
+                    FilledButton.tonalIcon(
+                      onPressed: () async {
+                        final tr = AppStrings.of(context);
+                        final ok = await DesktopShell.copyImageToClipboard(
+                          firstImagePath!,
+                        );
+                        if (!context.mounted) return;
+                        LiquidToast.show(
+                          LiquidToast(
+                            icon: ok
+                                ? Icons.check_rounded
+                                : Icons.error_outline_rounded,
+                            message: Text(
+                              ok
+                                  ? tr.copied
+                                  : (tr.isRu
+                                      ? 'Не удалось скопировать изображение'
+                                      : 'Failed to copy image'),
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.copy_rounded, size: 18),
+                      label: Text(
+                        tr.isRu ? 'Копировать картинку' : 'Copy image',
+                      ),
                     ),
                   if (item.isIncoming && firstUrl != null)
                     FilledButton.tonalIcon(

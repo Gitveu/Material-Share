@@ -1645,4 +1645,79 @@ if ($null -ne $profile) {
     } catch (_) {}
     return false;
   }
+
+  /// Copies an image file to the OS clipboard so it can be pasted directly into
+  /// messengers or browsers with Ctrl+V / Cmd+V.
+  static Future<bool> copyImageToClipboard(String imagePath) async {
+    if (!_isDesktop || imagePath.isEmpty) return false;
+    if (!File(imagePath).existsSync()) return false;
+
+    if (Platform.isWindows) {
+      try {
+        final escaped = imagePath.replaceAll("'", "''");
+        final script =
+            "Add-Type -AssemblyName System.Windows.Forms; "
+            "Add-Type -AssemblyName System.Drawing; "
+            "\$img = [System.Drawing.Image]::FromFile('$escaped'); "
+            "try { [System.Windows.Forms.Clipboard]::SetImage(\$img) } finally { \$img.Dispose() }";
+        final res = await Process.run(
+          'powershell',
+          ['-NoProfile', '-Sta', '-NonInteractive', '-Command', script],
+        );
+        return res.exitCode == 0;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    if (Platform.isMacOS) {
+      try {
+        final escaped =
+            imagePath.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
+        final script =
+            'ObjC.import("AppKit"); '
+            'var img = \$.NSImage.alloc.initWithContentsOfFile("$escaped"); '
+            'if (img && !img.isNil()) { '
+            'var pb = \$.NSPasteboard.generalPasteboard; '
+            'pb.clearContents; '
+            'pb.writeObjects(\$([img])); '
+            '}';
+        final res = await Process.run(
+          'osascript',
+          ['-l', 'JavaScript', '-e', script],
+        );
+        return res.exitCode == 0;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    if (Platform.isLinux) {
+      final ext = p.extension(imagePath).toLowerCase();
+      final mime = switch (ext) {
+        '.png' => 'image/png',
+        '.jpg' || '.jpeg' => 'image/jpeg',
+        '.webp' => 'image/webp',
+        '.gif' => 'image/gif',
+        '.bmp' => 'image/bmp',
+        _ => 'image/png',
+      };
+      try {
+        if (await _commandExists('wl-copy')) {
+          final proc = await Process.start('wl-copy', ['--type', mime]);
+          await File(imagePath).openRead().pipe(proc.stdin);
+          return await proc.exitCode == 0;
+        }
+        if (await _commandExists('xclip')) {
+          final res = await Process.run(
+            'xclip',
+            ['-selection', 'clipboard', '-t', mime, '-i', imagePath],
+          );
+          return res.exitCode == 0;
+        }
+      } catch (_) {}
+    }
+
+    return false;
+  }
 }

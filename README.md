@@ -8,12 +8,12 @@ Cross-platform Google Quick Share / Nearby Sharing desktop client for Windows, m
 
 ## Features
 
-- Local discovery and advertising over mDNS (`_FC9F5ED42C8A._tcp.local.`).
+- Local discovery and advertising over mDNS (`_FC9F5ED42C8A._tcp.local.`), with native Avahi integration on Linux and self-host filtering.
 - End-to-end encrypted transfers using UKEY2 (`P-256 ECDH`, `SHA-512`), `D2DConnectionContextV1` (`AES-256-CBC` + `HMAC-SHA256`), and Quick Share certificates (`AES-256-CTR` + `ECDSA P-256`).
-- Sending and receiving files, nested folders, text/URLs, and Wi-Fi credentials.
+- Sending and receiving files, nested folders, text/URLs, and Wi-Fi credentials, plus router-free Direct Wi-Fi hotspot mode.
 - QR code pairing (`https://near.by/qrcode?key=...`) with cryptographic verification.
 - Google account sign-in via OAuth 2.0 PKCE and HTTP/2 gRPC (`NearbyService`) for device publishing, shared credentials, and "Your devices" / contacts visibility.
-- Auto-accept for trusted devices, system tray controls, native notifications, and in-app update checks.
+- Desktop integration: file-manager context menus (Windows Explorer, KDE Dolphin, GNOME Nautilus, macOS Finder Quick Action), `Ctrl+V`/`Cmd+V` clipboard paste, image preview & clipboard copy, taskbar progress, wake lock during transfers, per-device download folders, history search/filters/resend, and signed in-app updates.
 - UI languages: System, English, and Russian.
 
 ## Installation
