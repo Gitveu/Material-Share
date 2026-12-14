@@ -885,6 +885,7 @@ if ($null -ne $profile) {
 
   static Future<void> quitApp() async {
     _quitting = true;
+    await setWakeLock(false);
     await stopDirectHotspot();
     try {
       await _ipcServer?.close();

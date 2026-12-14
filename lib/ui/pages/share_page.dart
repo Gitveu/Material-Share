@@ -1065,7 +1065,16 @@ class _SharePageState extends State<SharePage> {
       );
       if (allImages) {
         final count = ctrl.stagedFiles.length;
-        final prefix = tr.isRu ? '$count изображений' : 'Sharing $count images';
+        final mod100 = count % 100;
+        final mod10 = count % 10;
+        final ruWord = (mod100 >= 11 && mod100 <= 14)
+            ? 'изображений'
+            : switch (mod10) {
+                1 => 'изображение',
+                2 || 3 || 4 => 'изображения',
+                _ => 'изображений',
+              };
+        final prefix = tr.isRu ? '$count $ruWord' : 'Sharing $count images';
         final totalBytes = ctrl.stagedFiles.fold<int>(0, (acc, path) {
           try {
             final st = FileStat.statSync(path);
