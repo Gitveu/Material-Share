@@ -9,7 +9,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use crate::{
     cloud::oauth::StoredOAuthTokens,
     crypto::certificates::{PrivateCertificate, PublicCertificate},
-    models::{AppSettings, BackupSettings, TransferHistoryItem, Visibility},
+    models::{AppSettings, TransferHistoryItem, Visibility},
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -79,23 +79,6 @@ impl AppStorage {
 
     pub fn save_settings(&self, settings: &AppSettings) -> Result<(), String> {
         self.write_json("settings.json", settings)
-    }
-
-    pub fn load_backup_settings(&self) -> BackupSettings {
-        self.read_json("backup_settings.json").unwrap_or_else(|| BackupSettings {
-            enabled: false,
-            auto_accept: true,
-            save_path: PathBuf::from(Self::default_downloads_dir())
-                .join("QuickShareBackup")
-                .to_string_lossy()
-                .to_string(),
-            wifi_only: true,
-            bindings: vec![],
-        })
-    }
-
-    pub fn save_backup_settings(&self, settings: &BackupSettings) -> Result<(), String> {
-        self.write_json("backup_settings.json", settings)
     }
 
     pub fn load_oauth_tokens(&self) -> Option<StoredOAuthTokens> {
@@ -204,17 +187,9 @@ mod tests {
     }
 
     #[test]
-    fn backup_certificates_and_history_persist() {
+    fn certificates_and_history_persist() {
         let tmp = tempfile::tempdir().unwrap();
         let storage = AppStorage::open(Some(tmp.path().to_path_buf()));
-
-        let mut backup = storage.load_backup_settings();
-        backup.enabled = true;
-        backup.wifi_only = false;
-        storage.save_backup_settings(&backup).unwrap();
-        let backup_reloaded = storage.load_backup_settings();
-        assert!(backup_reloaded.enabled);
-        assert!(!backup_reloaded.wifi_only);
 
         let certs = storage.load_certificates();
         assert!(!certs.device_id.is_empty());

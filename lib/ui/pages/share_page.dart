@@ -15,11 +15,10 @@ import '../../core/nearby_controller.dart';
 import '../theme.dart';
 import '../widgets/quick_share_dialogs.dart';
 import '../widgets/transfer_request_dialog.dart';
-import 'backup_page.dart';
 import 'history_page.dart';
 import 'settings_page.dart';
 
-enum _TopMenuAction { history, backup, qr, diagnostics, refresh }
+enum _TopMenuAction { history, qr, diagnostics, refresh }
 
 enum _SelectSource { files, folder, text, clipboard, wifi, qr }
 
@@ -53,14 +52,6 @@ class _SharePageState extends State<SharePage> {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => HistoryPage(controller: widget.controller),
-      ),
-    );
-  }
-
-  void _openBackup() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => BackupPage(controller: widget.controller),
       ),
     );
   }
@@ -150,8 +141,6 @@ class _SharePageState extends State<SharePage> {
     switch (action) {
       case _TopMenuAction.history:
         _openHistory();
-      case _TopMenuAction.backup:
-        _openBackup();
       case _TopMenuAction.qr:
         _openQrDialog();
       case _TopMenuAction.diagnostics:
@@ -321,17 +310,6 @@ class _SharePageState extends State<SharePage> {
                           ),
                         ),
                         PopupMenuItem(
-                          value: _TopMenuAction.backup,
-                          child: Row(
-                            children: [
-                              Icon(Icons.backup_outlined,
-                                  size: 18, color: menuCs.onSurfaceVariant),
-                              const SizedBox(width: 12),
-                              Text(tr.backupTitle),
-                            ],
-                          ),
-                        ),
-                        PopupMenuItem(
                           value: _TopMenuAction.qr,
                           child: Row(
                             children: [
@@ -386,7 +364,6 @@ class _SharePageState extends State<SharePage> {
                       context,
                       ctrl,
                       onOpenHistory: _openHistory,
-                      onOpenBackup: _openBackup,
                     ),
                   ),
                 ],

@@ -35,7 +35,6 @@ class NearbyController extends ChangeNotifier {
   Timer? _countdownTimer;
 
   AppSettings _settings = AppSettings.defaults();
-  BackupSettings _backup = BackupSettings.defaults();
   AccountInfo? _account;
   RadioStatus _radio = const RadioStatus(
     bluetoothPresent: true,
@@ -62,7 +61,6 @@ class NearbyController extends ChangeNotifier {
   WifiSecurityType _stagedWifiSecurity = WifiSecurityType.psk;
   bool _stagedWifiHidden = false;
 
-  bool _pairingScanning = false;
   TransferHistoryItem? _lastCompletedTransfer;
   String? _lastError;
   String? _lastInfo;
@@ -72,7 +70,6 @@ class NearbyController extends ChangeNotifier {
   bool get isNativeLoaded => _backend.isNativeLoaded;
   String? get nativeLoadError => _backend.loadError;
   AppSettings get settings => _settings;
-  BackupSettings get backupSettings => _backup;
   AccountInfo? get account => _account;
   RadioStatus get radio => _radio;
   SystemHealth? get health => _health;
@@ -99,7 +96,6 @@ class NearbyController extends ChangeNotifier {
       (_stagedTextBody != null && _stagedTextBody!.isNotEmpty) ||
       (_stagedWifiSsid != null && _stagedWifiSsid!.isNotEmpty);
 
-  bool get pairingScanning => _pairingScanning;
   TransferHistoryItem? get lastCompletedTransfer => _lastCompletedTransfer;
   String? get lastError => _lastError;
   String? get lastInfo => _lastInfo;
@@ -158,7 +154,6 @@ class NearbyController extends ChangeNotifier {
 
   void _refreshAll() {
     _settings = _backend.getSettings();
-    _backup = _backend.getBackupSettings();
     _account = _backend.getAccount();
     _radio = _backend.getRadioStatus();
     _health = _backend.getSystemHealth();
@@ -300,14 +295,6 @@ class NearbyController extends ChangeNotifier {
                 acc == null ? null : AccountInfo.fromJson(acc as Map<String, dynamic>);
           case 'credential_error':
             _lastError = ev.raw['message']?.toString();
-          case 'bindings_changed':
-            final list = ev.raw['bindings'] as List<dynamic>? ?? const [];
-            _backup = _backup.copyWith(
-              bindings: [
-                for (final b in list)
-                  SyncBinding.fromJson(b as Map<String, dynamic>),
-              ],
-            );
           case 'settings_changed':
             _settings = AppSettings.fromJson(
               ev.raw['settings'] as Map<String, dynamic>,
@@ -592,62 +579,6 @@ class NearbyController extends ChangeNotifier {
     } catch (e) {
       _setError(e.toString());
       return null;
-    }
-  }
-
-  // ---- Backup & Pairing ----
-
-  void togglePairingScan(bool active) {
-    try {
-      if (active) {
-        _backend.startPairingClient();
-      } else {
-        _backend.stopPairingClient();
-      }
-      _pairingScanning = active;
-      notifyListeners();
-    } catch (e) {
-      _setError(e.toString());
-    }
-  }
-
-  void pairDevice(int targetId) {
-    try {
-      final binding = _backend.initiatePairing(targetId);
-      _backup = _backend.getBackupSettings();
-      _lastInfo = _tr.devicePairedInfo(binding.remoteDeviceName);
-      notifyListeners();
-    } catch (e) {
-      _setError(e.toString());
-    }
-  }
-
-  void saveBackupSettings(BackupSettings updated) {
-    try {
-      _backup = _backend.saveBackupSettings(updated);
-      notifyListeners();
-    } catch (e) {
-      _setError(e.toString());
-    }
-  }
-
-  void updateBindingSavePath(String bindingId, String path) {
-    try {
-      _backend.updateBackupSavePath(bindingId, path);
-      _backup = _backend.getBackupSettings();
-      notifyListeners();
-    } catch (e) {
-      _setError(e.toString());
-    }
-  }
-
-  void deleteBinding(String bindingId) {
-    try {
-      _backend.deleteBackupBinding(bindingId);
-      _backup = _backend.getBackupSettings();
-      notifyListeners();
-    } catch (e) {
-      _setError(e.toString());
     }
   }
 

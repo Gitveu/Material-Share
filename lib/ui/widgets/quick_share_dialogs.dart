@@ -223,7 +223,6 @@ Future<void> showAccountDialog(
   BuildContext context,
   NearbyController controller, {
   required VoidCallback onOpenHistory,
-  required VoidCallback onOpenBackup,
 }) async {
   await showDialog<void>(
     context: context,
@@ -398,33 +397,6 @@ Future<void> showAccountDialog(
                           ),
                           const SizedBox(width: 12),
                           Expanded(child: Text(tr.historyTitle)),
-                          Icon(
-                            Icons.chevron_right_rounded,
-                            size: 18,
-                            color: cs.onSurfaceVariant,
-                          ),
-                        ],
-                      ),
-                    ),
-                    ExpressiveGroupTile(
-                      color: cs.surfaceContainer,
-                      onTap: () {
-                        Navigator.of(ctx).pop();
-                        onOpenBackup();
-                      },
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.backup_outlined,
-                            size: 20,
-                            color: cs.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(child: Text(tr.backupTitle)),
                           Icon(
                             Icons.chevron_right_rounded,
                             size: 18,

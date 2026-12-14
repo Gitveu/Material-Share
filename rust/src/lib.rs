@@ -18,7 +18,7 @@ use once_cell::sync::Lazy;
 use serde::Serialize;
 
 use crate::{
-    models::{AppSettings, BackupSettings, SendRequest, Visibility},
+    models::{AppSettings, SendRequest, Visibility},
     service::NearbyService,
 };
 
@@ -301,82 +301,6 @@ pub extern "C" fn nearby_core_logout() -> *mut c_char {
 #[no_mangle]
 pub extern "C" fn nearby_core_sync_cloud() -> *mut c_char {
     with_service(|svc| svc.sync_cloud_credentials())
-}
-
-#[no_mangle]
-pub extern "C" fn nearby_core_get_backup_settings() -> *mut c_char {
-    with_service(|svc| Ok(svc.get_backup_settings()))
-}
-
-/// # Safety
-/// `backup_json` must be a valid NUL-terminated UTF-8 JSON string.
-#[no_mangle]
-pub unsafe extern "C" fn nearby_core_save_backup_settings(
-    backup_json: *const c_char,
-) -> *mut c_char {
-    let Some(raw) = read_c_str(backup_json) else {
-        return err_json("null backup_json");
-    };
-    let parsed: BackupSettings = match serde_json::from_str(&raw) {
-        Ok(v) => v,
-        Err(e) => return err_json(format!("invalid backup_settings json: {e}")),
-    };
-    with_service(|svc| svc.save_backup_settings(parsed))
-}
-
-#[no_mangle]
-pub extern "C" fn nearby_core_start_pairing_client() -> *mut c_char {
-    with_service(|svc| {
-        svc.start_pairing_client()?;
-        Ok(true)
-    })
-}
-
-#[no_mangle]
-pub extern "C" fn nearby_core_stop_pairing_client() -> *mut c_char {
-    with_service(|svc| {
-        svc.stop_pairing_client();
-        Ok(true)
-    })
-}
-
-#[no_mangle]
-pub extern "C" fn nearby_core_initiate_pairing(target_id: i64) -> *mut c_char {
-    with_service(|svc| svc.initiate_pairing(target_id))
-}
-
-/// # Safety
-/// `binding_id` must be a valid NUL-terminated UTF-8 string.
-#[no_mangle]
-pub unsafe extern "C" fn nearby_core_delete_backup_binding(
-    binding_id: *const c_char,
-) -> *mut c_char {
-    let Some(id) = read_c_str(binding_id) else {
-        return err_json("null binding_id");
-    };
-    with_service(|svc| {
-        svc.delete_backup_binding(&id)?;
-        Ok(true)
-    })
-}
-
-/// # Safety
-/// `binding_id` and `save_path` must be valid NUL-terminated UTF-8 strings.
-#[no_mangle]
-pub unsafe extern "C" fn nearby_core_update_backup_save_path(
-    binding_id: *const c_char,
-    save_path: *const c_char,
-) -> *mut c_char {
-    let Some(id) = read_c_str(binding_id) else {
-        return err_json("null binding_id");
-    };
-    let Some(path) = read_c_str(save_path) else {
-        return err_json("null save_path");
-    };
-    with_service(|svc| {
-        svc.update_backup_save_path(&id, path)?;
-        Ok(true)
-    })
 }
 
 #[no_mangle]

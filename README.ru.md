@@ -42,7 +42,7 @@ programs.material-share = {
 ## Архитектура
 
 - **`rust/` (`nearby_core`)**: библиотека `cdylib` (`nearby_core.dll`, `libnearby_core.so`, `libnearby_core.dylib`), реализующая mDNS, фрейминг `OfflineFrame` / `wire_format.proto`, криптографию UKEY2 + AES/ECDSA, разбор QR, OAuth 2.0 PKCE и HTTP/2 gRPC клиент.
-- **`lib/`**: десктоп-интерфейс на Flutter с FFI-мостом (`lib/core/nearby_ffi.dart`), drag-and-drop, управлением окном/треем и экранами обмена, истории, бэкапа и настроек.
+- **`lib/`**: десктоп-интерфейс на Flutter с FFI-мостом (`lib/core/nearby_ffi.dart`), drag-and-drop, управлением окном/треем и экранами обмена, истории и настроек.
 - **`packages/kequi/`**: компоненты Material 3 Expressive и GLSL-шейдеры из [Lemonochka/keqdroid](https://github.com/Lemonochka/keqdroid) (AGPL-3.0).
 
 ## Сборка из исходников

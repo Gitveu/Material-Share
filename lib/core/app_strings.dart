@@ -285,11 +285,6 @@ class AppStrings {
         'Полученные и отправленные файлы, ссылки и Wi-Fi',
         'Received and sent files, links, and Wi-Fi networks',
       );
-  String get backupTitle => _t('Синхронизация и бэкап', 'Sync & backup');
-  String get backupSubtitle => _t(
-        'Привязанные устройства и автосохранение резервных копий',
-        'Paired devices and automatic backup destination',
-      );
   String get diagnosticsTitle =>
       _t('Экспорт диагностического дампа', 'Export diagnostics dump');
   String get diagnosticsSubtitle => _t(
@@ -353,24 +348,6 @@ class AppStrings {
         'Sent and received files, text, and Wi-Fi shares will appear here',
       );
   String get clearHistoryTooltip => _t('Очистить историю', 'Clear history');
-
-  // ---- Backup page ----
-  String get backupEnableTitle =>
-      _t('Включить автосохранение бэкапов', 'Enable automatic backups');
-  String get backupEnableSubtitle => _t(
-        'Принимать резервные копии с привязанных устройств',
-        'Receive backups from paired devices',
-      );
-  String get backupAutoAcceptTitle =>
-      _t('Принимать бэкапы автоматически', 'Auto-accept backups');
-  String get backupWifiOnlyTitle => _t('Только по Wi-Fi', 'Wi-Fi only');
-  String get backupFolderTitle => _t('Папка для бэкапов', 'Backup folder');
-  String get pairedDevicesTitle =>
-      _t('Привязанные устройства', 'Paired devices');
-  String get noPairedDevices =>
-      _t('Нет привязанных устройств', 'No paired devices yet');
-  String get pairDeviceAction => _t('Привязать устройство', 'Pair device');
-  String get stopPairingAction => _t('Остановить поиск', 'Stop pairing');
 
   // ---- Update dialog ----
   String get updateAvailableTitle =>
@@ -482,8 +459,6 @@ class AppStrings {
         'Opened browser for Google sign-in',
       );
   String get signedOutInfo => _t('Выход из аккаунта выполнен', 'Signed out');
-  String devicePairedInfo(String name) =>
-      isRu ? 'Устройство «$name» привязано' : 'Paired with "$name"';
   String diagnosticsError(Object err) =>
       isRu ? 'Ошибка сбора диагностики: $err' : 'Diagnostics error: $err';
 
@@ -542,27 +517,6 @@ class AppStrings {
         'Если на телефоне включена отправка через QR-код, вставьте его ссылку сюда — ПК начнёт рекламу с QR-токеном, и телефон отправит файлы автоматически без PIN.',
         'If your phone is sharing via QR code, paste its link here — this PC will advertise the QR token and receive files automatically without a PIN.',
       );
-  String get backupAutoAcceptSubtitle =>
-      _t('Сохранять копии без подтверждения', 'Save backups without confirmation');
-  String get backupWifiOnlySubtitle => _t(
-        'Не использовать медленные каналы для синхронизации',
-        'Avoid slow channels for sync',
-      );
-  String get notSelectedLabel => _t('Не выбрана', 'Not selected');
-  String get nearbyDevicesForPairing =>
-      _t('Устройства рядом для привязки', 'Nearby devices for pairing');
-  String get scanningForPairingHint => _t(
-        'Поиск устройств для привязки… Убедитесь, что устройство открыто в режиме обмена.',
-        'Scanning for devices to pair… Make sure the device is open in share mode.',
-      );
-  String get pairActionShort => _t('Привязать', 'Pair');
-  String get noPairedDevicesHint => _t(
-        'Нажмите «Привязать», чтобы выбрать телефон или компьютер в сети.',
-        'Click "Pair device" to pick a phone or computer on your network.',
-      );
-  String get changeSaveFolderTooltip =>
-      _t('Сменить папку сохранения', 'Change save folder');
-  String get removeBindingTooltip => _t('Удалить привязку', 'Remove binding');
   String get copyTextTooltip => _t('Скопировать текст', 'Copy text');
   String get textCopiedMsg => _t('Текст скопирован', 'Text copied');
   String get copyWifiPasswordTooltip =>

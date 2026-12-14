@@ -380,27 +380,6 @@ pub struct AppSettings {
     pub locale_mode: String,
 }
 
-/// Sync / Backup settings matching `sync_config_prefs.proto` and `sync_binding_prefs.proto`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BackupSettings {
-    pub enabled: bool,
-    pub auto_accept: bool,
-    pub save_path: String,
-    pub wifi_only: bool,
-    pub bindings: Vec<SyncBinding>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SyncBinding {
-    pub binding_id: String,
-    pub remote_device_id: String,
-    pub remote_device_name: String,
-    pub remote_device_type: DeviceType,
-    pub save_path: String,
-    pub created_at_ms: i64,
-    pub last_sync_ms: Option<i64>,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TransferHistoryItem {
     pub id: String,
@@ -451,15 +430,6 @@ pub enum CoreEvent {
     },
     CredentialError {
         message: String,
-    },
-    PairingTargetDiscovered {
-        target: ShareTarget,
-    },
-    PairingTargetLost {
-        target_id: i64,
-    },
-    BindingsChanged {
-        bindings: Vec<SyncBinding>,
     },
     SettingsChanged {
         settings: AppSettings,

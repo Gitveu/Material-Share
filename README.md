@@ -42,7 +42,7 @@ programs.material-share = {
 ## Architecture
 
 - **`rust/` (`nearby_core`)**: Rust `cdylib` (`nearby_core.dll`, `libnearby_core.so`, `libnearby_core.dylib`) implementing mDNS discovery/advertising, `OfflineFrame` / `wire_format.proto` framing, UKEY2 + AES/ECDSA cryptography, QR parsing, OAuth 2.0 PKCE, and HTTP/2 gRPC client.
-- **`lib/`**: Flutter desktop application with FFI bindings (`lib/core/nearby_ffi.dart`), drag-and-drop, tray/window management, and settings/history/backup pages.
+- **`lib/`**: Flutter desktop application with FFI bindings (`lib/core/nearby_ffi.dart`), drag-and-drop, tray/window management, and settings/history pages.
 - **`packages/kequi/`**: Material 3 Expressive components and GLSL shaders adapted from [Lemonochka/keqdroid](https://github.com/Lemonochka/keqdroid) (AGPL-3.0).
 
 ## Building from source

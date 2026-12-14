@@ -26,9 +26,9 @@ use crate::{
     crypto::certificates::{PrivateCertificate, PublicCertificate},
     diagnostics::{collect_system_health, generate_dump_report, probe_radio_status},
     models::{
-        AccountInfo, AppSettings, Attachment, BackupSettings, CoreEvent, DeviceType, FileType,
-        RadioStatus, SendRequest, ShareTarget, SyncBinding, SystemHealth, TransferHistoryItem,
-        TransferMetadata, TransferStatus, Visibility,
+        AccountInfo, AppSettings, Attachment, CoreEvent, DeviceType, FileType, RadioStatus,
+        SendRequest, ShareTarget, SystemHealth, TransferHistoryItem, TransferMetadata,
+        TransferStatus, Visibility,
     },
     protocol::{
         ble::BleManager,
@@ -50,7 +50,6 @@ struct ActiveSessionControl {
 
 struct CoreState {
     settings: AppSettings,
-    backup: BackupSettings,
     tokens: Option<StoredOAuthTokens>,
     certs: CertificateStoreData,
     history: Vec<TransferHistoryItem>,
@@ -63,7 +62,6 @@ struct CoreState {
     events: VecDeque<CoreEvent>,
     send_surface_registered: bool,
     receive_surface_registered: bool,
-    pairing_active: bool,
     active_qr: Option<QrCodeSession>,
     listening_port: u16,
     local_endpoint_id: String,
@@ -93,7 +91,6 @@ impl NearbyService {
 
         let storage = Arc::new(AppStorage::open(custom_data_dir));
         let mut settings = storage.load_settings();
-        let backup = storage.load_backup_settings();
         let tokens = storage.load_oauth_tokens();
         let mut certs = storage.load_certificates();
         let history = storage.load_history();
@@ -128,7 +125,6 @@ impl NearbyService {
 
         let state = Arc::new(Mutex::new(CoreState {
             settings,
-            backup,
             tokens,
             certs,
             history,
@@ -141,7 +137,6 @@ impl NearbyService {
             events: VecDeque::new(),
             send_surface_registered: false,
             receive_surface_registered: false,
-            pairing_active: false,
             active_qr: None,
             listening_port,
             local_endpoint_id: local_endpoint_id.clone(),
@@ -574,10 +569,6 @@ impl NearbyService {
                                 target: target.clone(),
                             });
                         }
-                        if st.pairing_active {
-                            st.events
-                                .push_back(CoreEvent::PairingTargetDiscovered { target });
-                        }
                     }
                     MdnsDiscoveryEvent::Removed { fullname } => {
                         let mut st = state_clone.lock().unwrap();
@@ -587,10 +578,6 @@ impl NearbyService {
                             st.target_public_certs.remove(&target_id);
                             st.events
                                 .push_back(CoreEvent::ShareTargetLost { target_id });
-                            if st.pairing_active {
-                                st.events
-                                    .push_back(CoreEvent::PairingTargetLost { target_id });
-                            }
                         }
                     }
                 }
@@ -912,162 +899,6 @@ impl NearbyService {
             .block_on(run_cloud_sync(state, storage, mdns, ble))
     }
 
-    // ---- Backup & Pairing (1:1 with `StartPairingClientDart` / `SaveBackupSettingsDart`) ----
-
-    pub fn get_backup_settings(&self) -> BackupSettings {
-        self.state.lock().unwrap().backup.clone()
-    }
-
-    pub fn save_backup_settings(&self, settings: BackupSettings) -> Result<BackupSettings, String> {
-        if !settings.save_path.trim().is_empty() {
-            let _ = std::fs::create_dir_all(&settings.save_path);
-        }
-        let mut st = self.state.lock().unwrap();
-        st.backup = settings.clone();
-        self.storage.save_backup_settings(&st.backup)?;
-        let bindings_snapshot = st.backup.bindings.clone();
-        st.events.push_back(CoreEvent::BindingsChanged {
-            bindings: bindings_snapshot,
-        });
-        Ok(settings)
-    }
-
-    pub fn start_pairing_client(&self) -> Result<(), String> {
-        {
-            self.state.lock().unwrap().pairing_active = true;
-        }
-        self.register_send_surface()
-    }
-
-    pub fn stop_pairing_client(&self) {
-        self.state.lock().unwrap().pairing_active = false;
-    }
-
-    pub fn initiate_pairing(&self, target_id: i64) -> Result<SyncBinding, String> {
-        let (binding, cloud_info) = {
-            let mut st = self.state.lock().unwrap();
-            let target = st
-                .discovered_targets
-                .get(&target_id)
-                .cloned()
-                .ok_or_else(|| format!("Pairing target {target_id} not found"))?;
-            let binding_id = format!("bnd_{}", uuid::Uuid::new_v4().simple());
-            let binding = SyncBinding {
-                binding_id: binding_id.clone(),
-                remote_device_id: target
-                    .device_id
-                    .unwrap_or_else(|| target.endpoint_id.clone()),
-                remote_device_name: target.device_name,
-                remote_device_type: target.device_type,
-                save_path: st.backup.save_path.clone(),
-                created_at_ms: Utc::now().timestamp_millis(),
-                last_sync_ms: None,
-            };
-            st.backup.bindings.push(binding.clone());
-            self.storage.save_backup_settings(&st.backup)?;
-            let bindings_snapshot = st.backup.bindings.clone();
-            st.events.push_back(CoreEvent::BindingsChanged {
-                bindings: bindings_snapshot,
-            });
-            let cloud_info = st.tokens.as_ref().and_then(|t| {
-                if t.scope.is_empty() || t.scope.contains("nearbysharing-pa") {
-                    Some((t.access_token.clone(), st.certs.device_id.clone()))
-                } else {
-                    None
-                }
-            });
-            (binding, cloud_info)
-        };
-
-        // Best-effort cloud binding registration (`InitiateBinding`) when signed in
-        if let Some((access_token, device_id)) = cloud_info {
-            let local_id = binding.binding_id.clone();
-            let state_clone = Arc::clone(&self.state);
-            let storage_clone = Arc::clone(&self.storage);
-            self.runtime.spawn(async move {
-                if let Ok(rpc) = NearbyIdentityClient::new() {
-                    match rpc.initiate_binding(&access_token, &device_id).await {
-                        Ok(resp) if !resp.binding_id.is_empty() => {
-                            let mut st = state_clone.lock().unwrap();
-                            if let Some(b) = st
-                                .backup
-                                .bindings
-                                .iter_mut()
-                                .find(|b| b.binding_id == local_id)
-                            {
-                                b.binding_id = resp.binding_id;
-                                let _ = storage_clone.save_backup_settings(&st.backup);
-                                let snapshot = st.backup.bindings.clone();
-                                st.events.push_back(CoreEvent::BindingsChanged {
-                                    bindings: snapshot,
-                                });
-                            }
-                        }
-                        Ok(_) => {}
-                        Err(e) => warn!("Cloud InitiateBinding failed (kept local): {e}"),
-                    }
-                }
-            });
-        }
-
-        Ok(binding)
-    }
-
-    pub fn delete_backup_binding(&self, binding_id: &str) -> Result<(), String> {
-        let cloud_info = {
-            let mut st = self.state.lock().unwrap();
-            st.backup.bindings.retain(|b| b.binding_id != binding_id);
-            self.storage.save_backup_settings(&st.backup)?;
-            let bindings_snapshot = st.backup.bindings.clone();
-            st.events.push_back(CoreEvent::BindingsChanged {
-                bindings: bindings_snapshot,
-            });
-            st.tokens.as_ref().and_then(|t| {
-                if t.scope.is_empty() || t.scope.contains("nearbysharing-pa") {
-                    Some((
-                        t.access_token.clone(),
-                        st.certs.device_id.clone(),
-                        binding_id.to_string(),
-                    ))
-                } else {
-                    None
-                }
-            })
-        };
-
-        if let Some((access_token, device_id, bid)) = cloud_info {
-            self.runtime.spawn(async move {
-                if let Ok(rpc) = NearbyIdentityClient::new() {
-                    if let Err(e) = rpc.delete_binding(&access_token, &device_id, &bid).await {
-                        warn!("Cloud DeleteBinding({bid}) failed: {e}");
-                    }
-                }
-            });
-        }
-        Ok(())
-    }
-
-    pub fn update_backup_save_path(&self, binding_id: &str, save_path: String) -> Result<(), String> {
-        std::fs::create_dir_all(&save_path).map_err(|e| e.to_string())?;
-        let mut st = self.state.lock().unwrap();
-        if let Some(b) = st
-            .backup
-            .bindings
-            .iter_mut()
-            .find(|b| b.binding_id == binding_id)
-        {
-            b.save_path = save_path;
-        } else {
-            return Err(format!("Binding {binding_id} not found"));
-        }
-        self.storage.save_backup_settings(&st.backup)?;
-        let bindings_snapshot = st.backup.bindings.clone();
-        st.events.push_back(CoreEvent::BindingsChanged {
-            bindings: bindings_snapshot,
-        });
-        Ok(())
-    }
-
     // ---- History & Diagnostics ----
 
     pub fn get_history(&self) -> Vec<TransferHistoryItem> {
@@ -1091,7 +922,6 @@ impl NearbyService {
             st.active_transfers.len(),
             st.tokens.as_ref().map(|t| t.account.email.as_str()),
             st.certs.public_certs.len(),
-            st.backup.bindings.len(),
             mdns_backend,
         )
     }
@@ -1317,11 +1147,6 @@ async fn run_cloud_sync(
             ));
         }
         Err(e) => notes.push(format!("QuerySharedCredentials: {e}")),
-    }
-
-    match rpc.list_bindings(&tokens.access_token, &certs.device_id).await {
-        Ok(resp) => notes.push(format!("Bindings: {}", resp.bindings.len())),
-        Err(e) => notes.push(format!("ListBindings: {e}")),
     }
 
     Ok(notes.join("; "))

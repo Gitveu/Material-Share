@@ -10,7 +10,6 @@ import '../../core/nearby_controller.dart';
 import '../../core/update_service.dart';
 import '../widgets/quick_share_dialogs.dart';
 import '../widgets/update_dialog.dart';
-import 'backup_page.dart';
 import 'history_page.dart';
 
 /// 1:1 equivalent of Google Quick Share's `/settings_page_v2`:
@@ -631,20 +630,6 @@ class _SettingsPageState extends State<SettingsPage> {
                                     MaterialPageRoute<void>(
                                       builder: (_) =>
                                           HistoryPage(controller: ctrl),
-                                    ),
-                                  ),
-                                ),
-                                _CleanSettingsTile(
-                                  title: tr.backupTitle,
-                                  subtitle: tr.backupSubtitle,
-                                  trailing: Icon(
-                                    Icons.chevron_right_rounded,
-                                    color: cs.onSurfaceVariant,
-                                  ),
-                                  onTap: () => Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                      builder: (_) =>
-                                          BackupPage(controller: ctrl),
                                     ),
                                   ),
                                 ),

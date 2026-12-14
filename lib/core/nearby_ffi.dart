@@ -45,14 +45,6 @@ abstract class NearbyCoreBackend {
   void logout();
   String syncCloud();
 
-  BackupSettings getBackupSettings();
-  BackupSettings saveBackupSettings(BackupSettings settings);
-  void startPairingClient();
-  void stopPairingClient();
-  SyncBinding initiatePairing(int targetId);
-  void deleteBackupBinding(String bindingId);
-  void updateBackupSavePath(String bindingId, String savePath);
-
   List<TransferHistoryItem> getHistory();
   void clearHistory();
   String dumpDiagnostics();
@@ -144,27 +136,6 @@ class NearbyCoreFfi implements NearbyCoreBackend {
         _lib.lookupFunction<_NoArgNative, _NoArgDart>('nearby_core_logout');
     _syncCloud =
         _lib.lookupFunction<_NoArgNative, _NoArgDart>('nearby_core_sync_cloud');
-    _getBackup = _lib.lookupFunction<_NoArgNative, _NoArgDart>(
-      'nearby_core_get_backup_settings',
-    );
-    _saveBackup = _lib.lookupFunction<_StrArgNative, _StrArgDart>(
-      'nearby_core_save_backup_settings',
-    );
-    _startPairing = _lib.lookupFunction<_NoArgNative, _NoArgDart>(
-      'nearby_core_start_pairing_client',
-    );
-    _stopPairing = _lib.lookupFunction<_NoArgNative, _NoArgDart>(
-      'nearby_core_stop_pairing_client',
-    );
-    _initiatePairing = _lib.lookupFunction<_I64ArgNative, _I64ArgDart>(
-      'nearby_core_initiate_pairing',
-    );
-    _deleteBinding = _lib.lookupFunction<_StrArgNative, _StrArgDart>(
-      'nearby_core_delete_backup_binding',
-    );
-    _updateBackupPath = _lib.lookupFunction<_TwoStrArgNative, _TwoStrArgDart>(
-      'nearby_core_update_backup_save_path',
-    );
     _getHistory =
         _lib.lookupFunction<_NoArgNative, _NoArgDart>('nearby_core_get_history');
     _clearHistory = _lib.lookupFunction<_NoArgNative, _NoArgDart>(
@@ -202,13 +173,6 @@ class NearbyCoreFfi implements NearbyCoreBackend {
   late final _NoArgDart _startLogin;
   late final _NoArgDart _logout;
   late final _NoArgDart _syncCloud;
-  late final _NoArgDart _getBackup;
-  late final _StrArgDart _saveBackup;
-  late final _NoArgDart _startPairing;
-  late final _NoArgDart _stopPairing;
-  late final _I64ArgDart _initiatePairing;
-  late final _StrArgDart _deleteBinding;
-  late final _TwoStrArgDart _updateBackupPath;
   late final _NoArgDart _getHistory;
   late final _NoArgDart _clearHistory;
   late final _NoArgDart _dump;
@@ -400,36 +364,6 @@ class NearbyCoreFfi implements NearbyCoreBackend {
   String syncCloud() => _consume(_syncCloud()) as String;
 
   @override
-  BackupSettings getBackupSettings() =>
-      BackupSettings.fromJson(_consume(_getBackup()) as Map<String, dynamic>);
-
-  @override
-  BackupSettings saveBackupSettings(BackupSettings settings) =>
-      BackupSettings.fromJson(
-        _callWithStr(_saveBackup, jsonEncode(settings.toJson()))
-            as Map<String, dynamic>,
-      );
-
-  @override
-  void startPairingClient() => _consume(_startPairing());
-
-  @override
-  void stopPairingClient() => _consume(_stopPairing());
-
-  @override
-  SyncBinding initiatePairing(int targetId) => SyncBinding.fromJson(
-        _consume(_initiatePairing(targetId)) as Map<String, dynamic>,
-      );
-
-  @override
-  void deleteBackupBinding(String bindingId) =>
-      _callWithStr(_deleteBinding, bindingId);
-
-  @override
-  void updateBackupSavePath(String bindingId, String savePath) =>
-      _callWithTwoStr(_updateBackupPath, bindingId, savePath);
-
-  @override
   List<TransferHistoryItem> getHistory() {
     final list = _consume(_getHistory()) as List<dynamic>? ?? const [];
     return [
@@ -456,7 +390,6 @@ class MockNearbyCoreBackend implements NearbyCoreBackend {
   final String? loadError;
 
   AppSettings _settings = AppSettings.defaults();
-  BackupSettings _backup = BackupSettings.defaults();
   final List<TransferHistoryItem> _history = [];
 
   @override
@@ -563,42 +496,6 @@ class MockNearbyCoreBackend implements NearbyCoreBackend {
 
   @override
   String syncCloud() => 'Native Rust core is not loaded';
-
-  @override
-  BackupSettings getBackupSettings() => _backup;
-
-  @override
-  BackupSettings saveBackupSettings(BackupSettings settings) =>
-      _backup = settings;
-
-  @override
-  void startPairingClient() {}
-
-  @override
-  void stopPairingClient() {}
-
-  @override
-  SyncBinding initiatePairing(int targetId) => SyncBinding(
-        bindingId: 'demo_$targetId',
-        remoteDeviceId: 'dev_$targetId',
-        remoteDeviceName: 'Device #$targetId',
-        remoteDeviceType: DeviceType.phone,
-        savePath: _backup.savePath,
-        createdAtMs: DateTime.now().millisecondsSinceEpoch,
-      );
-
-  @override
-  void deleteBackupBinding(String bindingId) {
-    _backup = _backup.copyWith(
-      bindings: [
-        for (final b in _backup.bindings)
-          if (b.bindingId != bindingId) b,
-      ],
-    );
-  }
-
-  @override
-  void updateBackupSavePath(String bindingId, String savePath) {}
 
   @override
   List<TransferHistoryItem> getHistory() => List.unmodifiable(_history);

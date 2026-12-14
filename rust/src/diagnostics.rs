@@ -237,7 +237,6 @@ pub fn generate_dump_report(
     active_transfers: usize,
     signed_in_email: Option<&str>,
     cert_count: usize,
-    binding_count: usize,
     mdns_backend: &str,
 ) -> String {
     let now = Utc::now().format("%Y-%m-%d %H:%M:%S UTC");
@@ -256,7 +255,6 @@ pub fn generate_dump_report(
          Analytics Enabled: {}\n\
          Account: {}\n\
          Public Certificates Cached: {cert_count}\n\
-         Sync Bindings: {binding_count}\n\
          Radio Status:\n\
            Wi-Fi/LAN Enabled: {}\n\
            Local IPs: {:?}\n\
@@ -308,7 +306,6 @@ mod tests {
             0,
             Some("user@example.com"),
             2,
-            1,
             "mdns-sd",
         );
         assert!(dump.contains(APP_VERSION));
