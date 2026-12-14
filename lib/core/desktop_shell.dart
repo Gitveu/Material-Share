@@ -329,36 +329,49 @@ class DesktopShell {
     } catch (_) {}
   }
 
-  /// Plays a subtle native OS notification sound.
+  static String? _resolveSoundAssetPath(bool incoming) {
+    final fileName = incoming ? 'incoming.wav' : 'complete.wav';
+    final exeDir = p.dirname(Platform.resolvedExecutable);
+    final candidates = <String>[
+      p.join(exeDir, 'data', 'flutter_assets', 'assets', 'sounds', fileName),
+      if (Platform.isMacOS)
+        p.join(
+          exeDir,
+          '..',
+          'Frameworks',
+          'App.framework',
+          'Resources',
+          'flutter_assets',
+          'assets',
+          'sounds',
+          fileName,
+        ),
+      p.join('assets', 'sounds', fileName),
+    ];
+    for (final c in candidates) {
+      if (File(c).existsSync()) return File(c).absolute.path;
+    }
+    return null;
+  }
+
+  /// Plays soft Quick Share-style chime WAV bundled in `assets/sounds/`.
   static Future<void> playSound({bool incoming = false}) async {
     if (!_isDesktop || !_windowInitialized) return;
+    final path = _resolveSoundAssetPath(incoming);
+    if (path == null) return;
     try {
       if (Platform.isWindows) {
         await _windowsChannel.invokeMethod<void>('playSound', {
-          'incoming': incoming,
+          'path': path,
         });
       } else if (Platform.isMacOS) {
-        final sound = incoming
-            ? '/System/Library/Sounds/Glass.aiff'
-            : '/System/Library/Sounds/Pop.aiff';
-        await Process.start('afplay', [sound], mode: ProcessStartMode.detached);
+        await Process.start('afplay', [path], mode: ProcessStartMode.detached);
       } else if (Platform.isLinux) {
-        final soundFile = incoming
-            ? '/usr/share/sounds/freedesktop/stereo/message-new-instant.oga'
-            : '/usr/share/sounds/freedesktop/stereo/complete.oga';
-        if (await File(soundFile).exists() && await _commandExists('paplay')) {
-          await Process.start(
-            'paplay',
-            [soundFile],
-            mode: ProcessStartMode.detached,
-          );
-        } else if (await _commandExists('canberra-gtk-play')) {
-          await Process.start(
-            'canberra-gtk-play',
-            ['-i', incoming ? 'message-new-instant' : 'complete'],
-            mode: ProcessStartMode.detached,
-          );
-        }
+        await _tryStartFirstAvailable([
+          ['pw-play', path],
+          ['paplay', path],
+          ['aplay', '-q', path],
+        ]);
       }
     } catch (_) {}
   }

@@ -36,3 +36,5 @@ flutter:
   assets:
     - assets/icons/app_icon.png
     - assets/icons/app_icon.ico
+    - assets/sounds/incoming.wav
+    - assets/sounds/complete.wav

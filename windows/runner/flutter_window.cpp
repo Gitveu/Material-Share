@@ -2,6 +2,7 @@
 
 #include <dwmapi.h>
 #include <flutter/standard_method_codec.h>
+#include <mmsystem.h>
 #include <psapi.h>
 
 #include <cwchar>
@@ -172,17 +173,21 @@ void FlutterWindow::SetupShellChannel() {
           TrimProcessMemory();
           result->Success(flutter::EncodableValue(true));
         } else if (call.method_name() == "playSound") {
-          bool incoming = false;
+          std::string path;
           if (const auto* map =
                   std::get_if<flutter::EncodableMap>(call.arguments())) {
-            auto it = map->find(flutter::EncodableValue("incoming"));
+            auto it = map->find(flutter::EncodableValue("path"));
             if (it != map->end()) {
-              if (const auto* b = std::get_if<bool>(&it->second)) {
-                incoming = *b;
+              if (const auto* s = std::get_if<std::string>(&it->second)) {
+                path = *s;
               }
             }
           }
-          ::MessageBeep(incoming ? MB_ICONASTERISK : MB_OK);
+          if (!path.empty()) {
+            std::wstring wide_path = Utf8ToWide(path);
+            ::PlaySoundW(wide_path.c_str(), nullptr,
+                         SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+          }
           result->Success(flutter::EncodableValue(true));
         } else if (call.method_name() == "setTaskbarProgress") {
           std::string state = "none";
