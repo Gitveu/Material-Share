@@ -72,6 +72,61 @@ class _SharePageState extends State<SharePage> {
     }
   }
 
+  Future<void> _pasteFromClipboard() async {
+    final tr = AppStrings.of(context);
+    final payload = await DesktopShell.readClipboardPayload();
+    if (!mounted) return;
+
+    if (payload.files.isNotEmpty) {
+      widget.controller.addFiles(payload.files);
+      LiquidToast.show(
+        LiquidToast(
+          icon: Icons.content_paste_rounded,
+          message: Text(tr.clipboardPastedFiles(payload.files.length)),
+        ),
+      );
+      return;
+    }
+
+    if (payload.imagePath != null) {
+      widget.controller.addFiles([payload.imagePath!]);
+      LiquidToast.show(
+        LiquidToast(
+          icon: Icons.image_outlined,
+          message: Text(
+            tr.clipboardPastedScreenshot(p.basename(payload.imagePath!)),
+          ),
+        ),
+      );
+      return;
+    }
+
+    final text = payload.text;
+    if (text != null && text.isNotEmpty) {
+      final isUrl =
+          text.startsWith('http://') || text.startsWith('https://');
+      widget.controller.setStagedText(
+        title: isUrl ? (tr.isRu ? 'Ссылка' : 'Link') : tr.textLabel,
+        body: text,
+        type: isUrl ? TextType.url : TextType.text,
+      );
+      LiquidToast.show(
+        LiquidToast(
+          icon: Icons.content_paste_rounded,
+          message: Text(tr.clipboardPastedText),
+        ),
+      );
+      return;
+    }
+
+    LiquidToast.show(
+      LiquidToast(
+        icon: Icons.info_outline_rounded,
+        message: Text(tr.clipboardEmptyOrUnsupported),
+      ),
+    );
+  }
+
   Future<void> _composeText({bool fromClipboard = false}) async {
     String? initial;
     if (fromClipboard) {
@@ -129,7 +184,7 @@ class _SharePageState extends State<SharePage> {
       case _SelectSource.text:
         _composeText();
       case _SelectSource.clipboard:
-        _composeText(fromClipboard: true);
+        _pasteFromClipboard();
       case _SelectSource.wifi:
         _composeWifi();
       case _SelectSource.qr:
@@ -238,7 +293,16 @@ class _SharePageState extends State<SharePage> {
     final completedTransfer =
         !showActiveWorkspace ? ctrl.lastCompletedTransfer : null;
 
-    return Scaffold(
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.keyV, control: true):
+            _pasteFromClipboard,
+        const SingleActivator(LogicalKeyboardKey.keyV, meta: true):
+            _pasteFromClipboard,
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
       backgroundColor: cs.surface,
       body: SafeArea(
         child: Column(
@@ -453,6 +517,8 @@ class _SharePageState extends State<SharePage> {
             ),
           ],
         ),
+      ),
+      ),
       ),
     );
   }

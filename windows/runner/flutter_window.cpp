@@ -117,6 +117,10 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::OnDestroy() {
   shell_channel_.reset();
+  if (taskbar_list_ != nullptr) {
+    taskbar_list_->Release();
+    taskbar_list_ = nullptr;
+  }
   if (menu_owner_hwnd_ != nullptr) {
     ::DestroyWindow(menu_owner_hwnd_);
     menu_owner_hwnd_ = nullptr;
@@ -166,6 +170,26 @@ void FlutterWindow::SetupShellChannel() {
           }
         } else if (call.method_name() == "trimMemory") {
           TrimProcessMemory();
+          result->Success(flutter::EncodableValue(true));
+        } else if (call.method_name() == "setTaskbarProgress") {
+          std::string state = "none";
+          double progress = 0.0;
+          if (const auto* map =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto st_it = map->find(flutter::EncodableValue("state"));
+            if (st_it != map->end()) {
+              if (const auto* s = std::get_if<std::string>(&st_it->second)) {
+                state = *s;
+              }
+            }
+            auto pr_it = map->find(flutter::EncodableValue("progress"));
+            if (pr_it != map->end()) {
+              if (const auto* d = std::get_if<double>(&pr_it->second)) {
+                progress = *d;
+              }
+            }
+          }
+          SetTaskbarProgress(state, progress);
           result->Success(flutter::EncodableValue(true));
         } else {
           result->NotImplemented();
@@ -330,6 +354,39 @@ void FlutterWindow::TrimProcessMemory() {
   ::SetProcessWorkingSetSizeEx(proc, static_cast<SIZE_T>(-1),
                                static_cast<SIZE_T>(-1), 0);
   ::EmptyWorkingSet(proc);
+}
+
+void FlutterWindow::SetTaskbarProgress(const std::string& state,
+                                       double progress) {
+  HWND hwnd = GetHandle();
+  if (hwnd == nullptr) return;
+  if (taskbar_list_ == nullptr) {
+    if (FAILED(::CoCreateInstance(CLSID_TaskbarList, nullptr,
+                                  CLSCTX_INPROC_SERVER,
+                                  IID_PPV_ARGS(&taskbar_list_)))) {
+      taskbar_list_ = nullptr;
+      return;
+    }
+    if (FAILED(taskbar_list_->HrInit())) {
+      taskbar_list_->Release();
+      taskbar_list_ = nullptr;
+      return;
+    }
+  }
+  if (state == "none") {
+    taskbar_list_->SetProgressState(hwnd, TBPF_NOPROGRESS);
+  } else if (state == "error") {
+    taskbar_list_->SetProgressState(hwnd, TBPF_ERROR);
+    taskbar_list_->SetProgressValue(hwnd, 100, 100);
+  } else if (state == "indeterminate") {
+    taskbar_list_->SetProgressState(hwnd, TBPF_INDETERMINATE);
+  } else {
+    if (progress < 0.0) progress = 0.0;
+    if (progress > 1.0) progress = 1.0;
+    taskbar_list_->SetProgressState(hwnd, TBPF_NORMAL);
+    taskbar_list_->SetProgressValue(
+        hwnd, static_cast<ULONGLONG>(progress * 1000.0), 1000);
+  }
 }
 
 LRESULT

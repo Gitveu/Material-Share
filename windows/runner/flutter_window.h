@@ -6,6 +6,8 @@
 #include <flutter/flutter_view_controller.h>
 #include <flutter/method_channel.h>
 
+#include <shobjidl.h>
+
 #include <memory>
 #include <string>
 
@@ -32,11 +34,13 @@ class FlutterWindow : public Win32Window {
   HWND EnsureMenuOwnerWindow();
   std::string ShowNativeTrayMenu(const flutter::EncodableList& items);
   void TrimProcessMemory();
+  void SetTaskbarProgress(const std::string& state, double progress);
 
   flutter::DartProject project_;
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> shell_channel_;
   HWND menu_owner_hwnd_ = nullptr;
+  ITaskbarList3* taskbar_list_ = nullptr;
   std::string theme_mode_ = "system";
   bool start_minimized_ = false;
 };

@@ -188,7 +188,7 @@ mod platform {
                     return Ok(());
                 };
                 let rssi = args.RawSignalStrengthInDBm().unwrap_or(-127);
-                if rssi < -78 {
+                if rssi < -65 {
                     return Ok(());
                 }
                 let Ok(adv) = args.Advertisement() else {
@@ -222,12 +222,12 @@ mod platform {
                         continue;
                     }
                     if let Some(silent) = parse_fast_initiation_service_data(&raw) {
-                        // Only surface user-facing Fast Initiation (notify mode) or throttle
-                        // to at most once every 30 seconds to avoid notification spam.
+                        // Only surface user-facing Fast Initiation (notify mode) and throttle
+                        // to at most once every 5 minutes to prevent notification spam.
                         if !silent {
                             let mut guard = last_fired.lock().unwrap();
                             let should_fire = guard
-                                .map(|t| t.elapsed() >= Duration::from_secs(30))
+                                .map(|t| t.elapsed() >= Duration::from_secs(300))
                                 .unwrap_or(true);
                             if should_fire {
                                 *guard = Some(Instant::now());

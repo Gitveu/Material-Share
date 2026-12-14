@@ -220,6 +220,39 @@ class AppStrings {
         'Принимать файлы с устройств того же аккаунта без подтверждения',
         'Automatically accept files from devices on the same account',
       );
+  String get autoCopyTextTitle =>
+      _t('Автокопирование входящего текста', 'Auto-copy received text');
+  String get autoCopyTextSubtitle => _t(
+        'Копировать полученный текст и ссылки в буфер обмена автоматически',
+        'Copy received text and links to the clipboard automatically',
+      );
+  String get autoOpenUrlsTitle =>
+      _t('Автооткрытие входящих ссылок', 'Auto-open received links');
+  String get autoOpenUrlsSubtitle => _t(
+        'Сразу открывать полученные URL в браузере по умолчанию',
+        'Open received URLs in your default browser immediately',
+      );
+  String get linuxContextMenuTitle => _t(
+        'Пункт в файловом менеджере',
+        'File manager context menu',
+      );
+  String linuxContextMenuSubtitle(String deName) => isRu
+      ? 'Добавляет «Отправить через Material Share» в меню ПКМ ($deName)'
+      : 'Adds "Send with Material Share" to the right-click menu ($deName)';
+  String get clipboardEmptyOrUnsupported => _t(
+        'В буфере обмена нет текста, файлов или изображений',
+        'Clipboard has no text, files, or image',
+      );
+  String clipboardPastedScreenshot(String fileName) => isRu
+      ? 'Изображение из буфера добавлено: $fileName'
+      : 'Pasted clipboard image: $fileName';
+  String clipboardPastedFiles(int count) => isRu
+      ? 'Добавлено файлов из буфера: $count'
+      : 'Pasted $count file(s) from clipboard';
+  String get clipboardPastedText => _t(
+        'Текст из буфера обмена добавлен',
+        'Pasted text from clipboard',
+      );
   String get updatesTitle => _t('Обновления', 'Updates');
   String get checkingUpdates =>
       _t('Проверка обновлений на GitHub…', 'Checking GitHub for updates…');

@@ -63,7 +63,7 @@ impl AppStorage {
             custom_save_path: Self::default_downloads_dir(),
             analytics_enabled: false,
             auto_accept_self_share: true,
-            fast_initiation_notification: true,
+            fast_initiation_notification: false,
             launch_on_startup: false,
             minimize_to_tray: true,
             onboarding_completed: false,
@@ -74,6 +74,8 @@ impl AppStorage {
             use_dynamic_color: false,
             seed_color_argb: 0xFF1A73E8,
             locale_mode: "system".into(),
+            auto_copy_received_text: true,
+            auto_open_received_urls: false,
         })
     }
 

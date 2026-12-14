@@ -21,6 +21,8 @@ void main() {
         useDynamicColor: true,
         seedColorArgb: 0xFF3E8E6E,
         localeMode: 'en',
+        autoCopyReceivedText: false,
+        autoOpenReceivedUrls: true,
       );
 
       final parsed = AppSettings.fromJson(original.toJson());
@@ -35,6 +37,8 @@ void main() {
       expect(parsed.useDynamicColor, isTrue);
       expect(parsed.seedColorArgb, 0xFF3E8E6E);
       expect(parsed.localeMode, 'en');
+      expect(parsed.autoCopyReceivedText, isFalse);
+      expect(parsed.autoOpenReceivedUrls, isTrue);
     });
 
     test('defaults localeMode to system when missing in legacy JSON', () {
@@ -46,6 +50,9 @@ void main() {
       expect(legacy.localeMode, 'system');
       expect(legacy.themeMode, 'system');
       expect(legacy.minimizeToTray, isTrue);
+      expect(legacy.autoCopyReceivedText, isTrue);
+      expect(legacy.autoOpenReceivedUrls, isFalse);
+      expect(legacy.fastInitiationNotification, isFalse);
     });
   });
 

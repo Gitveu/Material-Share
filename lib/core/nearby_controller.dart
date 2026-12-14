@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import 'app_strings.dart';
 import 'desktop_shell.dart';
@@ -243,6 +244,11 @@ class NearbyController extends ChangeNotifier {
                   _stagedWifiPassword = null;
                 }
                 final destDir = m.destinationDirectory;
+                final firstText = m.attachments
+                    .where((a) =>
+                        a.kind == 'text' && (a.textBody?.isNotEmpty ?? false))
+                    .map((a) => a.textBody!)
+                    .firstOrNull;
                 final firstUrl = m.attachments
                     .where((a) =>
                         a.kind == 'text' &&
@@ -250,6 +256,16 @@ class NearbyController extends ChangeNotifier {
                         (a.textBody?.isNotEmpty ?? false))
                     .map((a) => a.textBody!)
                     .firstOrNull;
+                if (t.isIncoming &&
+                    firstText != null &&
+                    _settings.autoCopyReceivedText) {
+                  unawaited(Clipboard.setData(ClipboardData(text: firstText)));
+                }
+                if (t.isIncoming &&
+                    firstUrl != null &&
+                    _settings.autoOpenReceivedUrls) {
+                  unawaited(DesktopShell.openUrl(firstUrl));
+                }
                 DesktopShell.notify(
                   title: _lastInfo!,
                   body: m.attachments.isNotEmpty
@@ -272,7 +288,12 @@ class NearbyController extends ChangeNotifier {
               _activeTransfers[t.id] = m;
             }
           case 'fast_initiation_detected':
-            if (_settings.fastInitiationNotification) {
+            final silent = ev.raw['silent'] as bool? ?? false;
+            if (!silent &&
+                _settings.fastInitiationNotification &&
+                !_windowVisible &&
+                _settings.visibility == VisibilityMode.noOne &&
+                _activeTransfers.isEmpty) {
               DesktopShell.notify(
                 title: _tr.fastInitTitle,
                 body: _tr.fastInitBody,
@@ -312,8 +333,25 @@ class NearbyController extends ChangeNotifier {
         }
       }
       _reschedulePollTimer();
+      _syncTaskbarProgress();
       notifyListeners();
     } catch (_) {}
+  }
+
+  void _syncTaskbarProgress() {
+    if (_activeTransfers.isEmpty) {
+      unawaited(DesktopShell.setTaskbarProgress(progress: null));
+      return;
+    }
+    var sum = 0.0;
+    var count = 0;
+    for (final m in _activeTransfers.values) {
+      sum += m.progress.clamp(0.0, 1.0);
+      count++;
+    }
+    if (count > 0) {
+      unawaited(DesktopShell.setTaskbarProgress(progress: sum / count));
+    }
   }
 
   void clearMessages() {

@@ -491,6 +491,8 @@ class AppSettings {
     required this.useDynamicColor,
     required this.seedColorArgb,
     this.localeMode = 'system',
+    this.autoCopyReceivedText = true,
+    this.autoOpenReceivedUrls = false,
   });
 
   final String deviceName;
@@ -511,6 +513,8 @@ class AppSettings {
   final bool useDynamicColor;
   final int seedColorArgb;
   final String localeMode;
+  final bool autoCopyReceivedText;
+  final bool autoOpenReceivedUrls;
 
   AppSettings copyWith({
     String? deviceName,
@@ -532,6 +536,8 @@ class AppSettings {
     bool? useDynamicColor,
     int? seedColorArgb,
     String? localeMode,
+    bool? autoCopyReceivedText,
+    bool? autoOpenReceivedUrls,
   }) =>
       AppSettings(
         deviceName: deviceName ?? this.deviceName,
@@ -555,6 +561,10 @@ class AppSettings {
         useDynamicColor: useDynamicColor ?? this.useDynamicColor,
         seedColorArgb: seedColorArgb ?? this.seedColorArgb,
         localeMode: localeMode ?? this.localeMode,
+        autoCopyReceivedText:
+            autoCopyReceivedText ?? this.autoCopyReceivedText,
+        autoOpenReceivedUrls:
+            autoOpenReceivedUrls ?? this.autoOpenReceivedUrls,
       );
 
   Map<String, dynamic> toJson() => {
@@ -576,6 +586,8 @@ class AppSettings {
         'use_dynamic_color': useDynamicColor,
         'seed_color_argb': seedColorArgb,
         'locale_mode': localeMode,
+        'auto_copy_received_text': autoCopyReceivedText,
+        'auto_open_received_urls': autoOpenReceivedUrls,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> j) => AppSettings(
@@ -588,7 +600,7 @@ class AppSettings {
         analyticsEnabled: j['analytics_enabled'] as bool? ?? false,
         autoAcceptSelfShare: j['auto_accept_self_share'] as bool? ?? true,
         fastInitiationNotification:
-            j['fast_initiation_notification'] as bool? ?? true,
+            j['fast_initiation_notification'] as bool? ?? false,
         launchOnStartup: j['launch_on_startup'] as bool? ?? false,
         minimizeToTray: j['minimize_to_tray'] as bool? ?? true,
         onboardingCompleted: j['onboarding_completed'] as bool? ?? false,
@@ -602,6 +614,8 @@ class AppSettings {
         useDynamicColor: j['use_dynamic_color'] as bool? ?? false,
         seedColorArgb: (j['seed_color_argb'] as num?)?.toInt() ?? 0xFF1A73E8,
         localeMode: j['locale_mode'] as String? ?? 'system',
+        autoCopyReceivedText: j['auto_copy_received_text'] as bool? ?? true,
+        autoOpenReceivedUrls: j['auto_open_received_urls'] as bool? ?? false,
       );
 
   factory AppSettings.defaults() => const AppSettings(
@@ -611,7 +625,7 @@ class AppSettings {
         customSavePath: '',
         analyticsEnabled: false,
         autoAcceptSelfShare: true,
-        fastInitiationNotification: true,
+        fastInitiationNotification: false,
         launchOnStartup: false,
         minimizeToTray: true,
         onboardingCompleted: true,
@@ -620,6 +634,8 @@ class AppSettings {
         useDynamicColor: false,
         seedColorArgb: 0xFF1A73E8,
         localeMode: 'system',
+        autoCopyReceivedText: true,
+        autoOpenReceivedUrls: false,
       );
 }
 

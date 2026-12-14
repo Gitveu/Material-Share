@@ -35,8 +35,8 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
-    if (Platform.isWindows) {
-      DesktopShell.isWindowsContextMenuEnabled().then((enabled) {
+    if (DesktopShell.supportsFileManagerContextMenu()) {
+      DesktopShell.isFileManagerContextMenuEnabled().then((enabled) {
         if (mounted) {
           setState(() => _contextMenuEnabled = enabled);
         }
@@ -94,7 +94,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _toggleContextMenu(bool enabled) async {
-    final ok = await DesktopShell.setWindowsContextMenu(enabled);
+    final ok = await DesktopShell.setFileManagerContextMenu(enabled);
     if (!mounted) return;
     if (ok) {
       setState(() => _contextMenuEnabled = enabled);
@@ -413,6 +413,38 @@ class _SettingsPageState extends State<SettingsPage> {
                                   ),
                                 ),
                                 _CleanSettingsTile(
+                                  title: tr.autoCopyTextTitle,
+                                  subtitle: tr.autoCopyTextSubtitle,
+                                  trailing: Switch(
+                                    value: s.autoCopyReceivedText,
+                                    onChanged: (v) => ctrl.updateSettings(
+                                      s.copyWith(autoCopyReceivedText: v),
+                                    ),
+                                  ),
+                                  onTap: () => ctrl.updateSettings(
+                                    s.copyWith(
+                                      autoCopyReceivedText:
+                                          !s.autoCopyReceivedText,
+                                    ),
+                                  ),
+                                ),
+                                _CleanSettingsTile(
+                                  title: tr.autoOpenUrlsTitle,
+                                  subtitle: tr.autoOpenUrlsSubtitle,
+                                  trailing: Switch(
+                                    value: s.autoOpenReceivedUrls,
+                                    onChanged: (v) => ctrl.updateSettings(
+                                      s.copyWith(autoOpenReceivedUrls: v),
+                                    ),
+                                  ),
+                                  onTap: () => ctrl.updateSettings(
+                                    s.copyWith(
+                                      autoOpenReceivedUrls:
+                                          !s.autoOpenReceivedUrls,
+                                    ),
+                                  ),
+                                ),
+                                _CleanSettingsTile(
                                   title: tr.minimizeToTrayTitle,
                                   subtitle: tr.minimizeToTraySubtitle,
                                   trailing: Switch(
@@ -427,10 +459,19 @@ class _SettingsPageState extends State<SettingsPage> {
                                     ),
                                   ),
                                 ),
-                                if (Platform.isWindows)
+                                if (DesktopShell
+                                    .supportsFileManagerContextMenu())
                                   _CleanSettingsTile(
-                                    title: tr.contextMenuTitle,
-                                    subtitle: tr.contextMenuSubtitle,
+                                    title: Platform.isWindows
+                                        ? tr.contextMenuTitle
+                                        : tr.linuxContextMenuTitle,
+                                    subtitle: Platform.isWindows
+                                        ? tr.contextMenuSubtitle
+                                        : tr.linuxContextMenuSubtitle(
+                                            DesktopShell
+                                                    .detectLinuxDesktopEnvironment()
+                                                .displayName,
+                                          ),
                                     trailing: Switch(
                                       value: _contextMenuEnabled,
                                       onChanged: _toggleContextMenu,

@@ -356,6 +356,10 @@ fn default_locale_mode() -> String {
     "system".into()
 }
 
+fn default_true() -> bool {
+    true
+}
+
 /// Persistent settings matching `nearby_sharing_preferences.pb` / `preferences.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
@@ -378,6 +382,10 @@ pub struct AppSettings {
     pub seed_color_argb: u32,
     #[serde(default = "default_locale_mode")]
     pub locale_mode: String,
+    #[serde(default = "default_true")]
+    pub auto_copy_received_text: bool,
+    #[serde(default)]
+    pub auto_open_received_urls: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

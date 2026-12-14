@@ -55,6 +55,8 @@ class DesktopShell {
   static bool _notificationsInitialized = false;
   static int _nextNotificationId = 1;
   static final Map<int, VoidCallback> _notificationCallbacks = {};
+  static int _lastTaskbarPercent = -2;
+  static DateTime _lastTaskbarUpdate = DateTime.fromMillisecondsSinceEpoch(0);
 
   static bool _windowInitialized = false;
   static bool _trayInitialized = false;
@@ -255,6 +257,55 @@ class DesktopShell {
         'mode': themeMode,
       });
     } catch (_) {}
+  }
+
+  /// Updates transfer progress on the OS taskbar/dock icon (Windows ITaskbarList3,
+  /// Linux KDE/GNOME Unity LauncherEntry D-Bus signal). Pass `progress == null` to clear.
+  static Future<void> setTaskbarProgress({
+    required double? progress,
+    bool error = false,
+  }) async {
+    if (!_isDesktop || !_windowInitialized) return;
+    final pct = progress == null
+        ? -1
+        : (progress.clamp(0.0, 1.0) * 100).round();
+    final now = DateTime.now();
+    if (!error &&
+        pct == _lastTaskbarPercent &&
+        now.difference(_lastTaskbarUpdate) < const Duration(milliseconds: 250)) {
+      return;
+    }
+    _lastTaskbarPercent = pct;
+    _lastTaskbarUpdate = now;
+
+    if (Platform.isWindows) {
+      try {
+        final state = error
+            ? 'error'
+            : (progress == null ? 'none' : 'normal');
+        await _windowsChannel.invokeMethod<void>('setTaskbarProgress', {
+          'state': state,
+          'progress': progress?.clamp(0.0, 1.0) ?? 0.0,
+        });
+      } catch (_) {}
+    } else if (Platform.isLinux) {
+      try {
+        final visible = progress != null && !error;
+        final clamped = (progress ?? 0.0).clamp(0.0, 1.0).toStringAsFixed(3);
+        await Process.start(
+          'dbus-send',
+          [
+            '--session',
+            '--type=signal',
+            '/com/canonical/unity/launcherentry/materialshare',
+            'com.canonical.Unity.LauncherEntry.Update',
+            'string:application://material-share.desktop',
+            'dict:string:variant:progress,double:$clamped,progress-visible,boolean:${visible ? 'true' : 'false'}',
+          ],
+          mode: ProcessStartMode.detached,
+        );
+      } catch (_) {}
+    }
   }
 
   static Future<void> trimMemory() async {
@@ -629,6 +680,212 @@ class DesktopShell {
       }
     } catch (_) {}
     return false;
+  }
+
+  /// Whether this OS / DE supports file manager right-click integration.
+  static bool supportsFileManagerContextMenu() {
+    if (Platform.isWindows) return true;
+    if (Platform.isLinux) {
+      final de = detectLinuxDesktopEnvironment();
+      return de == LinuxDesktopEnvironment.kde ||
+          de == LinuxDesktopEnvironment.gnome;
+    }
+    return false;
+  }
+
+  /// Checks whether file manager right-click integration is installed for the current OS / DE.
+  static Future<bool> isFileManagerContextMenuEnabled() async {
+    if (Platform.isWindows) return isWindowsContextMenuEnabled();
+    if (Platform.isLinux) {
+      final home = Platform.environment['HOME'];
+      if (home == null || home.isEmpty) return false;
+      final de = detectLinuxDesktopEnvironment();
+      if (de == LinuxDesktopEnvironment.kde) {
+        return File(
+          p.join(home, '.local', 'share', 'kio', 'servicemenus', 'material-share.desktop'),
+        ).exists();
+      }
+      if (de == LinuxDesktopEnvironment.gnome) {
+        return File(
+          p.join(home, '.local', 'share', 'nautilus', 'scripts', 'Material Share'),
+        ).exists();
+      }
+    }
+    return false;
+  }
+
+  /// Installs or removes file manager right-click integration (Windows Explorer, KDE Dolphin, GNOME Nautilus).
+  static Future<bool> setFileManagerContextMenu(bool enabled) async {
+    if (Platform.isWindows) return setWindowsContextMenu(enabled);
+    if (Platform.isLinux) {
+      final home = Platform.environment['HOME'];
+      if (home == null || home.isEmpty) return false;
+      final exe = Platform.resolvedExecutable;
+      final de = detectLinuxDesktopEnvironment();
+      try {
+        if (de == LinuxDesktopEnvironment.kde) {
+          final file = File(
+            p.join(home, '.local', 'share', 'kio', 'servicemenus', 'material-share.desktop'),
+          );
+          if (enabled) {
+            await file.parent.create(recursive: true);
+            await file.writeAsString(
+              '[Desktop Entry]\n'
+              'Type=Service\n'
+              'MimeType=all/all;\n'
+              'Actions=sendWithMaterialShare;\n'
+              'X-KDE-Priority=TopLevel\n'
+              '\n'
+              '[Desktop Action sendWithMaterialShare]\n'
+              'Name=Send with Material Share\n'
+              'Name[ru]=Отправить через Material Share\n'
+              'Icon=material-share\n'
+              'Exec="$exe" %F\n',
+            );
+          } else if (await file.exists()) {
+            await file.delete();
+          }
+          return true;
+        }
+        if (de == LinuxDesktopEnvironment.gnome) {
+          final script = File(
+            p.join(home, '.local', 'share', 'nautilus', 'scripts', 'Material Share'),
+          );
+          if (enabled) {
+            await script.parent.create(recursive: true);
+            await script.writeAsString(
+              '#!/bin/sh\n'
+              'exec "$exe" "\$@"\n',
+            );
+            await Process.run('chmod', ['+x', script.path]);
+          } else if (await script.exists()) {
+            await script.delete();
+          }
+          return true;
+        }
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  /// Reads text, copied file paths, or a screenshot/image PNG from the OS clipboard.
+  static Future<({List<String> files, String? text, String? imagePath})>
+      readClipboardPayload() async {
+    if (!_isDesktop) return (files: const <String>[], text: null, imagePath: null);
+
+    // 1. Try native file drop list or image first (so screenshots/copied files work with Ctrl+V).
+    final tempDir = Directory(
+      p.join(Directory.systemTemp.path, 'material_share_clipboard'),
+    );
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final imgOut = p.join(tempDir.path, 'clipboard_$stamp.png');
+
+    try {
+      if (Platform.isWindows) {
+        final escapedOut = imgOut.replaceAll("'", "''");
+        final psScript =
+            "Add-Type -AssemblyName System.Windows.Forms; "
+            "if ([System.Windows.Forms.Clipboard]::ContainsFileDropList()) { "
+            "  foreach (\$f in [System.Windows.Forms.Clipboard]::GetFileDropList()) { Write-Output ('FILE:' + \$f) } "
+            "} elseif ([System.Windows.Forms.Clipboard]::ContainsImage()) { "
+            "  New-Item -ItemType Directory -Force -Path '${tempDir.path.replaceAll("'", "''")}' | Out-Null; "
+            "  \$img = [System.Windows.Forms.Clipboard]::GetImage(); "
+            "  \$img.Save('$escapedOut', [System.Drawing.Imaging.ImageFormat]::Png); "
+            "  \$img.Dispose(); "
+            "  Write-Output 'IMG:$escapedOut' "
+            "}";
+        final res = await Process.run(
+          'powershell',
+          ['-NoProfile', '-NonInteractive', '-STA', '-Command', psScript],
+        );
+        if (res.exitCode == 0) {
+          final lines = res.stdout
+              .toString()
+              .split(RegExp(r'\r?\n'))
+              .map((l) => l.trim())
+              .where((l) => l.isNotEmpty)
+              .toList();
+          final files = <String>[];
+          String? imagePath;
+          for (final l in lines) {
+            if (l.startsWith('FILE:')) {
+              final fp = l.substring(5);
+              if (FileSystemEntity.typeSync(fp) != FileSystemEntityType.notFound) {
+                files.add(fp);
+              }
+            } else if (l.startsWith('IMG:')) {
+              final ip = l.substring(4);
+              if (File(ip).existsSync()) imagePath = ip;
+            }
+          }
+          if (files.isNotEmpty || imagePath != null) {
+            return (files: files, text: null, imagePath: imagePath);
+          }
+        }
+      } else if (Platform.isLinux) {
+        final useWayland = await _commandExists('wl-paste');
+        final useX11 = !useWayland && await _commandExists('xclip');
+        if (useWayland || useX11) {
+          final typesRes = useWayland
+              ? await Process.run('wl-paste', ['--list-types'])
+              : await Process.run('xclip', ['-selection', 'clipboard', '-t', 'TARGETS', '-o']);
+          final types = typesRes.stdout.toString();
+          if (types.contains('text/uri-list')) {
+            final uriRes = useWayland
+                ? await Process.run('wl-paste', ['--type', 'text/uri-list'])
+                : await Process.run('xclip', ['-selection', 'clipboard', '-t', 'text/uri-list', '-o']);
+            final files = <String>[];
+            for (final raw in uriRes.stdout.toString().split(RegExp(r'\r?\n'))) {
+              final trimmed = raw.trim();
+              if (trimmed.startsWith('file://')) {
+                final uri = Uri.tryParse(trimmed);
+                if (uri != null) {
+                  final path = uri.toFilePath();
+                  if (FileSystemEntity.typeSync(path) != FileSystemEntityType.notFound) {
+                    files.add(path);
+                  }
+                }
+              }
+            }
+            if (files.isNotEmpty) {
+              return (files: files, text: null, imagePath: null);
+            }
+          }
+          if (types.contains('image/png')) {
+            await tempDir.create(recursive: true);
+            final imgRes = useWayland
+                ? await Process.run('wl-paste', ['--type', 'image/png'], stdoutEncoding: null)
+                : await Process.run('xclip', ['-selection', 'clipboard', '-t', 'image/png', '-o'], stdoutEncoding: null);
+            if (imgRes.exitCode == 0 && imgRes.stdout is List<int>) {
+              final bytes = imgRes.stdout as List<int>;
+              if (bytes.isNotEmpty) {
+                await File(imgOut).writeAsBytes(bytes, flush: true);
+                return (files: const <String>[], text: null, imagePath: imgOut);
+              }
+            }
+          }
+        }
+      } else if (Platform.isMacOS) {
+        if (await _commandExists('pngpaste')) {
+          await tempDir.create(recursive: true);
+          final res = await Process.run('pngpaste', [imgOut]);
+          if (res.exitCode == 0 && File(imgOut).existsSync()) {
+            return (files: const <String>[], text: null, imagePath: imgOut);
+          }
+        }
+      }
+    } catch (_) {}
+
+    // 2. Fallback to plain text / URL from Flutter Clipboard.
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = data?.text?.trim();
+      if (text != null && text.isNotEmpty) {
+        return (files: const <String>[], text: text, imagePath: null);
+      }
+    } catch (_) {}
+
+    return (files: const <String>[], text: null, imagePath: null);
   }
 
   /// Checks whether Windows Explorer context menu ("Отправить через Material Share") is registered.
