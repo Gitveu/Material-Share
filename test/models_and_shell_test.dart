@@ -186,5 +186,12 @@ void main() {
       );
       expect(hyprNet.first, ['nm-connection-editor']);
     });
+
+    test('buildWifiQrPayload escapes special characters properly', () {
+      expect(
+        DesktopShell.buildWifiQrPayload('MaterialShare-AB12', 'P@ss;word:1'),
+        r'WIFI:T:WPA;S:MaterialShare-AB12;P:P@ss\;word\:1;;',
+      );
+    });
   });
 }

@@ -81,6 +81,7 @@ pub struct IncomingSessionConfig {
     pub local_device_name: String,
     pub local_visibility: Visibility,
     pub save_dir: PathBuf,
+    pub organize_by_device: bool,
     pub auto_accept_self_share: bool,
     pub private_certs: Vec<PrivateCertificate>,
     pub public_certs: Vec<PublicCertificate>,
@@ -150,6 +151,15 @@ fn sanitize_filename_segment(seg: &str) -> String {
         })
         .collect();
     filtered.trim().trim_matches('.').to_string()
+}
+
+pub fn sanitize_device_folder_name(device_name: &str) -> String {
+    let clean = sanitize_filename_segment(device_name);
+    if clean.is_empty() {
+        "Unknown Device".to_string()
+    } else {
+        clean.chars().take(64).collect()
+    }
 }
 
 /// Finds a non-colliding file path inside `base_dir` (e.g. `file (1).txt`).
@@ -665,6 +675,15 @@ pub async fn handle_incoming_session(
         for_self_share || pk_qr_verified || pk_status == PairedKeyResultFrame::STATUS_SUCCESS;
     let auto_accept = (for_self_share && config.auto_accept_self_share) || pk_qr_verified;
 
+    let effective_save_dir = if config.organize_by_device {
+        config
+            .save_dir
+            .join(sanitize_device_folder_name(&target.device_name))
+    } else {
+        config.save_dir.clone()
+    };
+    let _ = tokio::fs::create_dir_all(&effective_save_dir).await;
+
     let mut metadata = TransferMetadata {
         share_target_id: target_id,
         status: if auto_accept {
@@ -686,7 +705,7 @@ pub async fn handle_incoming_session(
         total_bytes,
         transfer_speed: 0,
         estimated_time_remaining: 0,
-        destination_directory: Some(config.save_dir.to_string_lossy().to_string()),
+        destination_directory: Some(effective_save_dir.to_string_lossy().to_string()),
         binding_id: None,
         error_message: None,
         attachments: attachments.clone(),
@@ -941,7 +960,7 @@ pub async fn handle_incoming_session(
                     } => {
                         if let Entry::Vacant(entry) = open_files.entry(pid) {
                             let rel = sanitize_relative_path(parent_folder.as_deref(), file_name);
-                            let dest = unique_destination_path(&config.save_dir, &rel).await?;
+                            let dest = unique_destination_path(&effective_save_dir, &rel).await?;
                             let file = File::create(&dest).await?;
                             *file_path = Some(dest.to_string_lossy().to_string());
                             entry.insert((file, dest));
@@ -2041,6 +2060,7 @@ mod tests {
                     local_device_name: "Receiver PC".into(),
                     local_visibility: Visibility::Everyone,
                     save_dir,
+                    organize_by_device: false,
                     auto_accept_self_share: false,
                     private_certs: vec![],
                     public_certs: vec![],

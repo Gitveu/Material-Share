@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:kequi/kequi.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/app_strings.dart';
 import '../../core/desktop_shell.dart';
@@ -611,4 +612,219 @@ Future<void> showDiagnosticsDialog(
       );
     },
   );
+}
+
+/// Router-free Direct Wi-Fi Hotspot dialog: starts a local Wi-Fi SoftAP on Windows/Linux
+/// and displays a standard Wi-Fi QR code so phones can connect directly and use Quick Share.
+Future<void> showDirectHotspotDialog(
+  BuildContext context,
+  NearbyController controller,
+) async {
+  await showDialog<void>(
+    context: context,
+    builder: (_) => _DirectHotspotDialog(controller: controller),
+  );
+}
+
+class _DirectHotspotDialog extends StatefulWidget {
+  const _DirectHotspotDialog({required this.controller});
+
+  final NearbyController controller;
+
+  @override
+  State<_DirectHotspotDialog> createState() => _DirectHotspotDialogState();
+}
+
+class _DirectHotspotDialogState extends State<_DirectHotspotDialog> {
+  bool _busy = false;
+  String? _ssid;
+  String? _password;
+  String? _error;
+
+  Future<void> _start() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final res = await DesktopShell.startDirectHotspot();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _ssid = res.ssid;
+      _password = res.password;
+      _error = res.error;
+    });
+    if (res.ssid != null) {
+      widget.controller.refreshRadioAndHealth();
+    }
+  }
+
+  Future<void> _stop() async {
+    setState(() => _busy = true);
+    await DesktopShell.stopDirectHotspot();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _ssid = null;
+      _password = null;
+    });
+    widget.controller.refreshRadioAndHealth();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final tr = AppStrings.of(context);
+    final active = _ssid != null && _password != null;
+
+    return AlertDialog(
+      title: Text(tr.directWifiTitle),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              active ? tr.directWifiActiveHint : tr.directWifiSubtitle,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: cs.onSurfaceVariant,
+                height: 1.4,
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              ExpressiveNotice(
+                color: cs.error,
+                icon: Icons.error_outline_rounded,
+                text: _error!,
+              ),
+            ],
+            if (_busy) ...[
+              const SizedBox(height: 20),
+              Center(
+                child: Column(
+                  children: [
+                    const ShapeLoadingIndicator(size: 28),
+                    const SizedBox(height: 10),
+                    Text(
+                      tr.directWifiStarting,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ] else if (active) ...[
+              const SizedBox(height: 16),
+              Center(
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: QrImageView(
+                    data: DesktopShell.buildWifiQrPayload(_ssid!, _password!),
+                    size: 190,
+                    backgroundColor: Colors.white,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              ExpressiveGroup(
+                outerCorner: 14,
+                innerCorner: 4,
+                spacing: 2,
+                children: [
+                  ExpressiveGroupTile(
+                    color: cs.surfaceContainer,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      children: [
+                        Text(
+                          '${tr.directWifiSsidLabel}: ',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                        Expanded(
+                          child: SelectableText(
+                            _ssid!,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  ExpressiveGroupTile(
+                    color: cs.surfaceContainer,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      children: [
+                        Text(
+                          '${tr.directWifiPasswordLabel}: ',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                        Expanded(
+                          child: SelectableText(
+                            _password!,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              fontFamily: 'monospace',
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.copy_rounded, size: 18),
+                          onPressed: () {
+                            Clipboard.setData(ClipboardData(text: _password!));
+                            LiquidToast.show(
+                              LiquidToast(
+                                icon: Icons.check_rounded,
+                                message: Text(tr.wifiPasswordCopiedMsg),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        if (active)
+          TextButton(
+            onPressed: _busy ? null : _stop,
+            child: Text(tr.directWifiStop),
+          )
+        else
+          FilledButton.icon(
+            onPressed: _busy ? null : _start,
+            icon: const Icon(Icons.wifi_tethering_rounded, size: 18),
+            label: Text(tr.directWifiStart),
+          ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(tr.close),
+        ),
+      ],
+    );
+  }
 }

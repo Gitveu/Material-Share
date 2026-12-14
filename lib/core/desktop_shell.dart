@@ -62,6 +62,8 @@ class DesktopShell {
   static bool _trayInitialized = false;
   static bool _minimizeToTray = true;
   static bool _quitting = false;
+  static bool _directHotspotActive = false;
+  static String? _directHotspotConnectionName;
   static VisibilityMode _currentVisibility = VisibilityMode.everyone;
   static String _localeMode = 'system';
 
@@ -189,6 +191,7 @@ class DesktopShell {
   static Future<void> initializeWindow({bool startMinimized = false}) async {
     if (_windowInitialized || !_isDesktop) return;
     _windowInitialized = true;
+    unawaited(cleanupClipboardTempFiles());
     try {
       final window = WindowManager.instance.getCurrent();
       if (window != null) {
@@ -306,6 +309,222 @@ class DesktopShell {
         );
       } catch (_) {}
     }
+  }
+
+  /// Removes stale temporary clipboard screenshots created by Ctrl+V paste.
+  static Future<void> cleanupClipboardTempFiles() async {
+    if (!_isDesktop) return;
+    try {
+      final tempDir = Directory(
+        p.join(Directory.systemTemp.path, 'material_share_clipboard'),
+      );
+      if (!await tempDir.exists()) return;
+      await for (final entity in tempDir.list()) {
+        if (entity is File) {
+          try {
+            await entity.delete();
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
+
+  /// Plays a subtle native OS notification sound.
+  static Future<void> playSound({bool incoming = false}) async {
+    if (!_isDesktop || !_windowInitialized) return;
+    try {
+      if (Platform.isWindows) {
+        await _windowsChannel.invokeMethod<void>('playSound', {
+          'incoming': incoming,
+        });
+      } else if (Platform.isMacOS) {
+        final sound = incoming
+            ? '/System/Library/Sounds/Glass.aiff'
+            : '/System/Library/Sounds/Pop.aiff';
+        await Process.start('afplay', [sound], mode: ProcessStartMode.detached);
+      } else if (Platform.isLinux) {
+        final soundFile = incoming
+            ? '/usr/share/sounds/freedesktop/stereo/message-new-instant.oga'
+            : '/usr/share/sounds/freedesktop/stereo/complete.oga';
+        if (await File(soundFile).exists() && await _commandExists('paplay')) {
+          await Process.start(
+            'paplay',
+            [soundFile],
+            mode: ProcessStartMode.detached,
+          );
+        } else if (await _commandExists('canberra-gtk-play')) {
+          await Process.start(
+            'canberra-gtk-play',
+            ['-i', incoming ? 'message-new-instant' : 'complete'],
+            mode: ProcessStartMode.detached,
+          );
+        }
+      }
+    } catch (_) {}
+  }
+
+  /// Builds a standard Wi-Fi QR payload (`WIFI:T:WPA;S:...;P:...;;`) recognized by Android/iOS cameras.
+  static String buildWifiQrPayload(String ssid, String password) {
+    String esc(String v) => v
+        .replaceAll(r'\', r'\\')
+        .replaceAll(';', r'\;')
+        .replaceAll(',', r'\,')
+        .replaceAll(':', r'\:');
+    return 'WIFI:T:WPA;S:${esc(ssid)};P:${esc(password)};;';
+  }
+
+  /// Starts a local Wi-Fi Hotspot (SoftAP) so phones can connect directly to this PC without a router.
+  static Future<({String? ssid, String? password, String? error})>
+      startDirectHotspot() async {
+    if (!_isDesktop) {
+      return (ssid: null, password: null, error: 'Unsupported platform');
+    }
+    final rng = Random.secure();
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    final suffix =
+        List.generate(4, (_) => chars[rng.nextInt(chars.length)]).join();
+    final genSsid = 'MaterialShare-$suffix';
+    final genPass =
+        List.generate(10, (_) => chars[rng.nextInt(chars.length)]).join();
+
+    try {
+      if (Platform.isWindows) {
+        final psScript = r'''
+$ErrorActionPreference = 'Stop'
+[Windows.Networking.Connectivity.NetworkInformation, Windows.Networking.Connectivity, ContentType = WindowsRuntime] | Out-Null
+[Windows.Networking.NetworkOperators.NetworkOperatorTetheringManager, Windows.Networking.NetworkOperators, ContentType = WindowsRuntime] | Out-Null
+[Windows.Networking.NetworkOperators.NetworkOperatorTetheringAccessPointConfiguration, Windows.Networking.NetworkOperators, ContentType = WindowsRuntime] | Out-Null
+$profile = [Windows.Networking.Connectivity.NetworkInformation]::GetInternetConnectionProfile()
+if ($null -eq $profile) {
+  $profiles = [Windows.Networking.Connectivity.NetworkInformation]::GetConnectionProfiles()
+  if ($profiles.Count -gt 0) { $profile = $profiles[0] }
+}
+if ($null -eq $profile) { throw 'No network adapter profile found for Mobile Hotspot.' }
+$mgr = [Windows.Networking.NetworkOperators.NetworkOperatorTetheringManager]::CreateFromConnectionProfile($profile)
+$cfg = $mgr.GetCurrentAccessPointConfiguration()
+if ([string]::IsNullOrWhiteSpace($cfg.Ssid)) { $cfg.Ssid = "''' +
+            genSsid +
+            r'''" }
+if ([string]::IsNullOrWhiteSpace($cfg.Passphrase) -or $cfg.Passphrase.Length -lt 8) { $cfg.Passphrase = "''' +
+            genPass +
+            r'''" }
+$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+$asAction = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncAction' })[0]
+if ($mgr.TetheringOperationalState -ne 'On') {
+  $tCfg = $asAction.Invoke($null, @($mgr.ConfigureAccessPointAsync($cfg)))
+  $tCfg.Wait()
+  $startOp = $mgr.StartTetheringAsync()
+  $tStart = $asTask.MakeGenericMethod([Windows.Networking.NetworkOperators.NetworkOperatorTetheringOperationResult]).Invoke($null, @($startOp))
+  $res = $tStart.GetAwaiter().GetResult()
+  if ($res.Status -ne 'Success') { throw ("Hotspot failed: " + $res.Status + " " + $res.AdditionalErrorMessage) }
+}
+Write-Output ("SSID:" + $cfg.Ssid)
+Write-Output ("PASS:" + $cfg.Passphrase)
+''';
+        final res = await Process.run(
+          'powershell',
+          ['-NoProfile', '-NonInteractive', '-Command', psScript],
+        );
+        if (res.exitCode == 0) {
+          String? ssid;
+          String? pass;
+          for (final raw in res.stdout.toString().split(RegExp(r'\r?\n'))) {
+            final line = raw.trim();
+            if (line.startsWith('SSID:')) ssid = line.substring(5).trim();
+            if (line.startsWith('PASS:')) pass = line.substring(5).trim();
+          }
+          if (ssid != null && pass != null && ssid.isNotEmpty) {
+            _directHotspotActive = true;
+            return (ssid: ssid, password: pass, error: null);
+          }
+        }
+        final err = res.stderr.toString().trim();
+        return (
+          ssid: null,
+          password: null,
+          error: err.isNotEmpty
+              ? err
+              : 'Could not start Windows Mobile Hotspot. Enable Wi-Fi first.',
+        );
+      } else if (Platform.isLinux) {
+        if (!await _commandExists('nmcli')) {
+          return (
+            ssid: null,
+            password: null,
+            error: 'NetworkManager (nmcli) is required to create a Wi-Fi hotspot.',
+          );
+        }
+        final res = await Process.run('nmcli', [
+          'device',
+          'wifi',
+          'hotspot',
+          'con-name',
+          'MaterialShare-Hotspot',
+          'ssid',
+          genSsid,
+          'password',
+          genPass,
+        ]);
+        if (res.exitCode == 0) {
+          _directHotspotActive = true;
+          _directHotspotConnectionName = 'MaterialShare-Hotspot';
+          return (ssid: genSsid, password: genPass, error: null);
+        }
+        final err = res.stderr.toString().trim();
+        return (
+          ssid: null,
+          password: null,
+          error: err.isNotEmpty ? err : 'nmcli failed to create Wi-Fi hotspot.',
+        );
+      } else if (Platform.isMacOS) {
+        return (
+          ssid: null,
+          password: null,
+          error:
+              'macOS does not allow apps to start SoftAP programmatically. Connect your Mac to your phone hotspot or enable Internet Sharing in System Settings.',
+        );
+      }
+    } catch (e) {
+      return (ssid: null, password: null, error: e.toString());
+    }
+    return (ssid: null, password: null, error: 'Unsupported platform');
+  }
+
+  /// Stops the local Wi-Fi Hotspot started by `startDirectHotspot()`.
+  static Future<void> stopDirectHotspot() async {
+    if (!_directHotspotActive) return;
+    _directHotspotActive = false;
+    try {
+      if (Platform.isWindows) {
+        const psScript = r'''
+[Windows.Networking.Connectivity.NetworkInformation, Windows.Networking.Connectivity, ContentType = WindowsRuntime] | Out-Null
+[Windows.Networking.NetworkOperators.NetworkOperatorTetheringManager, Windows.Networking.NetworkOperators, ContentType = WindowsRuntime] | Out-Null
+$profile = [Windows.Networking.Connectivity.NetworkInformation]::GetInternetConnectionProfile()
+if ($null -eq $profile) {
+  $profiles = [Windows.Networking.Connectivity.NetworkInformation]::GetConnectionProfiles()
+  if ($profiles.Count -gt 0) { $profile = $profiles[0] }
+}
+if ($null -ne $profile) {
+  $mgr = [Windows.Networking.NetworkOperators.NetworkOperatorTetheringManager]::CreateFromConnectionProfile($profile)
+  if ($mgr.TetheringOperationalState -eq 'On') {
+    $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+    $op = $mgr.StopTetheringAsync()
+    $t = $asTask.MakeGenericMethod([Windows.Networking.NetworkOperators.NetworkOperatorTetheringOperationResult]).Invoke($null, @($op))
+    $t.Wait()
+  }
+}
+''';
+        await Process.run(
+          'powershell',
+          ['-NoProfile', '-NonInteractive', '-Command', psScript],
+        );
+      } else if (Platform.isLinux) {
+        final con = _directHotspotConnectionName ?? 'MaterialShare-Hotspot';
+        await Process.run('nmcli', ['connection', 'down', con]);
+        await Process.run('nmcli', ['connection', 'delete', con]);
+        _directHotspotConnectionName = null;
+      }
+    } catch (_) {}
   }
 
   static Future<void> trimMemory() async {
@@ -563,6 +782,7 @@ class DesktopShell {
 
   static Future<void> quitApp() async {
     _quitting = true;
+    await stopDirectHotspot();
     try {
       await _ipcServer?.close();
       _ipcServer = null;
@@ -684,7 +904,7 @@ class DesktopShell {
 
   /// Whether this OS / DE supports file manager right-click integration.
   static bool supportsFileManagerContextMenu() {
-    if (Platform.isWindows) return true;
+    if (Platform.isWindows || Platform.isMacOS) return true;
     if (Platform.isLinux) {
       final de = detectLinuxDesktopEnvironment();
       return de == LinuxDesktopEnvironment.kde ||
@@ -696,6 +916,13 @@ class DesktopShell {
   /// Checks whether file manager right-click integration is installed for the current OS / DE.
   static Future<bool> isFileManagerContextMenuEnabled() async {
     if (Platform.isWindows) return isWindowsContextMenuEnabled();
+    if (Platform.isMacOS) {
+      final home = Platform.environment['HOME'];
+      if (home == null || home.isEmpty) return false;
+      return Directory(
+        p.join(home, 'Library', 'Services', 'Send with Material Share.workflow'),
+      ).exists();
+    }
     if (Platform.isLinux) {
       final home = Platform.environment['HOME'];
       if (home == null || home.isEmpty) return false;
@@ -714,9 +941,93 @@ class DesktopShell {
     return false;
   }
 
-  /// Installs or removes file manager right-click integration (Windows Explorer, KDE Dolphin, GNOME Nautilus).
+  /// Installs or removes file manager right-click integration
+  /// (Windows Explorer, macOS Finder Quick Action, Linux KDE Dolphin / GNOME Nautilus).
   static Future<bool> setFileManagerContextMenu(bool enabled) async {
     if (Platform.isWindows) return setWindowsContextMenu(enabled);
+    if (Platform.isMacOS) {
+      final home = Platform.environment['HOME'];
+      if (home == null || home.isEmpty) return false;
+      final exe = Platform.resolvedExecutable;
+      final bundleDir = Directory(
+        p.join(home, 'Library', 'Services', 'Send with Material Share.workflow'),
+      );
+      try {
+        if (enabled) {
+          final contentsDir = Directory(p.join(bundleDir.path, 'Contents'));
+          await contentsDir.create(recursive: true);
+          await File(p.join(contentsDir.path, 'Info.plist')).writeAsString(
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+            '<plist version="1.0">\n'
+            '<dict>\n'
+            '  <key>NSServices</key>\n'
+            '  <array>\n'
+            '    <dict>\n'
+            '      <key>NSMenuItem</key>\n'
+            '      <dict><key>default</key><string>Send with Material Share</string></dict>\n'
+            '      <key>NSMessage</key><string>runWorkflowAsService</string>\n'
+            '      <key>NSSendFileTypes</key><array><string>public.item</string></array>\n'
+            '    </dict>\n'
+            '  </array>\n'
+            '</dict>\n'
+            '</plist>\n',
+          );
+          final escapedExe = exe
+              .replaceAll('&', '&amp;')
+              .replaceAll('<', '&lt;')
+              .replaceAll('>', '&gt;');
+          await File(p.join(contentsDir.path, 'document.wflow')).writeAsString(
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+            '<plist version="1.0">\n'
+            '<dict>\n'
+            '  <key>AMApplicationBuild</key><string>523</string>\n'
+            '  <key>AMApplicationVersion</key><string>2.10</string>\n'
+            '  <key>AMDocumentVersion</key><string>2</string>\n'
+            '  <key>actions</key>\n'
+            '  <array>\n'
+            '    <dict>\n'
+            '      <key>action</key>\n'
+            '      <dict>\n'
+            '        <key>AMAccepts</key><dict><key>Container</key><string>List</string><key>Optional</key><true/><key>Types</key><array><string>com.apple.cocoa.path</string></array></dict>\n'
+            '        <key>AMActionVersion</key><string>2.0.3</string>\n'
+            '        <key>AMBundleIdentifier</key><string>com.apple.RunShellScript</string>\n'
+            '        <key>ActionName</key><string>Run Shell Script</string>\n'
+            '        <key>ActionParameters</key>\n'
+            '        <dict>\n'
+            '          <key>COMMAND_STRING</key><string>"$escapedExe" "\$@"</string>\n'
+            '          <key>CheckedForUserDefaultShell</key><true/>\n'
+            '          <key>inputMethod</key><integer>1</integer>\n'
+            '          <key>shell</key><string>/bin/zsh</string>\n'
+            '          <key>source</key><string></string>\n'
+            '        </dict>\n'
+            '        <key>BundleIdentifier</key><string>com.apple.RunShellScript</string>\n'
+            '        <key>Class Name</key><string>RunShellScriptAction</string>\n'
+            '        <key>UUID</key><string>7A1E6B24-8E6A-47F2-9D1C-4C129D3B82A4</string>\n'
+            '      </dict>\n'
+            '    </dict>\n'
+            '  </array>\n'
+            '  <key>workflowMetaData</key>\n'
+            '  <dict>\n'
+            '    <key>applicationBundleIDsByPath</key><dict/>\n'
+            '    <key>serviceApplicationGroupName</key><string>Finder</string>\n'
+            '    <key>serviceInputTypeIdentifier</key><string>com.apple.Automator.fileSystemObject</string>\n'
+            '    <key>workflowTypeIdentifier</key><string>com.apple.Automator.servicesMenu</string>\n'
+            '  </dict>\n'
+            '</dict>\n'
+            '</plist>\n',
+          );
+          await Process.run('/System/Library/CoreServices/pbs', ['-update']);
+        } else if (await bundleDir.exists()) {
+          await bundleDir.delete(recursive: true);
+          await Process.run('/System/Library/CoreServices/pbs', ['-update']);
+        }
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
     if (Platform.isLinux) {
       final home = Platform.environment['HOME'];
       if (home == null || home.isEmpty) return false;

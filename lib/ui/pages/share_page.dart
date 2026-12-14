@@ -18,7 +18,7 @@ import '../widgets/transfer_request_dialog.dart';
 import 'history_page.dart';
 import 'settings_page.dart';
 
-enum _TopMenuAction { history, qr, diagnostics, refresh }
+enum _TopMenuAction { history, qr, directWifi, diagnostics, refresh }
 
 enum _SelectSource { files, folder, text, clipboard, wifi, qr }
 
@@ -198,6 +198,8 @@ class _SharePageState extends State<SharePage> {
         _openHistory();
       case _TopMenuAction.qr:
         _openQrDialog();
+      case _TopMenuAction.directWifi:
+        showDirectHotspotDialog(context, widget.controller);
       case _TopMenuAction.diagnostics:
         showDiagnosticsDialog(context, widget.controller);
       case _TopMenuAction.refresh:
@@ -381,6 +383,17 @@ class _SharePageState extends State<SharePage> {
                                   size: 18, color: menuCs.onSurfaceVariant),
                               const SizedBox(width: 12),
                               Text(tr.qrCode),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: _TopMenuAction.directWifi,
+                          child: Row(
+                            children: [
+                              Icon(Icons.wifi_tethering_rounded,
+                                  size: 18, color: menuCs.onSurfaceVariant),
+                              const SizedBox(width: 12),
+                              Text(tr.directWifiTitle),
                             ],
                           ),
                         ),

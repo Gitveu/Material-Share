@@ -76,6 +76,8 @@ impl AppStorage {
             locale_mode: "system".into(),
             auto_copy_received_text: true,
             auto_open_received_urls: false,
+            organize_by_device: false,
+            play_sounds: true,
         })
     }
 

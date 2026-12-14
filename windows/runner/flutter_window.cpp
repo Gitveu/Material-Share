@@ -171,6 +171,19 @@ void FlutterWindow::SetupShellChannel() {
         } else if (call.method_name() == "trimMemory") {
           TrimProcessMemory();
           result->Success(flutter::EncodableValue(true));
+        } else if (call.method_name() == "playSound") {
+          bool incoming = false;
+          if (const auto* map =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = map->find(flutter::EncodableValue("incoming"));
+            if (it != map->end()) {
+              if (const auto* b = std::get_if<bool>(&it->second)) {
+                incoming = *b;
+              }
+            }
+          }
+          ::MessageBeep(incoming ? MB_ICONASTERISK : MB_OK);
+          result->Success(flutter::EncodableValue(true));
         } else if (call.method_name() == "setTaskbarProgress") {
           std::string state = "none";
           double progress = 0.0;

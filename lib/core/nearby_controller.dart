@@ -202,6 +202,9 @@ class NearbyController extends ChangeNotifier {
             if (m.status == TransferStatus.awaitingLocalConfirmation) {
               _incomingQueue.removeWhere((r) => r.target.id == t.id);
               _incomingQueue.add(PendingIncomingRequest(target: t, metadata: m));
+              if (_settings.playSounds) {
+                unawaited(DesktopShell.playSound(incoming: true));
+              }
               DesktopShell.notify(
                 title: _tr.incomingShareTitle(t.deviceName),
                 body: m.token != null
@@ -265,6 +268,9 @@ class NearbyController extends ChangeNotifier {
                     firstUrl != null &&
                     _settings.autoOpenReceivedUrls) {
                   unawaited(DesktopShell.openUrl(firstUrl));
+                }
+                if (_settings.playSounds) {
+                  unawaited(DesktopShell.playSound(incoming: false));
                 }
                 DesktopShell.notify(
                   title: _lastInfo!,

@@ -232,6 +232,40 @@ class AppStrings {
         'Сразу открывать полученные URL в браузере по умолчанию',
         'Open received URLs in your default browser immediately',
       );
+  String get organizeByDeviceTitle => _t(
+        'Сортировать входящие по устройствам',
+        'Organize received files by device',
+      );
+  String get organizeByDeviceSubtitle => _t(
+        'Сохранять файлы в подпапки с именем отправителя (например, Downloads/OnePlus 13)',
+        'Save incoming files into sender subfolders (e.g., Downloads/OnePlus 13)',
+      );
+  String get playSoundsTitle => _t('Звуковые уведомления', 'Sound notifications');
+  String get playSoundsSubtitle => _t(
+        'Воспроизводить системный звук при входящем запросе и завершении передачи',
+        'Play a system sound on incoming requests and completed transfers',
+      );
+  String get macosContextMenuTitle =>
+      _t('Быстрое действие в Finder', 'Finder Quick Action');
+  String get macosContextMenuSubtitle => _t(
+        'Добавляет «Send with Material Share» в меню ПКМ → Быстрые действия в Finder',
+        'Adds "Send with Material Share" to Finder right-click → Quick Actions',
+      );
+  String get directWifiTitle =>
+      _t('Прямой Wi-Fi (без роутера)', 'Direct Wi-Fi (no router)');
+  String get directWifiSubtitle => _t(
+        'Создаёт локальную точку доступа Wi-Fi на этом ПК. Отсканируйте QR-код камерой телефона — Quick Share сразу найдёт ПК напрямую.',
+        'Creates a local Wi-Fi hotspot on this PC. Scan the QR code with your phone camera so Quick Share connects directly without a router.',
+      );
+  String get directWifiStart => _t('Включить точку доступа', 'Start hotspot');
+  String get directWifiStop => _t('Остановить точку доступа', 'Stop hotspot');
+  String get directWifiStarting => _t('Запуск точки доступа…', 'Starting hotspot…');
+  String get directWifiActiveHint => _t(
+        'Точка доступа активна. Подключите телефон по QR-коду выше — затем отправляйте файлы через Quick Share как обычно.',
+        'Hotspot active. Connect your phone using the QR code above, then share via Quick Share as usual.',
+      );
+  String get directWifiSsidLabel => _t('Сеть Wi-Fi', 'Wi-Fi network');
+  String get directWifiPasswordLabel => _t('Пароль', 'Password');
   String get linuxContextMenuTitle => _t(
         'Пункт в файловом менеджере',
         'File manager context menu',

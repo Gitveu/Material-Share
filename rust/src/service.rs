@@ -223,6 +223,7 @@ impl NearbyService {
                                     local_device_name: st.settings.device_name.clone(),
                                     local_visibility: st.settings.visibility,
                                     save_dir: PathBuf::from(&st.settings.custom_save_path),
+                                    organize_by_device: st.settings.organize_by_device,
                                     auto_accept_self_share: st.settings.auto_accept_self_share,
                                     private_certs: st.certs.private_certs.clone(),
                                     public_certs: st.certs.public_certs.clone(),

@@ -493,6 +493,8 @@ class AppSettings {
     this.localeMode = 'system',
     this.autoCopyReceivedText = true,
     this.autoOpenReceivedUrls = false,
+    this.organizeByDevice = false,
+    this.playSounds = true,
   });
 
   final String deviceName;
@@ -515,6 +517,8 @@ class AppSettings {
   final String localeMode;
   final bool autoCopyReceivedText;
   final bool autoOpenReceivedUrls;
+  final bool organizeByDevice;
+  final bool playSounds;
 
   AppSettings copyWith({
     String? deviceName,
@@ -538,6 +542,8 @@ class AppSettings {
     String? localeMode,
     bool? autoCopyReceivedText,
     bool? autoOpenReceivedUrls,
+    bool? organizeByDevice,
+    bool? playSounds,
   }) =>
       AppSettings(
         deviceName: deviceName ?? this.deviceName,
@@ -565,6 +571,8 @@ class AppSettings {
             autoCopyReceivedText ?? this.autoCopyReceivedText,
         autoOpenReceivedUrls:
             autoOpenReceivedUrls ?? this.autoOpenReceivedUrls,
+        organizeByDevice: organizeByDevice ?? this.organizeByDevice,
+        playSounds: playSounds ?? this.playSounds,
       );
 
   Map<String, dynamic> toJson() => {
@@ -588,6 +596,8 @@ class AppSettings {
         'locale_mode': localeMode,
         'auto_copy_received_text': autoCopyReceivedText,
         'auto_open_received_urls': autoOpenReceivedUrls,
+        'organize_by_device': organizeByDevice,
+        'play_sounds': playSounds,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> j) => AppSettings(
@@ -616,6 +626,8 @@ class AppSettings {
         localeMode: j['locale_mode'] as String? ?? 'system',
         autoCopyReceivedText: j['auto_copy_received_text'] as bool? ?? true,
         autoOpenReceivedUrls: j['auto_open_received_urls'] as bool? ?? false,
+        organizeByDevice: j['organize_by_device'] as bool? ?? false,
+        playSounds: j['play_sounds'] as bool? ?? true,
       );
 
   factory AppSettings.defaults() => const AppSettings(
@@ -636,6 +648,8 @@ class AppSettings {
         localeMode: 'system',
         autoCopyReceivedText: true,
         autoOpenReceivedUrls: false,
+        organizeByDevice: false,
+        playSounds: true,
       );
 }
 

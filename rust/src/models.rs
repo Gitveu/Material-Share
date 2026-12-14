@@ -386,6 +386,10 @@ pub struct AppSettings {
     pub auto_copy_received_text: bool,
     #[serde(default)]
     pub auto_open_received_urls: bool,
+    #[serde(default)]
+    pub organize_by_device: bool,
+    #[serde(default = "default_true")]
+    pub play_sounds: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

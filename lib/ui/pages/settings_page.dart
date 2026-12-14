@@ -445,6 +445,34 @@ class _SettingsPageState extends State<SettingsPage> {
                                   ),
                                 ),
                                 _CleanSettingsTile(
+                                  title: tr.organizeByDeviceTitle,
+                                  subtitle: tr.organizeByDeviceSubtitle,
+                                  trailing: Switch(
+                                    value: s.organizeByDevice,
+                                    onChanged: (v) => ctrl.updateSettings(
+                                      s.copyWith(organizeByDevice: v),
+                                    ),
+                                  ),
+                                  onTap: () => ctrl.updateSettings(
+                                    s.copyWith(
+                                      organizeByDevice: !s.organizeByDevice,
+                                    ),
+                                  ),
+                                ),
+                                _CleanSettingsTile(
+                                  title: tr.playSoundsTitle,
+                                  subtitle: tr.playSoundsSubtitle,
+                                  trailing: Switch(
+                                    value: s.playSounds,
+                                    onChanged: (v) => ctrl.updateSettings(
+                                      s.copyWith(playSounds: v),
+                                    ),
+                                  ),
+                                  onTap: () => ctrl.updateSettings(
+                                    s.copyWith(playSounds: !s.playSounds),
+                                  ),
+                                ),
+                                _CleanSettingsTile(
                                   title: tr.minimizeToTrayTitle,
                                   subtitle: tr.minimizeToTraySubtitle,
                                   trailing: Switch(
@@ -464,14 +492,18 @@ class _SettingsPageState extends State<SettingsPage> {
                                   _CleanSettingsTile(
                                     title: Platform.isWindows
                                         ? tr.contextMenuTitle
-                                        : tr.linuxContextMenuTitle,
+                                        : (Platform.isMacOS
+                                            ? tr.macosContextMenuTitle
+                                            : tr.linuxContextMenuTitle),
                                     subtitle: Platform.isWindows
                                         ? tr.contextMenuSubtitle
-                                        : tr.linuxContextMenuSubtitle(
-                                            DesktopShell
-                                                    .detectLinuxDesktopEnvironment()
-                                                .displayName,
-                                          ),
+                                        : (Platform.isMacOS
+                                            ? tr.macosContextMenuSubtitle
+                                            : tr.linuxContextMenuSubtitle(
+                                                DesktopShell
+                                                        .detectLinuxDesktopEnvironment()
+                                                    .displayName,
+                                              )),
                                     trailing: Switch(
                                       value: _contextMenuEnabled,
                                       onChanged: _toggleContextMenu,
