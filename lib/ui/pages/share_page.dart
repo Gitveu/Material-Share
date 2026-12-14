@@ -39,6 +39,7 @@ class SharePage extends StatefulWidget {
 
 class _SharePageState extends State<SharePage> {
   bool _dragging = false;
+  bool _showStagedList = false;
 
   void _openSettings() {
     Navigator.of(context).push(
@@ -679,8 +680,6 @@ class _SharePageState extends State<SharePage> {
   }
 
   Widget _buildActiveWorkspace(BuildContext context, NearbyController ctrl) {
-    final cs = Theme.of(context).colorScheme;
-
     // Receive-only state (incoming transfer active without staged outgoing items)
     if (!ctrl.hasStagedPayload && ctrl.activeTransfers.isNotEmpty) {
       return Center(
@@ -700,58 +699,26 @@ class _SharePageState extends State<SharePage> {
       );
     }
 
-    return LayoutBuilder(
+    return Center(
       key: const ValueKey('send_workspace'),
-      builder: (context, constraints) {
-        final wide = constraints.maxWidth >= 720;
-        if (wide) {
-          return Padding(
-            padding: const EdgeInsets.all(20),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  flex: 4,
-                  child: _buildStagedColumn(context, ctrl),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: VerticalDivider(
-                    width: 1,
-                    thickness: 1,
-                    color: cs.outlineVariant.withValues(alpha: 0.4),
-                  ),
-                ),
-                Expanded(
-                  flex: 6,
-                  child: _buildTargetsAndTransfersColumn(context, ctrl),
-                ),
-              ],
-            ),
-          );
-        }
-
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 740),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _buildStagedSectionCompact(context, ctrl),
+              _buildQuickSharePreviewHeader(context, ctrl),
               const SizedBox(height: 16),
-              Divider(
-                height: 1,
-                color: cs.outlineVariant.withValues(alpha: 0.4),
+              Expanded(
+                child: _buildQuickShareDevicesCard(context, ctrl),
               ),
               const SizedBox(height: 16),
-              if (ctrl.activeTransfers.isNotEmpty) ...[
-                _buildActiveTransfersSection(context, ctrl),
-                const SizedBox(height: 16),
-              ],
-              _buildNearbyDevicesSection(context, ctrl),
+              _buildQuickShareBottomActions(context, ctrl),
             ],
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 
@@ -996,55 +963,265 @@ class _SharePageState extends State<SharePage> {
     );
   }
 
-  Widget _buildStagedColumn(BuildContext context, NearbyController ctrl) {
+  int _stagedTotalCount(NearbyController ctrl) {
+    var count = ctrl.stagedFiles.length;
+    if (ctrl.stagedTextBody != null) count++;
+    if (ctrl.stagedWifiSsid != null) count++;
+    return count;
+  }
+
+  String _stagedPrimaryTitle(AppStrings tr, NearbyController ctrl) {
+    final totalCount = _stagedTotalCount(ctrl);
+    if (totalCount == 1) {
+      if (ctrl.stagedFiles.length == 1) {
+        return p.basename(ctrl.stagedFiles.first);
+      }
+      if (ctrl.stagedTextBody != null) {
+        return ctrl.stagedTextTitle ??
+            (ctrl.stagedTextType == TextType.url
+                ? tr.linkLabel
+                : tr.textLabel);
+      }
+      if (ctrl.stagedWifiSsid != null) {
+        return 'Wi-Fi: ${ctrl.stagedWifiSsid}';
+      }
+    }
+    if (ctrl.stagedFiles.isNotEmpty &&
+        ctrl.stagedTextBody == null &&
+        ctrl.stagedWifiSsid == null) {
+      final allImages = ctrl.stagedFiles.every(
+        (path) => _imageExtensions.contains(p.extension(path).toLowerCase()),
+      );
+      if (allImages) {
+        return tr.isRu
+            ? '${ctrl.stagedFiles.length} изображений'
+            : '${ctrl.stagedFiles.length} images';
+      }
+    }
+    return tr.attachmentsCount(totalCount);
+  }
+
+  Widget _buildQuickShareHeroThumbnail(
+    BuildContext context,
+    NearbyController ctrl,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    final totalCount = _stagedTotalCount(ctrl);
+    final extraCount = totalCount - 1;
+
+    String? firstImagePath;
+    for (final path in ctrl.stagedFiles) {
+      final ext = p.extension(path).toLowerCase();
+      if (_imageExtensions.contains(ext)) {
+        try {
+          if (FileStat.statSync(path).type == FileSystemEntityType.file) {
+            firstImagePath = path;
+            break;
+          }
+        } catch (_) {}
+      }
+    }
+
+    Widget box;
+    if (firstImagePath != null) {
+      box = ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: Image.file(
+          File(firstImagePath),
+          width: 64,
+          height: 64,
+          cacheWidth: 192,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => Container(
+            width: 64,
+            height: 64,
+            color: cs.primaryContainer,
+            child: Icon(
+              Icons.image_outlined,
+              size: 28,
+              color: cs.onPrimaryContainer,
+            ),
+          ),
+        ),
+      );
+    } else if (ctrl.stagedFiles.isNotEmpty) {
+      var isDir = false;
+      try {
+        isDir = FileStat.statSync(ctrl.stagedFiles.first).type ==
+            FileSystemEntityType.directory;
+      } catch (_) {}
+      box = Container(
+        width: 64,
+        height: 64,
+        decoration: BoxDecoration(
+          color: isDir ? cs.secondaryContainer : cs.primaryContainer,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Icon(
+          isDir ? Icons.folder_outlined : Icons.insert_drive_file_outlined,
+          size: 28,
+          color: isDir ? cs.onSecondaryContainer : cs.onPrimaryContainer,
+        ),
+      );
+    } else if (ctrl.stagedWifiSsid != null) {
+      box = Container(
+        width: 64,
+        height: 64,
+        decoration: BoxDecoration(
+          color: cs.primaryContainer,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Icon(
+          Icons.wifi_rounded,
+          size: 28,
+          color: cs.onPrimaryContainer,
+        ),
+      );
+    } else {
+      box = Container(
+        width: 64,
+        height: 64,
+        decoration: BoxDecoration(
+          color: cs.primaryContainer,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Icon(
+          ctrl.stagedTextType == TextType.url
+              ? Icons.link_rounded
+              : Icons.notes_rounded,
+          size: 28,
+          color: cs.onPrimaryContainer,
+        ),
+      );
+    }
+
+    if (extraCount <= 0) return box;
+
+    return SizedBox(
+      width: 64,
+      height: 64,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          box,
+          Positioned(
+            right: -4,
+            bottom: -4,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: cs.primary,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: cs.surface, width: 2),
+              ),
+              child: Text(
+                '+$extraCount',
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: cs.onPrimary,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQuickSharePreviewHeader(
+    BuildContext context,
+    NearbyController ctrl,
+  ) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tr = AppStrings.of(context);
+    final totalCount = _stagedTotalCount(ctrl);
+    final title = _stagedPrimaryTitle(tr, ctrl);
     final summary = _stagedSummaryLabel(ctrl);
+    final showExpandToggle = totalCount > 1;
+    final listExpanded = showExpandToggle && _showStagedList;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
+            _buildQuickShareHeroThumbnail(context, ctrl),
+            const SizedBox(width: 16),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    tr.stagingTitle,
+                    title,
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                     ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  if (summary.isNotEmpty)
-                    Text(
-                      summary,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: cs.onSurfaceVariant,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      if (summary.isNotEmpty)
+                        Flexible(
+                          child: Text(
+                            summary,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: cs.onSurfaceVariant,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      if (showExpandToggle) ...[
+                        const SizedBox(width: 8),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () => setState(
+                            () => _showStagedList = !_showStagedList,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  listExpanded
+                                      ? (tr.isRu ? 'Скрыть' : 'Hide')
+                                      : (tr.isRu ? 'Список' : 'Details'),
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: cs.primary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Icon(
+                                  listExpanded
+                                      ? Icons.keyboard_arrow_up_rounded
+                                      : Icons.keyboard_arrow_down_rounded,
+                                  size: 16,
+                                  color: cs.primary,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ],
               ),
             ),
-            TextButton(
-              onPressed: ctrl.clearAllStaged,
-              child: Text(tr.clearSelection),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Expanded(
-          child: SingleChildScrollView(
-            child: _buildStagedItemsList(context, ctrl),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
+            const SizedBox(width: 12),
             PopupMenuButton<_SelectSource>(
               tooltip: tr.selectFiles,
               onSelected: _handleSelectSource,
@@ -1052,7 +1229,7 @@ class _SharePageState extends State<SharePage> {
               child: Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
-                  vertical: 9,
+                  vertical: 8,
                 ),
                 decoration: BoxDecoration(
                   color: cs.surfaceContainerHigh,
@@ -1073,65 +1250,211 @@ class _SharePageState extends State<SharePage> {
                 ),
               ),
             ),
-            OutlinedButton.icon(
-              onPressed: _openQrDialog,
-              icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-              label: Text(tr.qrCode),
+            const SizedBox(width: 4),
+            TextButton(
+              onPressed: () {
+                setState(() => _showStagedList = false);
+                ctrl.clearAllStaged();
+              },
+              child: Text(tr.clearSelection),
             ),
           ],
         ),
+        if (listExpanded) ...[
+          const SizedBox(height: 12),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 168),
+            child: SingleChildScrollView(
+              child: _buildStagedItemsList(context, ctrl),
+            ),
+          ),
+        ],
       ],
     );
   }
 
-  Widget _buildStagedSectionCompact(
+  Widget _buildQuickShareDevicesCard(
     BuildContext context,
     NearbyController ctrl,
   ) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tr = AppStrings.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Text(
-              tr.stagingTitle,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w600,
+    final targets = ctrl.discoveredTargets;
+    final extraTransfers = ctrl.activeTransfers.entries.where((entry) {
+      final hasAvatar = targets.any((t) => t.id == entry.key);
+      final meta = entry.value;
+      final target = ctrl.transferTarget(entry.key);
+      final showPin = meta.token != null &&
+          meta.token!.isNotEmpty &&
+          !(target?.forSelfShare ?? false) &&
+          !meta.isSelfShare;
+      return !hasAvatar || showPin || (target?.isIncoming ?? false);
+    }).toList();
+
+    return Container(
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHigh.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: cs.outlineVariant.withValues(alpha: 0.25),
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(24, 18, 24, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const SizedBox(width: 84),
+              Expanded(
+                child: Text(
+                  tr.isRu
+                      ? 'Нажмите на устройство для отправки'
+                      : 'Click the device you want to send files to',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-            ),
-            const Spacer(),
-            PopupMenuButton<_SelectSource>(
-              tooltip: tr.selectFiles,
-              onSelected: _handleSelectSource,
-              itemBuilder: _buildSelectMenuItems,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              SizedBox(
+                width: 84,
                 child: Row(
-                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    Icon(Icons.add_rounded, size: 18, color: cs.primary),
-                    const SizedBox(width: 4),
-                    Text(
-                      tr.isRu ? 'Добавить' : 'Add',
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: cs.primary,
+                    const ShapeLoadingIndicator(size: 14),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        tr.isRu ? 'Поиск' : 'Scanning',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ],
                 ),
               ),
-            ),
-            TextButton(
-              onPressed: ctrl.clearAllStaged,
-              child: Text(tr.clearSelection),
-            ),
-          ],
+            ],
+          ),
+          const SizedBox(height: 16),
+          Expanded(
+            child: targets.isEmpty && extraTransfers.isEmpty
+                ? Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 360),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const ShapeLoadingIndicator(size: 40),
+                          const SizedBox(height: 16),
+                          Text(
+                            tr.searchingDevices,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            tr.noDevicesHint,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (targets.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Wrap(
+                              alignment: WrapAlignment.center,
+                              spacing: 24,
+                              runSpacing: 20,
+                              children: [
+                                for (final target in targets)
+                                  _QuickShareTargetAvatar(
+                                    target: target,
+                                    canSend: ctrl.hasStagedPayload,
+                                    activeMeta: ctrl.activeTransfers[target.id],
+                                    onTap: () {
+                                      if (ctrl.activeTransfers
+                                          .containsKey(target.id)) {
+                                        ctrl.cancelTransfer(target.id);
+                                      } else {
+                                        ctrl.sendToTarget(target.id);
+                                      }
+                                    },
+                                  ),
+                              ],
+                            ),
+                          ),
+                        if (extraTransfers.isNotEmpty) ...[
+                          if (targets.isNotEmpty) const SizedBox(height: 16),
+                          ExpressiveGroup(
+                            outerCorner: 16,
+                            innerCorner: 4,
+                            spacing: 2,
+                            children: [
+                              for (final entry in extraTransfers)
+                                _ActiveTransferTile(
+                                  target: ctrl.transferTarget(entry.key),
+                                  meta: entry.value,
+                                  onCancel: () =>
+                                      ctrl.cancelTransfer(entry.key),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQuickShareBottomActions(
+    BuildContext context,
+    NearbyController ctrl,
+  ) {
+    final tr = AppStrings.of(context);
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 12,
+      runSpacing: 8,
+      children: [
+        FilledButton.tonalIcon(
+          onPressed: _openQrDialog,
+          style: FilledButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            shape: const StadiumBorder(),
+          ),
+          icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+          label: Text(tr.qrCode),
         ),
-        const SizedBox(height: 8),
-        _buildStagedItemsList(context, ctrl),
+        OutlinedButton.icon(
+          onPressed: () => showDirectHotspotDialog(context, ctrl),
+          style: OutlinedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            shape: const StadiumBorder(),
+          ),
+          icon: const Icon(Icons.wifi_tethering_rounded, size: 18),
+          label: Text(tr.directWifiTitle),
+        ),
       ],
     );
   }
@@ -1324,24 +1647,6 @@ class _SharePageState extends State<SharePage> {
     );
   }
 
-  Widget _buildTargetsAndTransfersColumn(
-    BuildContext context,
-    NearbyController ctrl,
-  ) {
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (ctrl.activeTransfers.isNotEmpty) ...[
-            _buildActiveTransfersSection(context, ctrl),
-            const SizedBox(height: 18),
-          ],
-          _buildNearbyDevicesSection(context, ctrl),
-        ],
-      ),
-    );
-  }
-
   Widget _buildActiveTransfersSection(
     BuildContext context,
     NearbyController ctrl,
@@ -1371,85 +1676,6 @@ class _SharePageState extends State<SharePage> {
               ),
           ],
         ),
-      ],
-    );
-  }
-
-  Widget _buildNearbyDevicesSection(
-    BuildContext context,
-    NearbyController ctrl,
-  ) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final tr = AppStrings.of(context);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Text(
-              tr.nearbyDevices,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const Spacer(),
-            const ShapeLoadingIndicator(size: 16),
-            const SizedBox(width: 8),
-            Text(
-              tr.isRu ? 'Поиск…' : 'Scanning…',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: cs.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        if (ctrl.discoveredTargets.isEmpty)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 36),
-            decoration: BoxDecoration(
-              color: cs.surfaceContainerHigh.withValues(alpha: 0.55),
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: Column(
-              children: [
-                const ShapeLoadingIndicator(size: 38),
-                const SizedBox(height: 14),
-                Text(
-                  tr.searchingDevices,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  tr.noDevicesHint,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-              ],
-            ),
-          )
-        else
-          ExpressiveGroup(
-            outerCorner: 16,
-            innerCorner: 4,
-            spacing: 2,
-            children: [
-              for (final target in ctrl.discoveredTargets)
-                _DiscoveredTargetTile(
-                  target: target,
-                  canSend: ctrl.hasStagedPayload,
-                  activeMeta: ctrl.activeTransfers[target.id],
-                  onTap: () => ctrl.sendToTarget(target.id),
-                ),
-            ],
-          ),
       ],
     );
   }
@@ -1684,8 +1910,8 @@ class _DashedRoundedRectPainter extends CustomPainter {
       old.gapLength != gapLength;
 }
 
-class _DiscoveredTargetTile extends StatelessWidget {
-  const _DiscoveredTargetTile({
+class _QuickShareTargetAvatar extends StatelessWidget {
+  const _QuickShareTargetAvatar({
     required this.target,
     required this.canSend,
     required this.activeMeta,
@@ -1702,64 +1928,122 @@ class _DiscoveredTargetTile extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tr = AppStrings.of(context);
+    final isTransferring = activeMeta != null;
+    final initial = target.deviceName.trim().isNotEmpty
+        ? target.deviceName.trim().characters.first.toUpperCase()
+        : '?';
 
-    final subtitleParts = <String>[
-      if (target.forSelfShare)
-        tr.yourDeviceBadge
-      else if (target.isKnown)
-        tr.knownContactBadge,
-      if (target.ipAddress != null) target.ipAddress!,
-    ];
+    String? statusText;
+    if (activeMeta != null) {
+      if (activeMeta!.status == TransferStatus.inProgress) {
+        final pct = (activeMeta!.progress.clamp(0.0, 1.0) * 100).round();
+        statusText = tr.isRu ? 'Отправка… $pct%' : 'Sending… $pct%';
+      } else {
+        statusText = tr.transferStatusLabel(activeMeta!.status);
+      }
+    } else if (target.forSelfShare) {
+      statusText = tr.yourDeviceBadge;
+    } else if (target.isKnown) {
+      statusText = tr.knownContactBadge;
+    }
 
-    return ExpressiveGroupTile(
-      color: cs.surfaceContainerHigh,
-      onTap: canSend ? onTap : null,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: target.forSelfShare ? cs.primary : cs.secondaryContainer,
-            ),
-            child: Icon(
-              iconForDeviceType(target.deviceType.name),
-              size: 20,
-              color:
-                  target.forSelfShare ? cs.onPrimary : cs.onSecondaryContainer,
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  target.deviceName,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+    return SizedBox(
+      width: 112,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: (canSend || isTransferring) ? onTap : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 72,
+                height: 72,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    if (isTransferring)
+                      SizedBox(
+                        width: 72,
+                        height: 72,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 3.5,
+                          value: activeMeta!.status == TransferStatus.inProgress
+                              ? activeMeta!.progress.clamp(0.0, 1.0)
+                              : null,
+                        ),
+                      ),
+                    Container(
+                      width: 60,
+                      height: 60,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: target.forSelfShare
+                            ? cs.primaryContainer
+                            : cs.secondaryContainer,
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        initial,
+                        style: theme.textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w500,
+                          color: target.forSelfShare
+                              ? cs.onPrimaryContainer
+                              : cs.onSecondaryContainer,
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      right: 4,
+                      bottom: 4,
+                      child: Container(
+                        width: 24,
+                        height: 24,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: cs.surface,
+                          border: Border.all(
+                            color: cs.outlineVariant.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: Icon(
+                          iconForDeviceType(target.deviceType.name),
+                          size: 14,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                target.deviceName,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: cs.onSurface,
+                ),
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              if (statusText != null) ...[
                 const SizedBox(height: 2),
                 Text(
-                  activeMeta != null
-                      ? tr.transferStatusLabel(activeMeta!.status)
-                      : subtitleParts.join(' · '),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant,
+                  statusText,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: isTransferring ? cs.primary : cs.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
-            ),
+            ],
           ),
-          FilledButton.tonalIcon(
-            onPressed: canSend ? onTap : null,
-            icon: const Icon(Icons.send_rounded, size: 16),
-            label: Text(tr.sendTo),
-          ),
-        ],
+        ),
       ),
     );
   }
