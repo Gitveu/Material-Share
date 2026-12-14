@@ -57,6 +57,8 @@ class DesktopShell {
   static final Map<int, VoidCallback> _notificationCallbacks = {};
   static int _lastTaskbarPercent = -2;
   static DateTime _lastTaskbarUpdate = DateTime.fromMillisecondsSinceEpoch(0);
+  static bool _wakeLockActive = false;
+  static Process? _wakeLockProcess;
 
   static bool _windowInitialized = false;
   static bool _trayInitialized = false;
@@ -308,6 +310,59 @@ class DesktopShell {
           mode: ProcessStartMode.detached,
         );
       } catch (_) {}
+    }
+  }
+
+  /// Prevents the computer from sleeping while at least one transfer is active:
+  /// - Windows: `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)`
+  /// - macOS: `caffeinate -i -w <pid>`
+  /// - Linux: `systemd-inhibit --what=idle:sleep ... sleep infinity`
+  static Future<void> setWakeLock(bool enabled) async {
+    if (!_isDesktop || !_windowInitialized) return;
+    if (enabled == _wakeLockActive) return;
+    _wakeLockActive = enabled;
+
+    if (Platform.isWindows) {
+      try {
+        await _windowsChannel.invokeMethod<void>('setWakeLock', {
+          'enabled': enabled,
+        });
+      } catch (_) {}
+      return;
+    }
+
+    if (!enabled) {
+      try {
+        _wakeLockProcess?.kill();
+      } catch (_) {}
+      _wakeLockProcess = null;
+      return;
+    }
+
+    if (Platform.isMacOS) {
+      try {
+        _wakeLockProcess?.kill();
+        _wakeLockProcess = await Process.start('caffeinate', [
+          '-i',
+          '-w',
+          '$pid',
+        ]);
+      } catch (_) {
+        _wakeLockProcess = null;
+      }
+    } else if (Platform.isLinux) {
+      try {
+        _wakeLockProcess?.kill();
+        _wakeLockProcess = await Process.start('systemd-inhibit', [
+          '--what=idle:sleep',
+          '--who=Material Share',
+          '--why=Active file transfer',
+          'sleep',
+          'infinity',
+        ]);
+      } catch (_) {
+        _wakeLockProcess = null;
+      }
     }
   }
 

@@ -1,23 +1,170 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:kequi/kequi.dart';
+import 'package:path/path.dart' as p;
 
 import '../../core/app_strings.dart';
 import '../../core/desktop_shell.dart';
 import '../../core/models.dart';
 import '../../core/nearby_controller.dart';
 
-class HistoryPage extends StatelessWidget {
+enum _HistoryFilter { all, incoming, outgoing, files, text }
+
+class HistoryPage extends StatefulWidget {
   const HistoryPage({super.key, required this.controller});
 
   final NearbyController controller;
 
   @override
+  State<HistoryPage> createState() => _HistoryPageState();
+}
+
+class _HistoryPageState extends State<HistoryPage> {
+  final TextEditingController _searchController = TextEditingController();
+  String _query = '';
+  _HistoryFilter _filter = _HistoryFilter.all;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  List<TransferHistoryItem> _applyFilters(List<TransferHistoryItem> items) {
+    final q = _query.trim().toLowerCase();
+    return items.where((item) {
+      final matchesFilter = switch (_filter) {
+        _HistoryFilter.all => true,
+        _HistoryFilter.incoming => item.isIncoming,
+        _HistoryFilter.outgoing => !item.isIncoming,
+        _HistoryFilter.files => item.attachments.any((a) => a.kind == 'file'),
+        _HistoryFilter.text => item.attachments.any(
+            (a) => a.kind == 'text' || a.kind == 'wifi_credentials',
+          ),
+      };
+      if (!matchesFilter) return false;
+      if (q.isEmpty) return true;
+
+      if (item.peerName.toLowerCase().contains(q)) return true;
+      for (final att in item.attachments) {
+        if (att.displayName.toLowerCase().contains(q)) return true;
+        if (att.textBody != null && att.textBody!.toLowerCase().contains(q)) {
+          return true;
+        }
+        if (att.ssid != null && att.ssid!.toLowerCase().contains(q)) {
+          return true;
+        }
+      }
+      return false;
+    }).toList();
+  }
+
+  List<String> _resolveExistingFilePaths(TransferHistoryItem item) {
+    final paths = <String>[];
+    for (final att in item.attachments) {
+      if (att.kind != 'file') continue;
+      final candidates = <String>[
+        if (att.filePath != null && att.filePath!.isNotEmpty) att.filePath!,
+        if (item.destinationDirectory != null &&
+            item.destinationDirectory!.isNotEmpty &&
+            att.displayName.isNotEmpty)
+          p.join(item.destinationDirectory!, att.displayName),
+      ];
+      for (final candidate in candidates) {
+        try {
+          final type = FileStat.statSync(candidate).type;
+          if (type == FileSystemEntityType.file ||
+              type == FileSystemEntityType.directory) {
+            if (!paths.contains(candidate)) {
+              paths.add(candidate);
+            }
+            break;
+          }
+        } catch (_) {}
+      }
+    }
+    return paths;
+  }
+
+  bool _canResend(TransferHistoryItem item) {
+    if (item.attachments.isEmpty) return false;
+    final hasText = item.attachments.any(
+      (a) => a.kind == 'text' && (a.textBody?.isNotEmpty ?? false),
+    );
+    final hasWifi = item.attachments.any(
+      (a) => a.kind == 'wifi_credentials' && (a.ssid?.isNotEmpty ?? false),
+    );
+    final hasFiles = item.attachments.any((a) => a.kind == 'file');
+    return hasText || hasWifi || hasFiles;
+  }
+
+  void _resendItem(TransferHistoryItem item) {
+    final tr = AppStrings.of(context);
+    final ctrl = widget.controller;
+
+    final filePaths = _resolveExistingFilePaths(item);
+    final firstText = item.attachments
+        .where((a) => a.kind == 'text' && (a.textBody?.isNotEmpty ?? false))
+        .firstOrNull;
+    final firstWifi = item.attachments
+        .where((a) =>
+            a.kind == 'wifi_credentials' && (a.ssid?.isNotEmpty ?? false))
+        .firstOrNull;
+
+    if (filePaths.isEmpty && firstText == null && firstWifi == null) {
+      LiquidToast.show(
+        LiquidToast(
+          icon: Icons.error_outline_rounded,
+          message: Text(
+            tr.isRu
+                ? 'Исходные файлы больше не найдены на диске'
+                : 'Original files are no longer available on disk',
+          ),
+        ),
+      );
+      return;
+    }
+
+    ctrl.clearAllStaged();
+    if (filePaths.isNotEmpty) {
+      ctrl.addFiles(filePaths);
+    }
+    if (firstText != null) {
+      ctrl.setStagedText(
+        title: firstText.displayName,
+        body: firstText.textBody!,
+        type: firstText.textType ?? TextType.text,
+      );
+    }
+    if (firstWifi != null) {
+      ctrl.setStagedWifi(
+        ssid: firstWifi.ssid!,
+        password: firstWifi.password,
+        security: firstWifi.securityType ?? WifiSecurityType.psk,
+        hidden: firstWifi.hiddenSsid,
+      );
+    }
+
+    Navigator.of(context).pop();
+  }
+
+  String _filterLabel(AppStrings tr, _HistoryFilter filter) => switch (filter) {
+        _HistoryFilter.all => tr.isRu ? 'Все' : 'All',
+        _HistoryFilter.incoming => tr.isRu ? 'Входящие' : 'Incoming',
+        _HistoryFilter.outgoing => tr.isRu ? 'Исходящие' : 'Outgoing',
+        _HistoryFilter.files => tr.isRu ? 'Файлы' : 'Files',
+        _HistoryFilter.text => tr.isRu ? 'Текст' : 'Text',
+      };
+
+  @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: controller,
+      listenable: widget.controller,
       builder: (context, _) {
-        final items = controller.history;
+        final allItems = widget.controller.history;
+        final items = _applyFilters(allItems);
         final theme = Theme.of(context);
         final cs = theme.colorScheme;
         final tr = AppStrings.of(context);
@@ -43,9 +190,9 @@ class HistoryPage extends StatelessWidget {
               ),
             ),
             actions: [
-              if (items.isNotEmpty)
+              if (allItems.isNotEmpty)
                 TextButton.icon(
-                  onPressed: controller.clearHistory,
+                  onPressed: widget.controller.clearHistory,
                   icon: const Icon(Icons.delete_outline_rounded, size: 18),
                   label: Text(tr.clear),
                 ),
@@ -57,7 +204,7 @@ class HistoryPage extends StatelessWidget {
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 640),
-                child: items.isEmpty
+                child: allItems.isEmpty
                     ? Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 24,
@@ -92,12 +239,106 @@ class HistoryPage extends StatelessWidget {
                           ],
                         ),
                       )
-                    : ExpressiveGroup(
-                        outerCorner: 18,
-                        innerCorner: 4,
-                        spacing: 2,
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          for (final item in items) _HistoryTile(item: item),
+                          TextField(
+                            controller: _searchController,
+                            onChanged: (v) => setState(() => _query = v),
+                            decoration: InputDecoration(
+                              hintText: tr.isRu
+                                  ? 'Поиск по файлу, тексту или устройству'
+                                  : 'Search by file, text, or device',
+                              prefixIcon: const Icon(
+                                Icons.search_rounded,
+                                size: 20,
+                              ),
+                              suffixIcon: _query.isNotEmpty
+                                  ? IconButton(
+                                      tooltip: tr.clear,
+                                      icon: const Icon(
+                                        Icons.close_rounded,
+                                        size: 18,
+                                      ),
+                                      onPressed: () {
+                                        _searchController.clear();
+                                        setState(() => _query = '');
+                                      },
+                                    )
+                                  : null,
+                              filled: true,
+                              fillColor: cs.surfaceContainerHigh,
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 12,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(999),
+                                borderSide: BorderSide.none,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final f in _HistoryFilter.values)
+                                FilterChip(
+                                  selected: _filter == f,
+                                  showCheckmark: false,
+                                  label: Text(_filterLabel(tr, f)),
+                                  onSelected: (_) =>
+                                      setState(() => _filter = f),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          if (items.isEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 24,
+                                vertical: 36,
+                              ),
+                              decoration: BoxDecoration(
+                                color: cs.surfaceContainer,
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Column(
+                                children: [
+                                  Icon(
+                                    Icons.search_off_rounded,
+                                    size: 36,
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    tr.isRu
+                                        ? 'Ничего не найдено'
+                                        : 'No matching transfers',
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          else
+                            ExpressiveGroup(
+                              outerCorner: 18,
+                              innerCorner: 4,
+                              spacing: 2,
+                              children: [
+                                for (final item in items)
+                                  _HistoryTile(
+                                    item: item,
+                                    onResend: _canResend(item)
+                                        ? () => _resendItem(item)
+                                        : null,
+                                  ),
+                              ],
+                            ),
                         ],
                       ),
               ),
@@ -110,9 +351,10 @@ class HistoryPage extends StatelessWidget {
 }
 
 class _HistoryTile extends StatelessWidget {
-  const _HistoryTile({required this.item});
+  const _HistoryTile({required this.item, this.onResend});
 
   final TransferHistoryItem item;
+  final VoidCallback? onResend;
 
   @override
   Widget build(BuildContext context) {
@@ -131,6 +373,10 @@ class _HistoryTile extends StatelessWidget {
     final firstWifi = item.attachments
         .where((a) => a.kind == 'wifi_credentials')
         .firstOrNull;
+    final fileNames = item.attachments
+        .where((a) => a.kind == 'file' && a.displayName.isNotEmpty)
+        .map((a) => a.displayName)
+        .toList();
 
     return ExpressiveGroupTile(
       color: cs.surfaceContainer,
@@ -176,6 +422,18 @@ class _HistoryTile extends StatelessWidget {
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
+                if (fileNames.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      fileNames.join(', '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.onSurface,
+                      ),
+                    ),
+                  ),
                 if (firstText != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
@@ -204,6 +462,12 @@ class _HistoryTile extends StatelessWidget {
               ],
             ),
           ),
+          if (onResend != null)
+            IconButton(
+              tooltip: tr.isRu ? 'Отправить снова' : 'Send again',
+              icon: const Icon(Icons.replay_rounded, size: 18),
+              onPressed: onResend,
+            ),
           if (firstText != null)
             IconButton(
               tooltip: tr.copyTextTooltip,

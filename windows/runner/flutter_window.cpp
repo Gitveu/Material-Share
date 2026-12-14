@@ -117,6 +117,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  ::SetThreadExecutionState(ES_CONTINUOUS);
   shell_channel_.reset();
   if (taskbar_list_ != nullptr) {
     taskbar_list_->Release();
@@ -208,6 +209,20 @@ void FlutterWindow::SetupShellChannel() {
             }
           }
           SetTaskbarProgress(state, progress);
+          result->Success(flutter::EncodableValue(true));
+        } else if (call.method_name() == "setWakeLock") {
+          bool enabled = false;
+          if (const auto* map =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = map->find(flutter::EncodableValue("enabled"));
+            if (it != map->end()) {
+              if (const auto* b = std::get_if<bool>(&it->second)) {
+                enabled = *b;
+              }
+            }
+          }
+          ::SetThreadExecutionState(
+              enabled ? (ES_CONTINUOUS | ES_SYSTEM_REQUIRED) : ES_CONTINUOUS);
           result->Success(flutter::EncodableValue(true));
         } else {
           result->NotImplemented();

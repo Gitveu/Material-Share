@@ -345,6 +345,7 @@ class NearbyController extends ChangeNotifier {
   }
 
   void _syncTaskbarProgress() {
+    unawaited(DesktopShell.setWakeLock(_activeTransfers.isNotEmpty));
     if (_activeTransfers.isEmpty) {
       unawaited(DesktopShell.setTaskbarProgress(progress: null));
       return;
@@ -650,6 +651,7 @@ class NearbyController extends ChangeNotifier {
   void dispose() {
     _pollTimer?.cancel();
     _countdownTimer?.cancel();
+    unawaited(DesktopShell.setWakeLock(false));
     try {
       _backend.close();
     } catch (_) {}

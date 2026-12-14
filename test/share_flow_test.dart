@@ -218,6 +218,47 @@ void main() {
       controller.dispose();
     });
 
+    testWidgets('HistoryPage filters, searches, and resends text', (tester) async {
+      final backend = _HistoryMockBackend();
+      final controller = NearbyController(backend: backend);
+      await controller.start();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          home: HistoryPage(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Filter by Outgoing
+      await tester.tap(find.text('Outgoing'));
+      await tester.pumpAndSettle();
+      expect(find.text('To: MacBook'), findsOneWidget);
+      expect(find.text('From: Pixel 9'), findsNothing);
+
+      // Reset to All and search by file name
+      await tester.tap(find.text('All'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'archive.zip');
+      await tester.pumpAndSettle();
+      expect(find.text('From: Pixel 9'), findsOneWidget);
+      expect(find.text('To: MacBook'), findsNothing);
+
+      // Search for MacBook text item and resend it
+      await tester.enterText(find.byType(TextField), 'MacBook');
+      await tester.pumpAndSettle();
+      expect(find.text('To: MacBook'), findsOneWidget);
+      await tester.tap(find.byTooltip('Send again'));
+      await tester.pumpAndSettle();
+      expect(
+        controller.stagedTextBody,
+        'https://github.com/Gitveu/Material-Share',
+      );
+
+      controller.dispose();
+    });
+
     test('NearbyController stages and clears files, text, and Wi-Fi cleanly', () async {
       final controller = NearbyController(backend: MockNearbyCoreBackend());
       await controller.start();
