@@ -89,7 +89,7 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   bool _canResend(TransferHistoryItem item) {
-    if (item.attachments.isEmpty) return false;
+    if (item.isIncoming || item.attachments.isEmpty) return false;
     final hasText = item.attachments.any(
       (a) => a.kind == 'text' && (a.textBody?.isNotEmpty ?? false),
     );
