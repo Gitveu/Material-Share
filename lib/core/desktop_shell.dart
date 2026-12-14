@@ -329,8 +329,16 @@ class DesktopShell {
     } catch (_) {}
   }
 
-  static String? _resolveSoundAssetPath(bool incoming) {
+  static Future<String?> _resolveSoundAssetPath(bool incoming) async {
     final fileName = incoming ? 'incoming.wav' : 'complete.wav';
+    // 1. User override in `<appSupport>/sounds/{incoming,complete}.wav` (preserved across updates).
+    try {
+      final supportDir = await getApplicationSupportDirectory();
+      final custom = File(p.join(supportDir.path, 'sounds', fileName));
+      if (await custom.exists()) return custom.absolute.path;
+    } catch (_) {}
+
+    // 2. Bundled app assets.
     final exeDir = p.dirname(Platform.resolvedExecutable);
     final candidates = <String>[
       p.join(exeDir, 'data', 'flutter_assets', 'assets', 'sounds', fileName),
@@ -354,10 +362,10 @@ class DesktopShell {
     return null;
   }
 
-  /// Plays soft Quick Share-style chime WAV bundled in `assets/sounds/`.
+  /// Plays soft Quick Share-style chime WAV bundled in `assets/sounds/` (or user override).
   static Future<void> playSound({bool incoming = false}) async {
     if (!_isDesktop || !_windowInitialized) return;
-    final path = _resolveSoundAssetPath(incoming);
+    final path = await _resolveSoundAssetPath(incoming);
     if (path == null) return;
     try {
       if (Platform.isWindows) {
