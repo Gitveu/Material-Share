@@ -82,6 +82,7 @@ pub struct DecryptedPeerMetadata {
     pub full_name: Option<String>,
     pub icon_url: Option<String>,
     pub account_name: Option<String>,
+    pub bluetooth_mac_address: Option<[u8; 6]>,
     pub for_self_share: bool,
     pub secret_id: Vec<u8>,
 }
@@ -226,7 +227,7 @@ impl PrivateCertificate {
             device_name: Some(device_name.to_string()),
             full_name: full_name.map(str::to_string),
             icon_url: icon_url.map(str::to_string),
-            bluetooth_mac_address: None,
+            bluetooth_mac_address: crate::diagnostics::local_bluetooth_mac().map(|m| m.to_vec()),
             obfuscated_gaia_id: None,
             account_name: account_name.map(str::to_string),
             model_name: None,
@@ -447,11 +448,17 @@ impl PublicCertificate {
             &self.encrypted_metadata_bytes,
         )?;
         let meta = EncryptedMetadata::decode(plain.as_slice())?;
+        let bluetooth_mac_address = meta
+            .bluetooth_mac_address
+            .as_deref()
+            .and_then(|b| <[u8; 6]>::try_from(b).ok())
+            .filter(|m| *m != [0u8; 6]);
         Ok(Some(DecryptedPeerMetadata {
             device_name: meta.device_name.unwrap_or_else(|| "Nearby Device".into()),
             full_name: meta.full_name,
             icon_url: meta.icon_url,
             account_name: meta.account_name,
+            bluetooth_mac_address,
             for_self_share: self.for_self_share,
             secret_id: self.secret_id.clone(),
         }))

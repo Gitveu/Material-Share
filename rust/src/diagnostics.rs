@@ -4,7 +4,7 @@ use chrono::Utc;
 
 use crate::models::{AppSettings, RadioStatus, SystemHealth};
 
-pub const APP_VERSION: &str = "1.1.0";
+pub const APP_VERSION: &str = "1.1.1";
 
 const VIRTUAL_IFACE_SUBSTRINGS: &[&str] = &[
     "vmware",
@@ -181,33 +181,145 @@ pub fn detect_linux_desktop_environment() -> Option<String> {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct BluetoothAdapterInfo {
+    pub present: bool,
+    pub enabled: bool,
+    pub extended_advertising: bool,
+    pub mac_address: Option<[u8; 6]>,
+}
+
+pub fn format_bt_mac(mac: [u8; 6]) -> String {
+    format!(
+        "{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
+        mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]
+    )
+}
+
+pub fn parse_bt_mac(s: &str) -> Option<[u8; 6]> {
+    let parts: Vec<&str> = s.trim().split(':').collect();
+    if parts.len() != 6 {
+        return None;
+    }
+    let mut out = [0u8; 6];
+    for (i, part) in parts.iter().enumerate() {
+        out[i] = u8::from_str_radix(part, 16).ok()?;
+    }
+    if out == [0u8; 6] {
+        return None;
+    }
+    Some(out)
+}
+
+pub fn local_bluetooth_mac() -> Option<[u8; 6]> {
+    probe_bluetooth_adapter().mac_address
+}
+
 pub fn probe_radio_status(listening_port: u16) -> RadioStatus {
     let local_ips = get_local_lan_ips();
     let wifi_lan_enabled = !local_ips.is_empty();
-    let (bluetooth_present, bluetooth_enabled) = probe_bluetooth_hint();
+    let bt = probe_bluetooth_adapter();
 
     RadioStatus {
-        bluetooth_present,
-        bluetooth_enabled,
+        bluetooth_present: bt.present,
+        bluetooth_enabled: bt.enabled,
         wifi_lan_enabled,
-        ble_extended_advertising: bluetooth_enabled,
+        ble_extended_advertising: bt.extended_advertising,
         local_ips,
         listening_port,
     }
 }
 
-fn probe_bluetooth_hint() -> (bool, bool) {
+pub fn probe_bluetooth_adapter() -> BluetoothAdapterInfo {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Devices::{
+            Bluetooth::BluetoothAdapter,
+            Radios::RadioState,
+        };
+        let Ok(op) = BluetoothAdapter::GetDefaultAsync() else {
+            return BluetoothAdapterInfo::default();
+        };
+        let Ok(adapter) = op.get() else {
+            return BluetoothAdapterInfo::default();
+        };
+        let raw_mac = adapter.BluetoothAddress().unwrap_or(0);
+        let mac_address = if raw_mac != 0 {
+            let b = raw_mac.to_be_bytes();
+            Some([b[2], b[3], b[4], b[5], b[6], b[7]])
+        } else {
+            None
+        };
+        let extended_advertising = adapter.IsExtendedAdvertisingSupported().unwrap_or(false);
+        let enabled = adapter
+            .GetRadioAsync()
+            .ok()
+            .and_then(|r| r.get().ok())
+            .and_then(|radio| radio.State().ok())
+            .map(|st| st == RadioState::On)
+            .unwrap_or(true);
+        BluetoothAdapterInfo {
+            present: true,
+            enabled,
+            extended_advertising,
+            mac_address,
+        }
+    }
     #[cfg(target_os = "linux")]
     {
-        let present = std::path::Path::new("/sys/class/bluetooth").exists()
-            && std::fs::read_dir("/sys/class/bluetooth")
-                .map(|mut d| d.next().is_some())
-                .unwrap_or(false);
-        (present, present)
+        let bt_dir = std::path::Path::new("/sys/class/bluetooth");
+        let Ok(entries) = std::fs::read_dir(bt_dir) else {
+            return BluetoothAdapterInfo::default();
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if !name_str.starts_with("hci") {
+                continue;
+            }
+            let hci_path = entry.path();
+            let mac_address = std::fs::read_to_string(hci_path.join("address"))
+                .ok()
+                .and_then(|s| parse_bt_mac(&s));
+            let mut enabled = true;
+            if let Ok(sub) = std::fs::read_dir(&hci_path) {
+                for rf in sub.flatten() {
+                    if rf.file_name().to_string_lossy().starts_with("rfkill") {
+                        if let Ok(st) = std::fs::read_to_string(rf.path().join("state")) {
+                            enabled = st.trim() == "1";
+                        }
+                    }
+                }
+            }
+            return BluetoothAdapterInfo {
+                present: true,
+                enabled,
+                extended_advertising: enabled,
+                mac_address,
+            };
+        }
+        BluetoothAdapterInfo::default()
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
     {
-        (true, true)
+        let out = std::process::Command::new("defaults")
+            .args(["read", "/Library/Preferences/com.apple.Bluetooth", "ControllerPowerState"])
+            .output()
+            .ok();
+        let enabled = out
+            .as_ref()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim() == "1")
+            .unwrap_or(true);
+        BluetoothAdapterInfo {
+            present: true,
+            enabled,
+            extended_advertising: false,
+            mac_address: None,
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+    {
+        BluetoothAdapterInfo::default()
     }
 }
 

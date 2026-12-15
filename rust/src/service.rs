@@ -24,7 +24,10 @@ use crate::{
         rpc::NearbyIdentityClient,
     },
     crypto::certificates::{PrivateCertificate, PublicCertificate},
-    diagnostics::{collect_system_health, generate_dump_report, probe_radio_status},
+    diagnostics::{
+        collect_system_health, format_bt_mac, generate_dump_report, parse_bt_mac,
+        probe_radio_status,
+    },
     models::{
         AccountInfo, AppSettings, Attachment, CoreEvent, DeviceType, FileType, RadioStatus,
         SendRequest, ShareTarget, SystemHealth, TransferHistoryItem, TransferMetadata,
@@ -32,11 +35,13 @@ use crate::{
     },
     protocol::{
         ble::BleManager,
+        bluetooth::{connect_rfcomm, BluetoothRfcommServer},
         endpoint_info::{generate_endpoint_id, EndpointInfo, SharingAdvertisement},
         mdns::{MdnsDiscoveryEvent, MdnsManager},
         qr::{QrCodeSession, QrSessionRole},
         session::{
-            handle_incoming_session, run_outgoing_session, IncomingSessionConfig, LocalDecision,
+            handle_incoming_session, handle_incoming_session_on_stream, run_outgoing_session,
+            run_outgoing_session_on_stream, IncomingSessionConfig, LocalDecision,
             OutgoingSessionConfig, SessionEvent,
         },
     },
@@ -76,6 +81,8 @@ pub struct NearbyService {
     ble: Arc<Mutex<BleManager>>,
     next_target_id: Arc<AtomicI64>,
     server_task: Mutex<Option<JoinHandle<()>>>,
+    rfcomm_server: Mutex<Option<BluetoothRfcommServer>>,
+    rfcomm_task: Mutex<Option<JoinHandle<()>>>,
     browser_task: Mutex<Option<JoinHandle<()>>>,
     event_bridge_tx: mpsc::UnboundedSender<SessionEvent>,
 }
@@ -264,6 +271,82 @@ impl NearbyService {
             })
         };
 
+        // Start incoming Bluetooth Classic RFCOMM server (NEARBY_SHARING UUID) if supported
+        let (rfcomm_server, rfcomm_task) = match BluetoothRfcommServer::start(runtime.handle().clone())
+        {
+            Ok((srv, mut rx)) => {
+                let state_bt = Arc::clone(&state);
+                let bridge_bt = event_bridge_tx.clone();
+                let next_id_bt = Arc::clone(&next_target_id);
+                let task = runtime.spawn(async move {
+                    while let Some(conn) = rx.recv().await {
+                        let target_id = next_id_bt.fetch_add(1, Ordering::Relaxed);
+                        let (decision_tx, decision_rx) = oneshot::channel();
+                        let (cancel_tx, cancel_rx) = oneshot::channel();
+                        let cfg = {
+                            let mut st = state_bt.lock().unwrap();
+                            if st.settings.visibility == Visibility::NoOne
+                                && st.active_qr.is_none()
+                            {
+                                continue;
+                            }
+                            st.session_controls.insert(
+                                target_id,
+                                ActiveSessionControl {
+                                    decision_tx: Some(decision_tx),
+                                    cancel_tx: Some(cancel_tx),
+                                },
+                            );
+                            IncomingSessionConfig {
+                                local_endpoint_id: st.local_endpoint_id.clone(),
+                                local_device_name: st.settings.device_name.clone(),
+                                local_visibility: st.settings.visibility,
+                                save_dir: PathBuf::from(&st.settings.custom_save_path),
+                                organize_by_device: st.settings.organize_by_device,
+                                auto_accept_self_share: st.settings.auto_accept_self_share,
+                                private_certs: st.certs.private_certs.clone(),
+                                public_certs: st.certs.public_certs.clone(),
+                                active_qr: st
+                                    .active_qr
+                                    .as_ref()
+                                    .filter(|q| q.role == QrSessionRole::Receiver)
+                                    .cloned(),
+                            }
+                        };
+                        let tx = bridge_bt.clone();
+                        let state_cleanup = Arc::clone(&state_bt);
+                        tokio::spawn(async move {
+                            if let Err(e) = handle_incoming_session_on_stream(
+                                conn.stream,
+                                conn.peer_mac,
+                                None,
+                                "BLUETOOTH",
+                                target_id,
+                                cfg,
+                                tx,
+                                decision_rx,
+                                cancel_rx,
+                            )
+                            .await
+                            {
+                                warn!(
+                                    "incoming Bluetooth session {target_id} ended with error: {e}"
+                                );
+                                let mut st = state_cleanup.lock().unwrap();
+                                st.active_transfers.remove(&target_id);
+                                st.session_controls.remove(&target_id);
+                            }
+                        });
+                    }
+                });
+                (Some(srv), Some(task))
+            }
+            Err(e) => {
+                info!("Bluetooth Classic RFCOMM server unavailable: {e}");
+                (None, None)
+            }
+        };
+
         let svc = Self {
             runtime,
             storage,
@@ -272,6 +355,8 @@ impl NearbyService {
             ble,
             next_target_id,
             server_task: Mutex::new(Some(server_task)),
+            rfcomm_server: Mutex::new(rfcomm_server),
+            rfcomm_task: Mutex::new(rfcomm_task),
             browser_task: Mutex::new(None),
             event_bridge_tx,
         };
@@ -483,8 +568,97 @@ impl NearbyService {
 
         let rx = self.mdns.lock().unwrap().start_browsing()?;
         // Broadcast silent BLE Fast Initiation (0xFE2C) so nearby Android phones wake up
-        // Quick Share mDNS discovery automatically.
-        self.ble.lock().unwrap().start_fast_initiation(true);
+        // Quick Share discovery, and scan BLE 0xFEF3 for peers reachable via Bluetooth RFCOMM.
+        {
+            let mut ble_guard = self.ble.lock().unwrap();
+            ble_guard.start_fast_initiation(true);
+            let state_ble = Arc::clone(&self.state);
+            let next_id_ble = Arc::clone(&self.next_target_id);
+            ble_guard.start_nearby_scanning(Arc::new(move |peer| {
+                let mut st = state_ble.lock().unwrap();
+                if !st.send_surface_registered {
+                    return;
+                }
+                if peer.endpoint_info.endpoint_id == st.local_endpoint_id {
+                    return;
+                }
+                // If this endpoint is already discovered over faster Wi-Fi LAN, keep Wi-Fi LAN.
+                let already_on_wifi = st.discovered_targets.values().any(|t| {
+                    t.endpoint_id == peer.endpoint_info.endpoint_id && t.medium != "BLUETOOTH"
+                });
+                if already_on_wifi {
+                    return;
+                }
+
+                let (
+                    device_name,
+                    full_name,
+                    image_url,
+                    is_known,
+                    for_self_share,
+                    matched_cert,
+                ) = resolve_target_identity(&peer.endpoint_info, &st.certs.public_certs);
+
+                let cert_mac = matched_cert.as_ref().and_then(|c| {
+                    c.try_decrypt_advertisement(
+                        &peer.endpoint_info.advertisement.salt,
+                        &peer.endpoint_info.advertisement.encrypted_metadata_key,
+                    )
+                    .ok()
+                    .flatten()
+                    .and_then(|m| m.bluetooth_mac_address)
+                });
+                let Some(bt_mac) = peer.bluetooth_mac.or(cert_mac) else {
+                    return;
+                };
+
+                let ble_key = format!("ble:{}", peer.endpoint_info.endpoint_id);
+                let is_update;
+                let target_id = if let Some(&existing_id) = st.fullname_to_target_id.get(&ble_key) {
+                    is_update = true;
+                    existing_id
+                } else {
+                    is_update = false;
+                    let id = next_id_ble.fetch_add(1, Ordering::Relaxed);
+                    st.fullname_to_target_id.insert(ble_key, id);
+                    id
+                };
+
+                let target = ShareTarget {
+                    id: target_id,
+                    device_name,
+                    full_name,
+                    image_url,
+                    device_id: Some(peer.endpoint_info.endpoint_id.clone()),
+                    device_type: peer.endpoint_info.advertisement.device_type,
+                    is_known,
+                    is_incoming: false,
+                    for_self_share,
+                    vendor_id: peer.endpoint_info.advertisement.vendor_id,
+                    receive_disabled: false,
+                    endpoint_id: peer.endpoint_info.endpoint_id.clone(),
+                    ip_address: Some(format_bt_mac(bt_mac)),
+                    port: None,
+                    medium: "BLUETOOTH".into(),
+                };
+
+                st.discovered_endpoints
+                    .insert(target_id, peer.endpoint_info);
+                if let Some(cert) = matched_cert {
+                    st.target_public_certs.insert(target_id, cert);
+                } else {
+                    st.target_public_certs.remove(&target_id);
+                }
+                st.discovered_targets.insert(target_id, target.clone());
+                if is_update {
+                    st.events
+                        .push_back(CoreEvent::ShareTargetUpdated { target });
+                } else {
+                    st.events
+                        .push_back(CoreEvent::ShareTargetDiscovered { target });
+                }
+            }));
+        }
         let state_clone = Arc::clone(&self.state);
         let next_id = Arc::clone(&self.next_target_id);
 
@@ -521,6 +695,18 @@ impl NearbyService {
                                 is_known = true;
                                 medium = "QR_WIFI_LAN".to_string();
                             }
+                        }
+
+                        // If this peer was previously discovered over BLE/Bluetooth, upgrade it by
+                        // removing the slower BLE entry now that Wi-Fi LAN is available.
+                        let ble_key = format!("ble:{}", endpoint_info.endpoint_id);
+                        if let Some(ble_target_id) = st.fullname_to_target_id.remove(&ble_key) {
+                            st.discovered_targets.remove(&ble_target_id);
+                            st.discovered_endpoints.remove(&ble_target_id);
+                            st.target_public_certs.remove(&ble_target_id);
+                            st.events.push_back(CoreEvent::ShareTargetLost {
+                                target_id: ble_target_id,
+                            });
                         }
 
                         let is_update;
@@ -599,7 +785,11 @@ impl NearbyService {
             st.fullname_to_target_id.clear();
         }
         self.mdns.lock().unwrap().stop_browsing();
-        self.ble.lock().unwrap().stop_fast_initiation();
+        {
+            let mut ble_guard = self.ble.lock().unwrap();
+            ble_guard.stop_fast_initiation();
+            ble_guard.stop_nearby_scanning();
+        }
         if let Some(h) = self.browser_task.lock().unwrap().take() {
             h.abort();
         }
@@ -703,7 +893,29 @@ impl NearbyService {
         let target_clone = cfg.target.clone();
         let state_err = Arc::clone(&self.state);
         self.runtime.spawn(async move {
-            if let Err(e) = run_outgoing_session(cfg, tx.clone(), cancel_rx).await {
+            let outcome = if cfg.target.medium == "BLUETOOTH" {
+                match cfg
+                    .target
+                    .ip_address
+                    .as_deref()
+                    .and_then(parse_bt_mac)
+                {
+                    Some(mac) => match connect_rfcomm(mac).await {
+                        Ok(stream) => {
+                            run_outgoing_session_on_stream(stream, cfg, tx.clone(), cancel_rx)
+                                .await
+                                .map_err(|e| e.to_string())
+                        }
+                        Err(e) => Err(e),
+                    },
+                    None => Err("Bluetooth target has no valid MAC address".into()),
+                }
+            } else {
+                run_outgoing_session(cfg, tx.clone(), cancel_rx)
+                    .await
+                    .map_err(|e| e.to_string())
+            };
+            if let Err(e) = outcome {
                 warn!("outgoing session failed: {e}");
                 let failed = TransferMetadata {
                     share_target_id: target_clone.id,
@@ -719,7 +931,7 @@ impl NearbyService {
                     estimated_time_remaining: 0,
                     destination_directory: None,
                     binding_id: None,
-                    error_message: Some(e.to_string()),
+                    error_message: Some(e),
                     attachments: vec![],
                 };
                 let _ = tx.send(SessionEvent::TransferUpdate {
@@ -973,7 +1185,14 @@ impl Drop for NearbyService {
         let mut ble = self.ble.lock().unwrap();
         ble.stop_nearby_advertising();
         ble.stop_fast_initiation_watcher();
+        ble.stop_nearby_scanning();
         drop(ble);
+        if let Some(mut srv) = self.rfcomm_server.lock().unwrap().take() {
+            srv.stop();
+        }
+        if let Some(h) = self.rfcomm_task.lock().unwrap().take() {
+            h.abort();
+        }
         if let Some(h) = self.server_task.lock().unwrap().take() {
             h.abort();
         }

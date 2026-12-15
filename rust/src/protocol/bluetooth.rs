@@ -1,0 +1,310 @@
+use tokio::io::DuplexStream;
+
+/// Standard Google Nearby Connections RFCOMM Service UUID for `"NEARBY_SHARING"`
+/// (`UUID.nameUUIDFromBytes("NEARBY_SHARING")`, RFC 4122 UUIDv3):
+/// `cec61566-dc19-30a3-b66c-1de5cdc9a323`.
+pub const NEARBY_SHARING_RFCOMM_UUID_U128: u128 = 0xcec6_1566_dc19_30a3_b66c_1de5_cdc9_a323;
+
+pub struct IncomingBluetoothConnection {
+    pub stream: DuplexStream,
+    pub peer_mac: Option<String>,
+}
+
+pub fn bt_mac_to_u64(mac: [u8; 6]) -> u64 {
+    u64::from_be_bytes([0, 0, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]])
+}
+
+#[cfg(target_os = "windows")]
+mod platform {
+    use std::sync::Arc;
+
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+    use tokio::runtime::Handle;
+    use tokio::sync::mpsc;
+    use tracing::{debug, info};
+    use windows::{
+        core::GUID,
+        Devices::Bluetooth::{
+            BluetoothDevice,
+            Rfcomm::{RfcommServiceId, RfcommServiceProvider},
+        },
+        Foundation::{EventRegistrationToken, TypedEventHandler},
+        Networking::Sockets::{
+            StreamSocket, StreamSocketListener, StreamSocketListenerConnectionReceivedEventArgs,
+        },
+        Storage::Streams::{DataReader, DataWriter, InputStreamOptions},
+    };
+
+    use super::{bt_mac_to_u64, IncomingBluetoothConnection, NEARBY_SHARING_RFCOMM_UUID_U128};
+
+    const BRIDGE_BUF_SIZE: usize = 64 * 1024;
+    const DUPLEX_CAPACITY: usize = 256 * 1024;
+
+    fn nearby_rfcomm_service_id() -> Result<RfcommServiceId, String> {
+        let guid = GUID::from_u128(NEARBY_SHARING_RFCOMM_UUID_U128);
+        RfcommServiceId::FromUuid(guid).map_err(|e| format!("RfcommServiceId::FromUuid: {e}"))
+    }
+
+    struct SendSocket(StreamSocket);
+    unsafe impl Send for SendSocket {}
+    unsafe impl Sync for SendSocket {}
+
+    /// Bridges a WinRT `StreamSocket` (RFCOMM) into an async `tokio::io::DuplexStream`.
+    fn bridge_winrt_socket(socket: StreamSocket, rt: Handle) -> Result<DuplexStream, String> {
+        let (app_side, bridge_side) = tokio::io::duplex(DUPLEX_CAPACITY);
+        let (mut bridge_read, mut bridge_write) = tokio::io::split(bridge_side);
+
+        let sock_in = Arc::new(SendSocket(socket));
+        let sock_out = Arc::clone(&sock_in);
+
+        // Reader thread: WinRT InputStream -> tokio DuplexStream
+        let rt_in = rt.clone();
+        std::thread::Builder::new()
+            .name("bt-rfcomm-in".into())
+            .spawn(move || {
+                let Ok(input) = sock_in.0.InputStream() else {
+                    return;
+                };
+                let Ok(reader) = DataReader::CreateDataReader(&input) else {
+                    return;
+                };
+                let _ = reader.SetInputStreamOptions(InputStreamOptions::Partial);
+                loop {
+                    let Ok(load_op) = reader.LoadAsync(BRIDGE_BUF_SIZE as u32) else {
+                        break;
+                    };
+                    let Ok(loaded) = load_op.get() else {
+                        break;
+                    };
+                    if loaded == 0 {
+                        break;
+                    }
+                    let mut buf = vec![0u8; loaded as usize];
+                    if reader.ReadBytes(&mut buf).is_err() {
+                        break;
+                    }
+                    if rt_in.block_on(bridge_write.write_all(&buf)).is_err() {
+                        break;
+                    }
+                }
+                let _ = rt_in.block_on(bridge_write.shutdown());
+            })
+            .map_err(|e| format!("spawn bt-rfcomm-in: {e}"))?;
+
+        // Writer thread: tokio DuplexStream -> WinRT OutputStream
+        std::thread::Builder::new()
+            .name("bt-rfcomm-out".into())
+            .spawn(move || {
+                let Ok(output) = sock_out.0.OutputStream() else {
+                    return;
+                };
+                let Ok(writer) = DataWriter::CreateDataWriter(&output) else {
+                    return;
+                };
+                let mut buf = vec![0u8; BRIDGE_BUF_SIZE];
+                loop {
+                    let n = match rt.block_on(bridge_read.read(&mut buf)) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => n,
+                    };
+                    if writer.WriteBytes(&buf[..n]).is_err() {
+                        break;
+                    }
+                    let Ok(store_op) = writer.StoreAsync() else {
+                        break;
+                    };
+                    if store_op.get().is_err() {
+                        break;
+                    }
+                }
+            })
+            .map_err(|e| format!("spawn bt-rfcomm-out: {e}"))?;
+
+        Ok(app_side)
+    }
+
+    pub struct BluetoothRfcommServer {
+        provider: RfcommServiceProvider,
+        listener: StreamSocketListener,
+        token: EventRegistrationToken,
+    }
+
+    // WinRT Agile COM objects are safe to move/drop across threads.
+    unsafe impl Send for BluetoothRfcommServer {}
+    unsafe impl Sync for BluetoothRfcommServer {}
+
+    impl BluetoothRfcommServer {
+        pub fn start(
+            rt: Handle,
+        ) -> Result<(Self, mpsc::UnboundedReceiver<IncomingBluetoothConnection>), String> {
+            let service_id = nearby_rfcomm_service_id()?;
+            let provider = RfcommServiceProvider::CreateAsync(&service_id)
+                .map_err(|e| format!("RfcommServiceProvider::CreateAsync: {e}"))?
+                .get()
+                .map_err(|e| format!("RfcommServiceProvider::CreateAsync::get: {e}"))?;
+
+            let listener = StreamSocketListener::new()
+                .map_err(|e| format!("StreamSocketListener::new: {e}"))?;
+
+            let (tx, rx) = mpsc::unbounded_channel();
+            let handler = TypedEventHandler::<
+                StreamSocketListener,
+                StreamSocketListenerConnectionReceivedEventArgs,
+            >::new(move |_sender, args| {
+                let Some(args) = args.as_ref() else {
+                    return Ok(());
+                };
+                let Ok(socket) = args.Socket() else {
+                    return Ok(());
+                };
+                let peer_mac = socket
+                    .Information()
+                    .ok()
+                    .and_then(|info| info.RemoteHostName().ok())
+                    .and_then(|hn| hn.CanonicalName().ok())
+                    .map(|s| s.to_string());
+                match bridge_winrt_socket(socket, rt.clone()) {
+                    Ok(stream) => {
+                        let _ = tx.send(IncomingBluetoothConnection { stream, peer_mac });
+                    }
+                    Err(e) => {
+                        debug!("Failed to bridge incoming RFCOMM socket: {e}");
+                    }
+                }
+                Ok(())
+            });
+
+            let token = listener
+                .ConnectionReceived(&handler)
+                .map_err(|e| format!("Listener::ConnectionReceived: {e}"))?;
+
+            let svc_name = provider
+                .ServiceId()
+                .and_then(|id| id.AsString())
+                .map_err(|e| format!("ServiceId::AsString: {e}"))?;
+            listener
+                .BindServiceNameAsync(&svc_name)
+                .map_err(|e| format!("BindServiceNameAsync: {e}"))?
+                .get()
+                .map_err(|e| format!("BindServiceNameAsync::get: {e}"))?;
+
+            provider
+                .StartAdvertising(&listener)
+                .map_err(|e| format!("RfcommServiceProvider::StartAdvertising: {e}"))?;
+
+            info!("Bluetooth Classic RFCOMM server listening (NEARBY_SHARING)");
+            Ok((
+                Self {
+                    provider,
+                    listener,
+                    token,
+                },
+                rx,
+            ))
+        }
+
+        pub fn stop(&mut self) {
+            let _ = self.provider.StopAdvertising();
+            let _ = self.listener.RemoveConnectionReceived(self.token);
+            let _ = self.listener.Close();
+        }
+    }
+
+    impl Drop for BluetoothRfcommServer {
+        fn drop(&mut self) {
+            self.stop();
+        }
+    }
+
+    pub async fn connect_rfcomm(mac: [u8; 6]) -> Result<DuplexStream, String> {
+        let rt = Handle::current();
+        let rt_for_bridge = rt.clone();
+        tokio::task::spawn_blocking(move || {
+            let addr = bt_mac_to_u64(mac);
+            let device = BluetoothDevice::FromBluetoothAddressAsync(addr)
+                .map_err(|e| format!("FromBluetoothAddressAsync: {e}"))?
+                .get()
+                .map_err(|e| format!("FromBluetoothAddressAsync::get: {e}"))?;
+
+            let service_id = nearby_rfcomm_service_id()?;
+            let services_res = device
+                .GetRfcommServicesForIdAsync(&service_id)
+                .map_err(|e| format!("GetRfcommServicesForIdAsync: {e}"))?
+                .get()
+                .map_err(|e| format!("GetRfcommServicesForIdAsync::get: {e}"))?;
+
+            let services = services_res
+                .Services()
+                .map_err(|e| format!("RfcommServices::Services: {e}"))?;
+            if services.Size().unwrap_or(0) == 0 {
+                return Err("Peer does not advertise Quick Share RFCOMM service".into());
+            }
+            let svc = services
+                .GetAt(0)
+                .map_err(|e| format!("RfcommServices::GetAt(0): {e}"))?;
+            let host = svc
+                .ConnectionHostName()
+                .map_err(|e| format!("ConnectionHostName: {e}"))?;
+            let svc_name = svc
+                .ConnectionServiceName()
+                .map_err(|e| format!("ConnectionServiceName: {e}"))?;
+
+            let socket = StreamSocket::new().map_err(|e| format!("StreamSocket::new: {e}"))?;
+            socket
+                .ConnectAsync(&host, &svc_name)
+                .map_err(|e| format!("StreamSocket::ConnectAsync: {e}"))?
+                .get()
+                .map_err(|e| format!("StreamSocket::ConnectAsync::get: {e}"))?;
+
+            bridge_winrt_socket(socket, rt_for_bridge)
+        })
+        .await
+        .map_err(|e| format!("RFCOMM connect task failed: {e}"))?
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+mod platform {
+    use tokio::io::DuplexStream;
+    use tokio::runtime::Handle;
+    use tokio::sync::mpsc;
+
+    use super::IncomingBluetoothConnection;
+
+    pub struct BluetoothRfcommServer;
+
+    impl BluetoothRfcommServer {
+        pub fn start(
+            _rt: Handle,
+        ) -> Result<(Self, mpsc::UnboundedReceiver<IncomingBluetoothConnection>), String> {
+            Err("Bluetooth Classic RFCOMM server is not enabled on this OS".into())
+        }
+
+        pub fn stop(&mut self) {}
+    }
+
+    pub async fn connect_rfcomm(_mac: [u8; 6]) -> Result<DuplexStream, String> {
+        Err("Bluetooth Classic RFCOMM transport is not enabled on this OS".into())
+    }
+}
+
+pub use platform::{connect_rfcomm, BluetoothRfcommServer};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nearby_sharing_rfcomm_uuid_matches_uuidv3() {
+        let u = uuid::Uuid::from_u128(NEARBY_SHARING_RFCOMM_UUID_U128);
+        assert_eq!(u.to_string(), "cec61566-dc19-30a3-b66c-1de5cdc9a323");
+    }
+
+    #[test]
+    fn bt_mac_converts_to_u64() {
+        assert_eq!(
+            bt_mac_to_u64([0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF]),
+            0x0000_AABB_CCDD_EEFF
+        );
+    }
+}

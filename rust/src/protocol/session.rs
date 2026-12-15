@@ -9,8 +9,8 @@ use prost::Message;
 use rand::{rngs::OsRng, Rng};
 use tokio::{
     fs::{self, File},
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::{tcp::OwnedWriteHalf, TcpStream},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, WriteHalf},
+    net::TcpStream,
     sync::{mpsc, oneshot, Mutex},
     time::{timeout, Duration},
 };
@@ -191,8 +191,8 @@ pub async fn unique_destination_path(base_dir: &Path, relative: &Path) -> Result
     Ok(parent.join(format!("{stem}_{}{ext}", uuid::Uuid::new_v4())))
 }
 
-async fn write_sharing_frame(
-    stream: &mut TcpStream,
+async fn write_sharing_frame<S: AsyncWrite + Unpin>(
+    stream: &mut S,
     ctx: &mut D2dConnectionContext,
     v1: SharingV1Frame,
 ) -> Result<(), TransportError> {
@@ -242,8 +242,8 @@ fn build_bwu_failure_reply(bwu: Option<&BandwidthUpgradeNegotiationFrame>) -> Op
     }
 }
 
-async fn read_sharing_frame(
-    stream: &mut TcpStream,
+async fn read_sharing_frame<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut S,
     ctx: &mut D2dConnectionContext,
     stage: &str,
 ) -> Result<SharingV1Frame, TransportError> {
@@ -418,15 +418,43 @@ fn verify_paired_key_frame(
 
 /// Runs a complete incoming Quick Share receiver session over an accepted TCP stream.
 pub async fn handle_incoming_session(
-    mut stream: TcpStream,
+    stream: TcpStream,
+    target_id: i64,
+    config: IncomingSessionConfig,
+    event_tx: mpsc::UnboundedSender<SessionEvent>,
+    decision_rx: oneshot::Receiver<LocalDecision>,
+    cancel_rx: oneshot::Receiver<()>,
+) -> Result<TransferMetadata, TransportError> {
+    let _ = stream.set_nodelay(true);
+    let peer_addr = stream.peer_addr().ok();
+    handle_incoming_session_on_stream(
+        stream,
+        peer_addr.map(|a| a.ip().to_string()),
+        peer_addr.map(|a| a.port()),
+        "WIFI_LAN",
+        target_id,
+        config,
+        event_tx,
+        decision_rx,
+        cancel_rx,
+    )
+    .await
+}
+
+/// Runs a complete incoming Quick Share receiver session over any async byte stream
+/// (TCP Wi-Fi LAN or Bluetooth Classic RFCOMM).
+#[allow(clippy::too_many_arguments)]
+pub async fn handle_incoming_session_on_stream<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
+    mut stream: S,
+    peer_ip_or_addr: Option<String>,
+    peer_port: Option<u16>,
+    medium: &str,
     target_id: i64,
     config: IncomingSessionConfig,
     event_tx: mpsc::UnboundedSender<SessionEvent>,
     decision_rx: oneshot::Receiver<LocalDecision>,
     mut cancel_rx: oneshot::Receiver<()>,
 ) -> Result<TransferMetadata, TransportError> {
-    let _ = stream.set_nodelay(true);
-    let peer_addr = stream.peer_addr().ok();
 
     // 1. Read ConnectionRequestFrame
     let req_frame = timeout(HANDSHAKE_TIMEOUT, read_offline_frame(&mut stream))
@@ -666,9 +694,9 @@ pub async fn handle_incoming_session(
         vendor_id: 0,
         receive_disabled: false,
         endpoint_id: remote_eid,
-        ip_address: peer_addr.map(|a| a.ip().to_string()),
-        port: peer_addr.map(|a| a.port()),
-        medium: "WIFI_LAN".into(),
+        ip_address: peer_ip_or_addr,
+        port: peer_port,
+        medium: medium.into(),
     };
 
     let verified_trusted =
@@ -1053,11 +1081,12 @@ pub async fn handle_incoming_session(
     Ok(metadata)
 }
 
-/// Runs a complete outgoing Quick Share sender session over TCP.
+/// Runs a complete outgoing Quick Share sender session over TCP (Wi-Fi LAN)
+/// or Bluetooth Classic RFCOMM (when `target.medium == "BLUETOOTH"`).
 pub async fn run_outgoing_session(
     config: OutgoingSessionConfig,
     event_tx: mpsc::UnboundedSender<SessionEvent>,
-    mut cancel_rx: oneshot::Receiver<()>,
+    cancel_rx: oneshot::Receiver<()>,
 ) -> Result<TransferMetadata, TransportError> {
     let ip = config
         .target
@@ -1069,6 +1098,21 @@ pub async fn run_outgoing_session(
         .port
         .ok_or_else(|| TransportError::Protocol("target has no TCP port".into()))?;
 
+    let stream = timeout(HANDSHAKE_TIMEOUT, TcpStream::connect((ip.as_str(), port)))
+        .await
+        .map_err(|_| TransportError::Protocol("TCP connect timed out".into()))??;
+    let _ = stream.set_nodelay(true);
+    run_outgoing_session_on_stream(stream, config, event_tx, cancel_rx).await
+}
+
+/// Runs a complete outgoing Quick Share sender session over any connected async stream
+/// (TCP Wi-Fi LAN or Bluetooth Classic RFCOMM).
+pub async fn run_outgoing_session_on_stream<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
+    mut stream: S,
+    config: OutgoingSessionConfig,
+    event_tx: mpsc::UnboundedSender<SessionEvent>,
+    mut cancel_rx: oneshot::Receiver<()>,
+) -> Result<TransferMetadata, TransportError> {
     let total_bytes: u64 = config.attachments.iter().map(Attachment::size).sum();
     let mut metadata = TransferMetadata {
         share_target_id: config.target.id,
@@ -1091,11 +1135,6 @@ pub async fn run_outgoing_session(
         target: config.target.clone(),
         metadata: metadata.clone(),
     });
-
-    let mut stream = timeout(HANDSHAKE_TIMEOUT, TcpStream::connect((ip.as_str(), port)))
-        .await
-        .map_err(|_| TransportError::Protocol("TCP connect timed out".into()))??;
-    let _ = stream.set_nodelay(true);
 
     // 1. Send OfflineConnectionRequestFrame
     let req_cert = config
@@ -1410,9 +1449,9 @@ pub async fn run_outgoing_session(
         Error(String),
     }
 
-    let (mut reader, writer_half) = stream.into_split();
+    let (mut reader, writer_half) = tokio::io::split(stream);
     let (encoder, mut decoder) = ctx.into_split();
-    let shared_writer: Arc<Mutex<(OwnedWriteHalf, D2dEncoder)>> =
+    let shared_writer: Arc<Mutex<(WriteHalf<S>, D2dEncoder)>> =
         Arc::new(Mutex::new((writer_half, encoder)));
     let (peer_tx, mut peer_rx) = mpsc::unbounded_channel::<PeerTransferSignal>();
 
@@ -1895,8 +1934,8 @@ pub async fn run_outgoing_session(
     Ok(metadata)
 }
 
-async fn send_bytes_payload(
-    stream: &mut TcpStream,
+async fn send_bytes_payload<S: AsyncWrite + Unpin>(
+    stream: &mut S,
     ctx: &mut D2dConnectionContext,
     pid: i64,
     bytes: Vec<u8>,

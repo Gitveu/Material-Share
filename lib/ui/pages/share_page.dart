@@ -2027,6 +2027,10 @@ class _QuickShareTargetAvatar extends StatelessWidget {
       } else {
         statusText = tr.transferStatusLabel(activeMeta!.status);
       }
+    } else if (target.medium == 'BLUETOOTH') {
+      statusText = target.forSelfShare
+          ? '${tr.yourDeviceBadge} · Bluetooth'
+          : 'Bluetooth';
     } else if (target.forSelfShare) {
       statusText = tr.yourDeviceBadge;
     } else {

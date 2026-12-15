@@ -3,12 +3,92 @@ use std::sync::Arc;
 use rand::{rngs::OsRng, RngCore};
 use tracing::{debug, info, warn};
 
-use crate::protocol::endpoint_info::EndpointInfo;
+use crate::protocol::endpoint_info::{
+    service_id_hash, EndpointInfo, SharingAdvertisement, NEARBY_SHARING_SERVICE_ID,
+};
 
 /// 16-bit BLE Service UUID for Google Fast Initiation (`0xFE2C`).
 pub const FAST_INIT_SERVICE_UUID: u16 = 0xFE2C;
 /// 16-bit BLE Service UUID for Google Nearby Connections (`0xFEF3`).
 pub const NEARBY_CONNECTIONS_BLE_UUID: u16 = 0xFEF3;
+
+/// Peer discovered via Nearby Connections BLE (`0xFEF3`) Service Data.
+#[derive(Debug, Clone)]
+pub struct BleDiscoveredPeer {
+    pub endpoint_info: EndpointInfo,
+    pub bluetooth_mac: Option<[u8; 6]>,
+    pub rssi: i16,
+}
+
+/// Parses a BLE `0x16` Service Data section (`[uuid16_le:2][payload...]`) for Google Nearby
+/// Connections (`0xFEF3`) BLE v2 extended or direct fast advertisements.
+pub fn parse_nearby_ble_service_data(section_bytes: &[u8], rssi: i16) -> Option<BleDiscoveredPeer> {
+    if section_bytes.len() < 12 {
+        return None;
+    }
+    let uuid = u16::from_le_bytes([section_bytes[0], section_bytes[1]]);
+    if uuid != NEARBY_CONNECTIONS_BLE_UUID {
+        return None;
+    }
+    let payload = &section_bytes[2..];
+    if payload.is_empty() {
+        return None;
+    }
+
+    let expected_hash = service_id_hash(NEARBY_SHARING_SERVICE_ID);
+
+    // Outer BLE v2 Advertisement wrapper:
+    // [header(0x48..):1][service_hash:3][inner_len:4 BE][inner...][dev_token:2]
+    let inner = if (payload[0] >> 5) == 2 && payload.len() >= 10 {
+        let hash = &payload[1..4];
+        if hash != expected_hash {
+            return None;
+        }
+        let inner_len = u32::from_be_bytes([payload[4], payload[5], payload[6], payload[7]]) as usize;
+        if inner_len == 0 || 8 + inner_len > payload.len() {
+            return None;
+        }
+        &payload[8..8 + inner_len]
+    } else {
+        payload
+    };
+
+    // Inner Connections BLE advertisement:
+    // [version_pcp:1][service_id_hash:3][endpoint_id:4][adv_len:1][sharing_adv...][optional_bt_mac:6]
+    if inner.len() < 10 {
+        return None;
+    }
+    if inner[1..4] != expected_hash {
+        return None;
+    }
+    let endpoint_id = String::from_utf8_lossy(&inner[4..8]).to_string();
+    let adv_len = inner[8] as usize;
+    if adv_len == 0 || 9 + adv_len > inner.len() {
+        return None;
+    }
+    let adv_bytes = &inner[9..9 + adv_len];
+    let advertisement = SharingAdvertisement::from_bytes(adv_bytes)?;
+
+    // Optional trailing 6-byte Bluetooth Classic MAC address
+    let tail = &inner[9 + adv_len..];
+    let bluetooth_mac = if tail.len() >= 6 {
+        let mut mac = [0u8; 6];
+        mac.copy_from_slice(&tail[..6]);
+        if mac != [0u8; 6] {
+            Some(mac)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    Some(BleDiscoveredPeer {
+        endpoint_info: EndpointInfo::new(endpoint_id, advertisement),
+        bluetooth_mac,
+        rssi,
+    })
+}
 
 /// Parses a BLE `0x16` Service Data section (`[uuid16_le:2][payload...]`) for Google Fast Initiation
 /// (`0xFE2C`, model ID `0xFC 0x12 0x8E`). Returns `Some(silent)` if it matches.
@@ -97,7 +177,9 @@ mod platform {
         Storage::Streams::{ByteOrder, DataReader, DataWriter},
     };
 
-    use super::parse_fast_initiation_service_data;
+    use super::{
+        parse_fast_initiation_service_data, parse_nearby_ble_service_data, BleDiscoveredPeer,
+    };
 
     const AD_TYPE_SERVICE_DATA_UUID16: u8 = 0x16;
 
@@ -262,24 +344,147 @@ mod platform {
             self.stop();
         }
     }
+
+    pub struct PlatformBleNearbyScanner {
+        watcher: BluetoothLEAdvertisementWatcher,
+        token: EventRegistrationToken,
+    }
+
+    unsafe impl Send for PlatformBleNearbyScanner {}
+    unsafe impl Sync for PlatformBleNearbyScanner {}
+
+    impl PlatformBleNearbyScanner {
+        pub fn start(
+            on_peer: Arc<dyn Fn(BleDiscoveredPeer) + Send + Sync>,
+        ) -> Result<Self, String> {
+            let watcher = BluetoothLEAdvertisementWatcher::new()
+                .map_err(|e| format!("NearbyWatcher::new: {e}"))?;
+            let _ = watcher.SetScanningMode(BluetoothLEScanningMode::Active);
+            let _ = watcher.SetAllowExtendedAdvertisements(true);
+
+            let handler = TypedEventHandler::<
+                BluetoothLEAdvertisementWatcher,
+                BluetoothLEAdvertisementReceivedEventArgs,
+            >::new(move |_sender, args| {
+                let Some(args) = args.as_ref() else {
+                    return Ok(());
+                };
+                let rssi = args.RawSignalStrengthInDBm().unwrap_or(-127);
+                let Ok(adv) = args.Advertisement() else {
+                    return Ok(());
+                };
+                let Ok(sections) = adv.DataSections() else {
+                    return Ok(());
+                };
+                let count = sections.Size().unwrap_or(0);
+                for idx in 0..count {
+                    let Ok(sec) = sections.GetAt(idx) else {
+                        continue;
+                    };
+                    if sec.DataType().unwrap_or(0) != AD_TYPE_SERVICE_DATA_UUID16 {
+                        continue;
+                    }
+                    let Ok(buf) = sec.Data() else {
+                        continue;
+                    };
+                    let Ok(len) = buf.Length() else {
+                        continue;
+                    };
+                    if !(12..=255).contains(&len) {
+                        continue;
+                    }
+                    let Ok(reader) = DataReader::FromBuffer(&buf) else {
+                        continue;
+                    };
+                    let mut raw = vec![0u8; len as usize];
+                    if reader.ReadBytes(&mut raw).is_err() {
+                        continue;
+                    }
+                    if let Some(peer) = parse_nearby_ble_service_data(&raw, rssi) {
+                        on_peer(peer);
+                        break;
+                    }
+                }
+                Ok(())
+            });
+
+            let token = watcher
+                .Received(&handler)
+                .map_err(|e| format!("NearbyWatcher::Received: {e}"))?;
+            watcher
+                .Start()
+                .map_err(|e| format!("NearbyWatcher::Start: {e}"))?;
+
+            Ok(Self { watcher, token })
+        }
+
+        pub fn stop(&mut self) {
+            let _ = self.watcher.RemoveReceived(self.token);
+            let _ = self.watcher.Stop();
+        }
+    }
+
+    impl Drop for PlatformBleNearbyScanner {
+        fn drop(&mut self) {
+            self.stop();
+        }
+    }
 }
 
 #[cfg(not(target_os = "windows"))]
 mod platform {
     use std::sync::Arc;
 
-    pub struct PlatformBlePublisher;
+    use super::BleDiscoveredPeer;
+
+    pub struct PlatformBlePublisher {
+        #[cfg(target_os = "linux")]
+        instance_id: Option<u8>,
+    }
 
     impl PlatformBlePublisher {
         pub fn start(
-            _service_uuid16: u16,
-            _payload: &[u8],
+            service_uuid16: u16,
+            payload: &[u8],
             _extended: bool,
         ) -> Result<Self, String> {
-            Err("BLE peripheral Service Data advertising is not supported on this OS".into())
+            #[cfg(target_os = "linux")]
+            {
+                // Best-effort Linux BlueZ `btmgmt add-adv` for 0xFE2C / 0xFEF3 Service Data
+                let mut ad = Vec::with_capacity(4 + payload.len());
+                ad.push((3 + payload.len()).min(255) as u8);
+                ad.push(0x16); // Service Data - 16-bit UUID
+                ad.extend_from_slice(&service_uuid16.to_le_bytes());
+                ad.extend_from_slice(payload);
+                let hex_ad: String = ad.iter().map(|b| format!("{b:02x}")).collect();
+                let instance_id: u8 = if service_uuid16 == super::FAST_INIT_SERVICE_UUID {
+                    2
+                } else {
+                    1
+                };
+                let out = std::process::Command::new("btmgmt")
+                    .args(["add-adv", "-d", &hex_ad, &instance_id.to_string()])
+                    .output();
+                if let Ok(o) = out {
+                    if o.status.success() {
+                        return Ok(Self {
+                            instance_id: Some(instance_id),
+                        });
+                    }
+                }
+            }
+            let _ = (service_uuid16, payload);
+            Err("BLE peripheral Service Data advertising is not available on this OS".into())
         }
 
-        pub fn stop(&mut self) {}
+        pub fn stop(&mut self) {
+            #[cfg(target_os = "linux")]
+            if let Some(id) = self.instance_id.take() {
+                let _ = std::process::Command::new("btmgmt")
+                    .args(["rm-adv", &id.to_string()])
+                    .output();
+            }
+        }
     }
 
     pub struct PlatformBleWatcher;
@@ -287,6 +492,18 @@ mod platform {
     impl PlatformBleWatcher {
         pub fn start(_on_fast_init: Arc<dyn Fn(bool, i16) + Send + Sync>) -> Result<Self, String> {
             Err("BLE Fast Initiation scanning is not enabled on this OS".into())
+        }
+
+        pub fn stop(&mut self) {}
+    }
+
+    pub struct PlatformBleNearbyScanner;
+
+    impl PlatformBleNearbyScanner {
+        pub fn start(
+            _on_peer: Arc<dyn Fn(BleDiscoveredPeer) + Send + Sync>,
+        ) -> Result<Self, String> {
+            Err("BLE 0xFEF3 active scanning is not enabled on this OS".into())
         }
 
         pub fn stop(&mut self) {}
@@ -301,6 +518,7 @@ pub struct BleManager {
     nearby_publisher: Option<platform::PlatformBlePublisher>,
     fast_init_publisher: Option<platform::PlatformBlePublisher>,
     fast_init_watcher: Option<platform::PlatformBleWatcher>,
+    nearby_scanner: Option<platform::PlatformBleNearbyScanner>,
 }
 
 impl BleManager {
@@ -309,6 +527,7 @@ impl BleManager {
             nearby_publisher: None,
             fast_init_publisher: None,
             fast_init_watcher: None,
+            nearby_scanner: None,
         }
     }
 
@@ -383,6 +602,31 @@ impl BleManager {
             debug!("BLE 0xFE2C Fast Initiation watcher stopped");
         }
     }
+
+    pub fn start_nearby_scanning(
+        &mut self,
+        on_peer: Arc<dyn Fn(BleDiscoveredPeer) + Send + Sync>,
+    ) {
+        if self.nearby_scanner.is_some() {
+            return;
+        }
+        match platform::PlatformBleNearbyScanner::start(on_peer) {
+            Ok(s) => {
+                info!("BLE 0xFEF3 Nearby Connections active scanner started");
+                self.nearby_scanner = Some(s);
+            }
+            Err(e) => {
+                debug!("BLE 0xFEF3 scanner unavailable: {e}");
+            }
+        }
+    }
+
+    pub fn stop_nearby_scanning(&mut self) {
+        if let Some(mut s) = self.nearby_scanner.take() {
+            s.stop();
+            debug!("BLE 0xFEF3 Nearby Connections scanner stopped");
+        }
+    }
 }
 
 impl Default for BleManager {
@@ -396,6 +640,7 @@ impl Drop for BleManager {
         self.stop_nearby_advertising();
         self.stop_fast_initiation();
         self.stop_fast_initiation_watcher();
+        self.stop_nearby_scanning();
     }
 }
 
@@ -452,5 +697,16 @@ mod tests {
         assert_eq!(data[8], 0x23);
         assert_eq!(&data[9..12], &[0xFC, 0x9F, 0x5E]);
         assert_eq!(&data[12..16], b"3QJQ");
+
+        let mut section = Vec::with_capacity(2 + data.len());
+        section.extend_from_slice(&NEARBY_CONNECTIONS_BLE_UUID.to_le_bytes());
+        section.extend_from_slice(&data);
+        let parsed = parse_nearby_ble_service_data(&section, -52).expect("parse BLE v2");
+        assert_eq!(parsed.endpoint_info.endpoint_id, "3QJQ");
+        assert_eq!(
+            parsed.endpoint_info.advertisement.device_name.as_deref(),
+            Some("My PC")
+        );
+        assert_eq!(parsed.rssi, -52);
     }
 }
