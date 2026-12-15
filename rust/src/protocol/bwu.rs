@@ -1,18 +1,42 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::time::Duration;
 
-use tokio::net::TcpStream;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{sleep, timeout};
 use tracing::{debug, info};
 
 use crate::proto::offline::{
     BandwidthUpgradeNegotiationFrame, ClientIntroduction, OfflineFrame, OfflineV1Frame,
-    UpgradePathInfo,
+    UpgradePathInfo, WifiLanSocket,
 };
 use crate::protocol::transport::{read_offline_frame, write_offline_frame};
 
 const BWU_LAN_TIMEOUT: Duration = Duration::from_secs(5);
 const BWU_HOTSPOT_CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
+
+/// RAII guard that cleans up temporary Wi-Fi Hotspot / Wi-Fi Direct profiles created during
+/// a BWU upgrade once the upgraded transfer session finishes or is cancelled.
+pub struct BwuWifiGuard {
+    ssid: String,
+}
+
+impl BwuWifiGuard {
+    pub fn new(ssid: String) -> Self {
+        Self { ssid }
+    }
+}
+
+impl Drop for BwuWifiGuard {
+    fn drop(&mut self) {
+        let ssid = self.ssid.clone();
+        if ssid.is_empty() {
+            return;
+        }
+        std::thread::spawn(move || {
+            cleanup_temporary_wifi(&ssid);
+        });
+    }
+}
 
 /// Parsed upgrade target advertised by a peer via `EVENT_UPGRADE_PATH_AVAILABLE`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,9 +51,13 @@ pub enum BwuTarget {
         gateway: String,
         port: u16,
     },
+    WebRtc {
+        peer_id: String,
+        location: Option<String>,
+    },
 }
 
-/// Extracts a supported `BwuTarget` (`WIFI_LAN`, `WIFI_HOTSPOT`, or `WIFI_DIRECT`)
+/// Extracts a supported `BwuTarget` (`WIFI_LAN`, `WIFI_HOTSPOT`, `WIFI_DIRECT`, or `WEB_RTC`)
 /// from an incoming `UpgradePathInfo`.
 pub fn parse_upgrade_path_info(info: &UpgradePathInfo) -> Option<BwuTarget> {
     match info.medium {
@@ -97,7 +125,48 @@ pub fn parse_upgrade_path_info(info: &UpgradePathInfo) -> Option<BwuTarget> {
                 port,
             })
         }
+        Some(UpgradePathInfo::MEDIUM_WEB_RTC) => {
+            let creds = info.web_rtc_credentials.as_ref()?;
+            let peer_id = creds.peer_id.as_deref()?.trim().to_string();
+            if peer_id.is_empty() {
+                return None;
+            }
+            let location = creds
+                .location_hint
+                .as_ref()
+                .and_then(|l| l.location.clone())
+                .filter(|s| !s.trim().is_empty());
+            Some(BwuTarget::WebRtc { peer_id, location })
+        }
         _ => None,
+    }
+}
+
+pub fn build_upgrade_path_available_wifi_lan(ip: IpAddr, port: u16) -> OfflineFrame {
+    let ip_bytes = match ip {
+        IpAddr::V4(v4) => v4.octets().to_vec(),
+        IpAddr::V6(v6) => v6.octets().to_vec(),
+    };
+    OfflineFrame {
+        version: Some(OfflineFrame::VERSION_V1),
+        v1: Some(OfflineV1Frame {
+            r#type: Some(OfflineV1Frame::TYPE_BANDWIDTH_UPGRADE_NEGOTIATION),
+            bandwidth_upgrade_negotiation: Some(BandwidthUpgradeNegotiationFrame {
+                event_type: Some(BandwidthUpgradeNegotiationFrame::EVENT_UPGRADE_PATH_AVAILABLE),
+                upgrade_path_info: Some(UpgradePathInfo {
+                    medium: Some(UpgradePathInfo::MEDIUM_WIFI_LAN),
+                    wifi_lan_socket: Some(WifiLanSocket {
+                        ip_address: Some(ip_bytes),
+                        wifi_port: Some(port as i32),
+                    }),
+                    supports_disabling_encryption: Some(false),
+                    supports_client_introduction_ack: Some(true),
+                    ..Default::default()
+                }),
+                client_introduction: None,
+            }),
+            ..Default::default()
+        }),
     }
 }
 
@@ -113,6 +182,21 @@ pub fn build_client_introduction_frame(local_endpoint_id: &str) -> OfflineFrame 
                     endpoint_id: Some(local_endpoint_id.to_string()),
                     supports_disabling_encryption: Some(false),
                 }),
+            }),
+            ..Default::default()
+        }),
+    }
+}
+
+pub fn build_client_introduction_ack_frame() -> OfflineFrame {
+    OfflineFrame {
+        version: Some(OfflineFrame::VERSION_V1),
+        v1: Some(OfflineV1Frame {
+            r#type: Some(OfflineV1Frame::TYPE_BANDWIDTH_UPGRADE_NEGOTIATION),
+            bandwidth_upgrade_negotiation: Some(BandwidthUpgradeNegotiationFrame {
+                event_type: Some(BandwidthUpgradeNegotiationFrame::EVENT_CLIENT_INTRODUCTION_ACK),
+                upgrade_path_info: None,
+                client_introduction: None,
             }),
             ..Default::default()
         }),
@@ -153,14 +237,58 @@ pub fn build_safe_to_close_frame() -> OfflineFrame {
     }
 }
 
+/// Accepts an incoming BWU TCP connection initiated by us (`EVENT_UPGRADE_PATH_AVAILABLE`),
+/// validates the peer's `CLIENT_INTRODUCTION`, and replies with `CLIENT_INTRODUCTION_ACK`.
+pub async fn accept_bwu_client_introduction(
+    listener: &TcpListener,
+    expected_remote_endpoint_id: &str,
+) -> Result<TcpStream, String> {
+    let (mut sock, addr) = timeout(BWU_LAN_TIMEOUT, listener.accept())
+        .await
+        .map_err(|_| "BWU initiator accept timed out".to_string())?
+        .map_err(|e| format!("BWU initiator accept failed: {e}"))?;
+    let _ = sock.set_nodelay(true);
+
+    let intro = timeout(BWU_LAN_TIMEOUT, read_offline_frame(&mut sock))
+        .await
+        .map_err(|_| "BWU CLIENT_INTRODUCTION read timed out".to_string())?
+        .map_err(|e| format!("BWU CLIENT_INTRODUCTION read failed: {e}"))?;
+    let bwu = intro
+        .v1
+        .and_then(|v| v.bandwidth_upgrade_negotiation)
+        .ok_or_else(|| "missing BWU frame on upgraded socket".to_string())?;
+    if bwu.event_type != Some(BandwidthUpgradeNegotiationFrame::EVENT_CLIENT_INTRODUCTION) {
+        return Err(format!("unexpected BWU event on upgraded socket: {:?}", bwu.event_type));
+    }
+    let got_eid = bwu
+        .client_introduction
+        .and_then(|c| c.endpoint_id)
+        .unwrap_or_default();
+    if !expected_remote_endpoint_id.is_empty() && got_eid != expected_remote_endpoint_id {
+        return Err(format!(
+            "BWU endpoint mismatch: expected {expected_remote_endpoint_id}, got {got_eid}"
+        ));
+    }
+
+    let ack = build_client_introduction_ack_frame();
+    timeout(BWU_LAN_TIMEOUT, write_offline_frame(&mut sock, &ack))
+        .await
+        .map_err(|_| "BWU CLIENT_INTRODUCTION_ACK write timed out".to_string())?
+        .map_err(|e| format!("BWU CLIENT_INTRODUCTION_ACK write failed: {e}"))?;
+
+    info!("BWU initiator accepted upgraded TCP connection from {addr} (eid={got_eid})");
+    Ok(sock)
+}
+
 /// Connects to an advertised BWU endpoint, sends `CLIENT_INTRODUCTION`, and optionally waits
-/// for `CLIENT_INTRODUCTION_ACK`.
+/// for `CLIENT_INTRODUCTION_ACK`. Returns the upgraded TCP stream and an optional RAII Wi-Fi
+/// cleanup guard when a temporary hotspot profile was joined.
 pub async fn connect_bwu_target(
     target: &BwuTarget,
     local_endpoint_id: &str,
     expect_ack: bool,
-) -> Result<TcpStream, String> {
-    let mut stream = match target {
+) -> Result<(TcpStream, Option<BwuWifiGuard>), String> {
+    let (mut stream, wifi_guard) = match target {
         BwuTarget::WifiLan { ip, port } => {
             info!("BWU: connecting to Wi-Fi LAN upgrade endpoint {ip}:{port}");
             let s = timeout(BWU_LAN_TIMEOUT, TcpStream::connect((*ip, *port)))
@@ -168,7 +296,7 @@ pub async fn connect_bwu_target(
                 .map_err(|_| format!("BWU Wi-Fi LAN connect to {ip}:{port} timed out"))?
                 .map_err(|e| format!("BWU Wi-Fi LAN connect failed: {e}"))?;
             let _ = s.set_nodelay(true);
-            s
+            (s, None)
         }
         BwuTarget::WifiHotspot {
             ssid,
@@ -178,9 +306,10 @@ pub async fn connect_bwu_target(
         } => {
             info!("BWU: joining temporary Wi-Fi hotspot '{ssid}' -> {gateway}:{port}");
             join_temporary_wifi(ssid, password).await?;
+            let guard = BwuWifiGuard::new(ssid.clone());
             let deadline = tokio::time::Instant::now() + BWU_HOTSPOT_CONNECT_TIMEOUT;
             let mut last_err = String::from("hotspot TCP unreachable");
-            loop {
+            let s = loop {
                 let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
                 if remaining.is_zero() {
                     return Err(format!(
@@ -201,7 +330,17 @@ pub async fn connect_bwu_target(
                         last_err = "connect attempt timed out".into();
                     }
                 }
-            }
+            };
+            (s, Some(guard))
+        }
+        BwuTarget::WebRtc { peer_id, location } => {
+            debug!(
+                "BWU: peer advertised WebRTC upgrade (peer_id={peer_id}, location={location:?}); \
+                 Tachyon WebRTC signaling requires Google Play Services attestation — falling back"
+            );
+            return Err(format!(
+                "WebRTC Tachyon signaling unavailable for peer {peer_id}"
+            ));
         }
     };
 
@@ -226,7 +365,7 @@ pub async fn connect_bwu_target(
     }
 
     debug!("BWU upgraded TCP channel established for endpoint {local_endpoint_id}");
-    Ok(stream)
+    Ok((stream, wifi_guard))
 }
 
 #[cfg(target_os = "windows")]
@@ -305,6 +444,18 @@ async fn join_temporary_wifi(ssid: &str, password: &str) -> Result<(), String> {
     .map_err(|e| format!("join_temporary_wifi task error: {e}"))?
 }
 
+#[cfg(target_os = "windows")]
+fn cleanup_temporary_wifi(ssid: &str) {
+    let _ = std::process::Command::new("netsh")
+        .args(["wlan", "disconnect"])
+        .output();
+    let name_arg = format!("name={ssid}");
+    let _ = std::process::Command::new("netsh")
+        .args(["wlan", "delete", "profile", &name_arg])
+        .output();
+    debug!("BWU: cleaned up temporary Windows Wi-Fi profile '{ssid}'");
+}
+
 #[cfg(target_os = "linux")]
 async fn join_temporary_wifi(ssid: &str, password: &str) -> Result<(), String> {
     let ssid_owned = ssid.to_string();
@@ -331,6 +482,14 @@ async fn join_temporary_wifi(ssid: &str, password: &str) -> Result<(), String> {
     .map_err(|e| format!("join_temporary_wifi task error: {e}"))?
 }
 
+#[cfg(target_os = "linux")]
+fn cleanup_temporary_wifi(ssid: &str) {
+    let _ = std::process::Command::new("nmcli")
+        .args(["connection", "delete", "id", ssid])
+        .output();
+    debug!("BWU: cleaned up temporary Linux NetworkManager profile '{ssid}'");
+}
+
 #[cfg(target_os = "macos")]
 async fn join_temporary_wifi(ssid: &str, password: &str) -> Result<(), String> {
     let ssid_owned = ssid.to_string();
@@ -352,19 +511,32 @@ async fn join_temporary_wifi(ssid: &str, password: &str) -> Result<(), String> {
     .map_err(|e| format!("join_temporary_wifi task error: {e}"))?
 }
 
+#[cfg(target_os = "macos")]
+fn cleanup_temporary_wifi(ssid: &str) {
+    let _ = std::process::Command::new("networksetup")
+        .args(["-removepreferredwirelessnetwork", "en0", ssid])
+        .output();
+    debug!("BWU: removed temporary macOS Wi-Fi network '{ssid}'");
+}
+
 #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 async fn join_temporary_wifi(_ssid: &str, _password: &str) -> Result<(), String> {
     Err("Temporary Wi-Fi hotspot join is not supported on this OS".into())
 }
 
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+fn cleanup_temporary_wifi(_ssid: &str) {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::proto::offline::{WifiDirectCredentials, WifiHotspotCredentials, WifiLanSocket};
-    use tokio::net::TcpListener;
+    use crate::proto::offline::{
+        LocationHint, WebRtcCredentials, WifiDirectCredentials, WifiHotspotCredentials,
+        WifiLanSocket,
+    };
 
     #[test]
-    fn parses_wifi_lan_and_hotspot_upgrade_paths() {
+    fn parses_wifi_lan_hotspot_direct_and_webrtc_upgrade_paths() {
         let lan = UpgradePathInfo {
             medium: Some(UpgradePathInfo::MEDIUM_WIFI_LAN),
             wifi_lan_socket: Some(WifiLanSocket {
@@ -422,51 +594,50 @@ mod tests {
                 port: 49152,
             })
         );
+
+        let webrtc = UpgradePathInfo {
+            medium: Some(UpgradePathInfo::MEDIUM_WEB_RTC),
+            web_rtc_credentials: Some(WebRtcCredentials {
+                peer_id: Some("peer-12345".into()),
+                location_hint: Some(LocationHint {
+                    location: Some("US".into()),
+                    format: Some(2),
+                }),
+            }),
+            ..Default::default()
+        };
+        assert_eq!(
+            parse_upgrade_path_info(&webrtc),
+            Some(BwuTarget::WebRtc {
+                peer_id: "peer-12345".into(),
+                location: Some("US".into()),
+            })
+        );
     }
 
     #[tokio::test]
-    async fn bwu_wifi_lan_connects_and_exchanges_client_introduction_ack() {
+    async fn bwu_initiator_and_responder_upgrade_handshake() {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
 
+        let adv = build_upgrade_path_available_wifi_lan(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
+        let info = adv
+            .v1
+            .unwrap()
+            .bandwidth_upgrade_negotiation
+            .unwrap()
+            .upgrade_path_info
+            .unwrap();
+        let target = parse_upgrade_path_info(&info).unwrap();
+
         let server = tokio::spawn(async move {
-            let (mut sock, _) = listener.accept().await.unwrap();
-            let intro = read_offline_frame(&mut sock).await.unwrap();
-            let bwu = intro
-                .v1
+            accept_bwu_client_introduction(&listener, "ABCD")
+                .await
                 .unwrap()
-                .bandwidth_upgrade_negotiation
-                .unwrap();
-            assert_eq!(
-                bwu.event_type,
-                Some(BandwidthUpgradeNegotiationFrame::EVENT_CLIENT_INTRODUCTION)
-            );
-            assert_eq!(
-                bwu.client_introduction.unwrap().endpoint_id.as_deref(),
-                Some("ABCD")
-            );
-            let ack = OfflineFrame {
-                version: Some(OfflineFrame::VERSION_V1),
-                v1: Some(OfflineV1Frame {
-                    r#type: Some(OfflineV1Frame::TYPE_BANDWIDTH_UPGRADE_NEGOTIATION),
-                    bandwidth_upgrade_negotiation: Some(BandwidthUpgradeNegotiationFrame {
-                        event_type: Some(
-                            BandwidthUpgradeNegotiationFrame::EVENT_CLIENT_INTRODUCTION_ACK,
-                        ),
-                        upgrade_path_info: None,
-                        client_introduction: None,
-                    }),
-                    ..Default::default()
-                }),
-            };
-            write_offline_frame(&mut sock, &ack).await.unwrap();
         });
 
-        let target = BwuTarget::WifiLan {
-            ip: IpAddr::V4(Ipv4Addr::LOCALHOST),
-            port,
-        };
-        let _upgraded = connect_bwu_target(&target, "ABCD", true).await.unwrap();
-        server.await.unwrap();
+        let (_client_stream, guard) = connect_bwu_target(&target, "ABCD", true).await.unwrap();
+        assert!(guard.is_none());
+        let _server_stream = server.await.unwrap();
     }
 }

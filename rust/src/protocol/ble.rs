@@ -431,7 +431,212 @@ mod platform {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+mod platform {
+    use std::ffi::c_void;
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    use super::{
+        parse_fast_initiation_service_data, parse_nearby_ble_service_data, BleDiscoveredPeer,
+        FAST_INIT_SERVICE_UUID, NEARBY_CONNECTIONS_BLE_UUID,
+    };
+
+    type BleCb = extern "C" fn(u16, *const u8, usize, i16, *mut c_void);
+
+    extern "C" {
+        fn ms_macos_ble_start_scan(uuid16: u16, cb: BleCb, ctx: *mut c_void) -> *mut c_void;
+        fn ms_macos_ble_stop_scan(handle: *mut c_void);
+        fn ms_macos_ble_start_adv(uuid16: u16) -> *mut c_void;
+        fn ms_macos_ble_stop_adv(handle: *mut c_void);
+    }
+
+    pub struct PlatformBlePublisher {
+        handle: *mut c_void,
+    }
+
+    unsafe impl Send for PlatformBlePublisher {}
+    unsafe impl Sync for PlatformBlePublisher {}
+
+    impl PlatformBlePublisher {
+        pub fn start(
+            service_uuid16: u16,
+            _payload: &[u8],
+            _extended: bool,
+        ) -> Result<Self, String> {
+            let handle = unsafe { ms_macos_ble_start_adv(service_uuid16) };
+            if handle.is_null() {
+                return Err("macOS CoreBluetooth peripheral advertising failed".into());
+            }
+            Ok(Self { handle })
+        }
+
+        pub fn stop(&mut self) {
+            if !self.handle.is_null() {
+                unsafe { ms_macos_ble_stop_adv(self.handle) };
+                self.handle = std::ptr::null_mut();
+            }
+        }
+    }
+
+    impl Drop for PlatformBlePublisher {
+        fn drop(&mut self) {
+            self.stop();
+        }
+    }
+
+    struct FastInitCtx {
+        cb: Arc<dyn Fn(bool, i16) + Send + Sync>,
+        last_fired: Mutex<Option<Instant>>,
+    }
+
+    extern "C" fn fast_init_trampoline(
+        uuid16: u16,
+        data: *const u8,
+        len: usize,
+        rssi: i16,
+        ctx: *mut c_void,
+    ) {
+        if data.is_null() || len == 0 || ctx.is_null() || rssi < -65 {
+            return;
+        }
+        let payload = unsafe { std::slice::from_raw_parts(data, len) };
+        let mut section = Vec::with_capacity(2 + len);
+        section.extend_from_slice(&uuid16.to_le_bytes());
+        section.extend_from_slice(payload);
+        if let Some(silent) = parse_fast_initiation_service_data(&section) {
+            if !silent {
+                let ctx_ref = unsafe { &*(ctx as *const FastInitCtx) };
+                let mut guard = ctx_ref.last_fired.lock().unwrap();
+                let should_fire = guard
+                    .map(|t| t.elapsed() >= Duration::from_secs(300))
+                    .unwrap_or(true);
+                if should_fire {
+                    *guard = Some(Instant::now());
+                    drop(guard);
+                    (ctx_ref.cb)(silent, rssi);
+                }
+            }
+        }
+    }
+
+    pub struct PlatformBleWatcher {
+        handle: *mut c_void,
+        ctx_ptr: *mut FastInitCtx,
+    }
+
+    unsafe impl Send for PlatformBleWatcher {}
+    unsafe impl Sync for PlatformBleWatcher {}
+
+    impl PlatformBleWatcher {
+        pub fn start(on_fast_init: Arc<dyn Fn(bool, i16) + Send + Sync>) -> Result<Self, String> {
+            let ctx_ptr = Box::into_raw(Box::new(FastInitCtx {
+                cb: on_fast_init,
+                last_fired: Mutex::new(None),
+            }));
+            let handle = unsafe {
+                ms_macos_ble_start_scan(
+                    FAST_INIT_SERVICE_UUID,
+                    fast_init_trampoline,
+                    ctx_ptr as *mut c_void,
+                )
+            };
+            if handle.is_null() {
+                unsafe { drop(Box::from_raw(ctx_ptr)) };
+                return Err("macOS CoreBluetooth Fast Initiation scanner failed".into());
+            }
+            Ok(Self { handle, ctx_ptr })
+        }
+
+        pub fn stop(&mut self) {
+            if !self.handle.is_null() {
+                unsafe { ms_macos_ble_stop_scan(self.handle) };
+                self.handle = std::ptr::null_mut();
+            }
+            if !self.ctx_ptr.is_null() {
+                unsafe { drop(Box::from_raw(self.ctx_ptr)) };
+                self.ctx_ptr = std::ptr::null_mut();
+            }
+        }
+    }
+
+    impl Drop for PlatformBleWatcher {
+        fn drop(&mut self) {
+            self.stop();
+        }
+    }
+
+    struct NearbyScanCtx {
+        cb: Arc<dyn Fn(BleDiscoveredPeer) + Send + Sync>,
+    }
+
+    extern "C" fn nearby_scan_trampoline(
+        uuid16: u16,
+        data: *const u8,
+        len: usize,
+        rssi: i16,
+        ctx: *mut c_void,
+    ) {
+        if data.is_null() || len == 0 || ctx.is_null() {
+            return;
+        }
+        let payload = unsafe { std::slice::from_raw_parts(data, len) };
+        let mut section = Vec::with_capacity(2 + len);
+        section.extend_from_slice(&uuid16.to_le_bytes());
+        section.extend_from_slice(payload);
+        if let Some(peer) = parse_nearby_ble_service_data(&section, rssi) {
+            let ctx_ref = unsafe { &*(ctx as *const NearbyScanCtx) };
+            (ctx_ref.cb)(peer);
+        }
+    }
+
+    pub struct PlatformBleNearbyScanner {
+        handle: *mut c_void,
+        ctx_ptr: *mut NearbyScanCtx,
+    }
+
+    unsafe impl Send for PlatformBleNearbyScanner {}
+    unsafe impl Sync for PlatformBleNearbyScanner {}
+
+    impl PlatformBleNearbyScanner {
+        pub fn start(
+            on_peer: Arc<dyn Fn(BleDiscoveredPeer) + Send + Sync>,
+        ) -> Result<Self, String> {
+            let ctx_ptr = Box::into_raw(Box::new(NearbyScanCtx { cb: on_peer }));
+            let handle = unsafe {
+                ms_macos_ble_start_scan(
+                    NEARBY_CONNECTIONS_BLE_UUID,
+                    nearby_scan_trampoline,
+                    ctx_ptr as *mut c_void,
+                )
+            };
+            if handle.is_null() {
+                unsafe { drop(Box::from_raw(ctx_ptr)) };
+                return Err("macOS CoreBluetooth 0xFEF3 scanner failed".into());
+            }
+            Ok(Self { handle, ctx_ptr })
+        }
+
+        pub fn stop(&mut self) {
+            if !self.handle.is_null() {
+                unsafe { ms_macos_ble_stop_scan(self.handle) };
+                self.handle = std::ptr::null_mut();
+            }
+            if !self.ctx_ptr.is_null() {
+                unsafe { drop(Box::from_raw(self.ctx_ptr)) };
+                self.ctx_ptr = std::ptr::null_mut();
+            }
+        }
+    }
+
+    impl Drop for PlatformBleNearbyScanner {
+        fn drop(&mut self) {
+            self.stop();
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 mod platform {
     use std::sync::Arc;
 

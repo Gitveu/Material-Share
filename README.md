@@ -8,7 +8,8 @@ Cross-platform Google Quick Share / Nearby Sharing desktop client for Windows, m
 
 ## Features
 
-- Local discovery and advertising over mDNS (`_FC9F5ED42C8A._tcp.local.`), with native Avahi integration on Linux and self-host filtering.
+- Local discovery and advertising over mDNS (`_FC9F5ED42C8A._tcp.local.`, native Avahi on Linux) and BLE (`0xFEF3` / `0xFE2C` Fast Initiation on Windows, Linux BlueZ, and macOS CoreBluetooth).
+- Transports: Wi-Fi LAN TCP, Bluetooth Classic RFCOMM (`NEARBY_SHARING` UUID), automatic Bandwidth Upgrade (BWU) from Bluetooth to Wi-Fi LAN / temporary Wi-Fi Hotspot / Wi-Fi Direct with profile cleanup, plus manual Direct Wi-Fi hotspot mode.
 - End-to-end encrypted transfers using UKEY2 (`P-256 ECDH`, `SHA-512`), `D2DConnectionContextV1` (`AES-256-CBC` + `HMAC-SHA256`), and Quick Share certificates (`AES-256-CTR` + `ECDSA P-256`).
 - Sending and receiving files, nested folders, text/URLs, and Wi-Fi credentials, plus router-free Direct Wi-Fi hotspot mode.
 - QR code pairing (`https://near.by/qrcode?key=...`) with cryptographic verification.

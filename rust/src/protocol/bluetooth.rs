@@ -537,7 +537,135 @@ mod platform {
     }
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+#[cfg(target_os = "macos")]
+mod platform {
+    use std::ffi::c_void;
+    use std::sync::Mutex;
+
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+    use tokio::runtime::Handle;
+    use tokio::sync::mpsc;
+
+    use super::IncomingBluetoothConnection;
+
+    type RfcommDataCb = extern "C" fn(*const u8, usize, *mut c_void);
+    type RfcommClosedCb = extern "C" fn(*mut c_void);
+
+    extern "C" {
+        fn ms_macos_rfcomm_connect(
+            mac: *const u8,
+            on_data: RfcommDataCb,
+            on_closed: RfcommClosedCb,
+            ctx: *mut c_void,
+        ) -> *mut c_void;
+        fn ms_macos_rfcomm_write(handle: *mut c_void, data: *const u8, len: usize) -> i32;
+        fn ms_macos_rfcomm_close(handle: *mut c_void);
+    }
+
+    struct RfcommCtx {
+        tx: Mutex<Option<mpsc::UnboundedSender<Vec<u8>>>>,
+    }
+
+    extern "C" fn on_rfcomm_data(data: *const u8, len: usize, ctx: *mut c_void) {
+        if data.is_null() || len == 0 || ctx.is_null() {
+            return;
+        }
+        let bytes = unsafe { std::slice::from_raw_parts(data, len) }.to_vec();
+        let ctx_ref = unsafe { &*(ctx as *const RfcommCtx) };
+        if let Some(tx) = ctx_ref.tx.lock().unwrap().as_ref() {
+            let _ = tx.send(bytes);
+        }
+    }
+
+    extern "C" fn on_rfcomm_closed(ctx: *mut c_void) {
+        if ctx.is_null() {
+            return;
+        }
+        let ctx_ref = unsafe { &*(ctx as *const RfcommCtx) };
+        ctx_ref.tx.lock().unwrap().take();
+    }
+
+    struct RawHandle(*mut c_void);
+    unsafe impl Send for RawHandle {}
+    unsafe impl Sync for RawHandle {}
+
+    pub struct BluetoothRfcommServer;
+
+    impl BluetoothRfcommServer {
+        pub fn start(
+            _rt: Handle,
+        ) -> Result<(Self, mpsc::UnboundedReceiver<IncomingBluetoothConnection>), String> {
+            Err("macOS incoming RFCOMM server uses Wi-Fi LAN / BLE discovery".into())
+        }
+
+        pub fn stop(&mut self) {}
+    }
+
+    pub async fn connect_rfcomm(mac: [u8; 6]) -> Result<DuplexStream, String> {
+        let rt = Handle::current();
+        tokio::task::spawn_blocking(move || {
+            let (in_tx, mut in_rx) = mpsc::unbounded_channel::<Vec<u8>>();
+            let ctx_ptr = Box::into_raw(Box::new(RfcommCtx {
+                tx: Mutex::new(Some(in_tx)),
+            }));
+            let raw = unsafe {
+                ms_macos_rfcomm_connect(
+                    mac.as_ptr(),
+                    on_rfcomm_data,
+                    on_rfcomm_closed,
+                    ctx_ptr as *mut c_void,
+                )
+            };
+            if raw.is_null() {
+                unsafe { drop(Box::from_raw(ctx_ptr)) };
+                return Err("macOS IOBluetooth RFCOMM connect failed".into());
+            }
+
+            let handle = RawHandle(raw);
+            let ctx_holder = RawHandle(ctx_ptr as *mut c_void);
+            let (app_side, bridge_side) = tokio::io::duplex(256 * 1024);
+            let (mut bridge_read, mut bridge_write) = tokio::io::split(bridge_side);
+
+            rt.spawn(async move {
+                while let Some(chunk) = in_rx.recv().await {
+                    if bridge_write.write_all(&chunk).await.is_err() {
+                        break;
+                    }
+                }
+                let _ = bridge_write.shutdown().await;
+            });
+
+            std::thread::Builder::new()
+                .name("bt-rfcomm-macos-out".into())
+                .spawn(move || {
+                    let h = handle;
+                    let c = ctx_holder;
+                    let mut buf = vec![0u8; 32 * 1024];
+                    loop {
+                        let n = match rt.block_on(bridge_read.read(&mut buf)) {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => n,
+                        };
+                        let rc = unsafe { ms_macos_rfcomm_write(h.0, buf.as_ptr(), n) };
+                        if rc != 0 {
+                            break;
+                        }
+                    }
+                    unsafe {
+                        ms_macos_rfcomm_close(h.0);
+                        drop(Box::from_raw(c.0 as *mut RfcommCtx));
+                    }
+                })
+                .map_err(|e| format!("spawn bt-rfcomm-macos-out: {e}"))?;
+
+            Ok(app_side)
+        })
+        .await
+        .map_err(|e| format!("macOS RFCOMM connect task failed: {e}"))?
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 mod platform {
     use tokio::io::DuplexStream;
     use tokio::runtime::Handle;

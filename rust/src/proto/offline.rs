@@ -196,6 +196,22 @@ pub struct WifiDirectCredentials {
 }
 
 #[derive(Clone, PartialEq, Message)]
+pub struct LocationHint {
+    #[prost(string, optional, tag = "1")]
+    pub location: Option<String>,
+    #[prost(int32, optional, tag = "2")]
+    pub format: Option<i32>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct WebRtcCredentials {
+    #[prost(string, optional, tag = "1")]
+    pub peer_id: Option<String>,
+    #[prost(message, optional, tag = "2")]
+    pub location_hint: Option<LocationHint>,
+}
+
+#[derive(Clone, PartialEq, Message)]
 pub struct UpgradePathInfo {
     #[prost(int32, optional, tag = "1")]
     pub medium: Option<i32>,
@@ -203,6 +219,8 @@ pub struct UpgradePathInfo {
     pub wifi_hotspot_credentials: Option<WifiHotspotCredentials>,
     #[prost(message, optional, tag = "4")]
     pub wifi_lan_socket: Option<WifiLanSocket>,
+    #[prost(message, optional, tag = "5")]
+    pub web_rtc_credentials: Option<WebRtcCredentials>,
     #[prost(bool, optional, tag = "6")]
     pub supports_disabling_encryption: Option<bool>,
     #[prost(bool, optional, tag = "7")]

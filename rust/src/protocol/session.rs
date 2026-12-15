@@ -42,8 +42,9 @@ use crate::{
     },
     protocol::{
         bwu::{
-            build_last_write_frame, build_safe_to_close_frame, connect_bwu_target,
-            parse_upgrade_path_info,
+            accept_bwu_client_introduction, build_last_write_frame, build_safe_to_close_frame,
+            build_upgrade_path_available_wifi_lan, connect_bwu_target, parse_upgrade_path_info,
+            BwuWifiGuard,
         },
         endpoint_info::SharingAdvertisement,
         qr::QrCodeSession,
@@ -59,16 +60,22 @@ use crate::{
 /// slower primary medium (e.g. Bluetooth RFCOMM) to a fast Wi-Fi LAN / Hotspot TCP socket.
 enum SessionStream<S> {
     Primary(S),
-    Upgraded(TcpStream),
+    Upgraded {
+        stream: TcpStream,
+        _wifi_guard: Option<BwuWifiGuard>,
+    },
 }
 
 impl<S> SessionStream<S> {
     fn is_upgraded(&self) -> bool {
-        matches!(self, Self::Upgraded(_))
+        matches!(self, Self::Upgraded { .. })
     }
 
-    fn upgrade_to(&mut self, tcp: TcpStream) {
-        *self = Self::Upgraded(tcp);
+    fn upgrade_to(&mut self, tcp: TcpStream, wifi_guard: Option<BwuWifiGuard>) {
+        *self = Self::Upgraded {
+            stream: tcp,
+            _wifi_guard: wifi_guard,
+        };
     }
 }
 
@@ -80,7 +87,7 @@ impl<S: AsyncRead + Unpin> AsyncRead for SessionStream<S> {
     ) -> Poll<std::io::Result<()>> {
         match &mut *self {
             Self::Primary(s) => Pin::new(s).poll_read(cx, buf),
-            Self::Upgraded(s) => Pin::new(s).poll_read(cx, buf),
+            Self::Upgraded { stream, .. } => Pin::new(stream).poll_read(cx, buf),
         }
     }
 }
@@ -93,21 +100,21 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for SessionStream<S> {
     ) -> Poll<std::io::Result<usize>> {
         match &mut *self {
             Self::Primary(s) => Pin::new(s).poll_write(cx, buf),
-            Self::Upgraded(s) => Pin::new(s).poll_write(cx, buf),
+            Self::Upgraded { stream, .. } => Pin::new(stream).poll_write(cx, buf),
         }
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
         match &mut *self {
             Self::Primary(s) => Pin::new(s).poll_flush(cx),
-            Self::Upgraded(s) => Pin::new(s).poll_flush(cx),
+            Self::Upgraded { stream, .. } => Pin::new(stream).poll_flush(cx),
         }
     }
 
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
         match &mut *self {
             Self::Primary(s) => Pin::new(s).poll_shutdown(cx),
-            Self::Upgraded(s) => Pin::new(s).poll_shutdown(cx),
+            Self::Upgraded { stream, .. } => Pin::new(stream).poll_shutdown(cx),
         }
     }
 }
@@ -323,7 +330,7 @@ async fn handle_bwu_frame<S: AsyncRead + AsyncWrite + Unpin>(
                 if let Some(target) = parse_upgrade_path_info(info) {
                     let expect_ack = info.supports_client_introduction_ack.unwrap_or(false);
                     match connect_bwu_target(&target, local_endpoint_id, expect_ack).await {
-                        Ok(upgraded_tcp) => {
+                        Ok((upgraded_tcp, wifi_guard)) => {
                             let last_write = build_last_write_frame();
                             write_encrypted_offline_frame(stream, ctx, &last_write).await?;
 
@@ -353,7 +360,7 @@ async fn handle_bwu_frame<S: AsyncRead + AsyncWrite + Unpin>(
 
                             let safe_close = build_safe_to_close_frame();
                             let _ = write_encrypted_offline_frame(stream, ctx, &safe_close).await;
-                            stream.upgrade_to(upgraded_tcp);
+                            stream.upgrade_to(upgraded_tcp, wifi_guard);
                             debug!("BWU: switched active session stream to upgraded TCP channel");
                             return Ok(());
                         }
@@ -370,6 +377,77 @@ async fn handle_bwu_frame<S: AsyncRead + AsyncWrite + Unpin>(
         write_encrypted_offline_frame(stream, ctx, &reply).await?;
     }
     Ok(())
+}
+
+/// Proactively offers a `WIFI_LAN` Bandwidth Upgrade to a peer connected over Bluetooth
+/// Classic RFCOMM when this host has a LAN IPv4 address. If the peer connects to our temporary
+/// TCP listener and completes `CLIENT_INTRODUCTION`, switches the active stream seamlessly.
+async fn try_initiate_wifi_lan_bwu<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut SessionStream<S>,
+    ctx: &mut D2dConnectionContext,
+    remote_endpoint_id: &str,
+) {
+    if stream.is_upgraded() {
+        return;
+    }
+    let Some(local_ip) = crate::diagnostics::get_local_lan_ips()
+        .into_iter()
+        .find_map(|s| s.parse::<std::net::IpAddr>().ok())
+    else {
+        return;
+    };
+    let Ok(listener) = tokio::net::TcpListener::bind((local_ip, 0)).await else {
+        return;
+    };
+    let Ok(local_addr) = listener.local_addr() else {
+        return;
+    };
+
+    let offer = build_upgrade_path_available_wifi_lan(local_ip, local_addr.port());
+    if write_encrypted_offline_frame(stream, ctx, &offer)
+        .await
+        .is_err()
+    {
+        return;
+    }
+
+    let Ok(upgraded_tcp) = accept_bwu_client_introduction(&listener, remote_endpoint_id).await
+    else {
+        debug!("BWU initiator: peer did not connect to Wi-Fi LAN upgrade; staying on Bluetooth");
+        return;
+    };
+
+    let last_write = build_last_write_frame();
+    if write_encrypted_offline_frame(stream, ctx, &last_write)
+        .await
+        .is_err()
+    {
+        return;
+    }
+
+    let _ = timeout(Duration::from_secs(3), async {
+        loop {
+            let Ok(msg) = read_encrypted_offline_frame(stream, ctx).await else {
+                break;
+            };
+            let Some(v1) = msg.v1 else { continue };
+            if v1.r#type == Some(OfflineV1Frame::TYPE_BANDWIDTH_UPGRADE_NEGOTIATION)
+                && v1
+                    .bandwidth_upgrade_negotiation
+                    .as_ref()
+                    .and_then(|b| b.event_type)
+                    == Some(BandwidthUpgradeNegotiationFrame::EVENT_LAST_WRITE_TO_PRIOR_CHANNEL)
+            {
+                break;
+            }
+        }
+    })
+    .await;
+
+    let safe_close = build_safe_to_close_frame();
+    let _ = write_encrypted_offline_frame(stream, ctx, &safe_close).await;
+    stream.upgrade_to(upgraded_tcp, None);
+    debug!("BWU initiator: upgraded incoming Bluetooth session to Wi-Fi LAN TCP");
 }
 
 async fn read_sharing_frame<S: AsyncRead + AsyncWrite + Unpin>(
@@ -742,6 +820,12 @@ pub async fn handle_incoming_session_on_stream<S: AsyncRead + AsyncWrite + Unpin
     )
     .await
     .map_err(|_| TransportError::Protocol("timeout waiting for PAIRED_KEY_RESULT".into()))??;
+
+    // 5b. If connected over Bluetooth RFCOMM and we have a LAN IP, proactively offer a fast
+    //     Wi-Fi LAN Bandwidth Upgrade before payload transfer begins.
+    if medium == "BLUETOOTH" && !stream.is_upgraded() {
+        try_initiate_wifi_lan_bwu(&mut stream, &mut ctx, &remote_eid).await;
+    }
 
     // 6. Read IntroductionFrame
     let intro_v1 = timeout(

@@ -8,7 +8,8 @@
 
 ## Возможности
 
-- Обнаружение и реклама в локальной сети через mDNS (`_FC9F5ED42C8A._tcp.local.`), с нативной поддержкой Avahi на Linux и фильтрацией собственного хоста.
+- Обнаружение и реклама через mDNS (`_FC9F5ED42C8A._tcp.local.`, нативный Avahi на Linux) и BLE (`0xFEF3` / `0xFE2C` Fast Initiation на Windows, Linux BlueZ и macOS CoreBluetooth).
+- Транспорты: Wi-Fi LAN TCP, Bluetooth Classic RFCOMM (`NEARBY_SHARING` UUID), автоматический Bandwidth Upgrade (BWU) с Bluetooth на Wi-Fi LAN / временный Wi-Fi Hotspot / Wi-Fi Direct с автоочисткой профиля, а также ручной режим Direct Wi-Fi.
 - Шифрование передач через UKEY2 (`P-256 ECDH`, `SHA-512`), `D2DConnectionContextV1` (`AES-256-CBC` + `HMAC-SHA256`) и сертификаты Quick Share (`AES-256-CTR` + `ECDSA P-256`).
 - Отправка и приём файлов, вложенных папок, текста/ссылок и учётных данных Wi-Fi, а также режим Direct Wi-Fi (точка доступа без роутера).
 - Подключение по QR-коду (`https://near.by/qrcode?key=...`) с криптографическим подтверждением.
