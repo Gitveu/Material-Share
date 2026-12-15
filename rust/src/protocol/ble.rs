@@ -698,11 +698,12 @@ mod platform {
             .chars()
             .filter(|c| c.is_ascii_hexdigit())
             .collect();
-        if cleaned.len() < 4 || cleaned.len() % 2 != 0 {
+        if cleaned.len() < 4 || !cleaned.len().is_multiple_of(2) {
             return None;
         }
         let mut out = Vec::with_capacity(cleaned.len() / 2);
-        for chunk in cleaned.as_bytes().chunks_exact(2) {
+        let (chunks, _) = cleaned.as_bytes().as_chunks::<2>();
+        for chunk in chunks {
             let s = std::str::from_utf8(chunk).ok()?;
             out.push(u8::from_str_radix(s, 16).ok()?);
         }
@@ -773,7 +774,7 @@ mod platform {
                         })
                         .ok();
                 }
-                return Ok(Self { child: Some(child) });
+                Ok(Self { child: Some(child) })
             }
             #[cfg(not(target_os = "linux"))]
             {
@@ -859,7 +860,7 @@ mod platform {
                         })
                         .ok();
                 }
-                return Ok(Self { child: Some(child) });
+                Ok(Self { child: Some(child) })
             }
             #[cfg(not(target_os = "linux"))]
             {
