@@ -487,26 +487,201 @@ mod platform {
         }
     }
 
-    pub struct PlatformBleWatcher;
-
-    impl PlatformBleWatcher {
-        pub fn start(_on_fast_init: Arc<dyn Fn(bool, i16) + Send + Sync>) -> Result<Self, String> {
-            Err("BLE Fast Initiation scanning is not enabled on this OS".into())
+    #[cfg(target_os = "linux")]
+    fn parse_hex_bytes(hex_str: &str) -> Option<Vec<u8>> {
+        let cleaned: String = hex_str
+            .chars()
+            .filter(|c| c.is_ascii_hexdigit())
+            .collect();
+        if cleaned.len() < 4 || cleaned.len() % 2 != 0 {
+            return None;
         }
-
-        pub fn stop(&mut self) {}
+        let mut out = Vec::with_capacity(cleaned.len() / 2);
+        for chunk in cleaned.as_bytes().chunks_exact(2) {
+            let s = std::str::from_utf8(chunk).ok()?;
+            out.push(u8::from_str_radix(s, 16).ok()?);
+        }
+        Some(out)
     }
 
-    pub struct PlatformBleNearbyScanner;
+    pub struct PlatformBleWatcher {
+        #[cfg(target_os = "linux")]
+        child: Option<std::process::Child>,
+    }
+
+    impl PlatformBleWatcher {
+        pub fn start(on_fast_init: Arc<dyn Fn(bool, i16) + Send + Sync>) -> Result<Self, String> {
+            #[cfg(target_os = "linux")]
+            {
+                use std::io::{BufRead, BufReader};
+                use std::process::{Command, Stdio};
+                use std::time::{Duration, Instant};
+
+                let mut child = Command::new("busctl")
+                    .args([
+                        "--system",
+                        "monitor",
+                        "--match",
+                        "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'",
+                    ])
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .map_err(|e| format!("busctl monitor failed: {e}"))?;
+
+                if let Some(stdout) = child.stdout.take() {
+                    std::thread::Builder::new()
+                        .name("ble-fastinit-linux".into())
+                        .spawn(move || {
+                            let reader = BufReader::new(stdout);
+                            let mut seen_fe2c = false;
+                            let mut last_fired: Option<Instant> = None;
+                            for line in reader.lines().map_while(Result::ok) {
+                                let lower = line.to_ascii_lowercase();
+                                if lower.contains("0000fe2c-0000-1000-8000-00805f9b34fb") {
+                                    seen_fe2c = true;
+                                    continue;
+                                }
+                                if seen_fe2c {
+                                    seen_fe2c = false;
+                                    if let Some(payload) = parse_hex_bytes(&line) {
+                                        let mut section = Vec::with_capacity(2 + payload.len());
+                                        section.extend_from_slice(
+                                            &super::FAST_INIT_SERVICE_UUID.to_le_bytes(),
+                                        );
+                                        section.extend_from_slice(&payload);
+                                        if let Some(silent) =
+                                            super::parse_fast_initiation_service_data(&section)
+                                        {
+                                            if !silent
+                                                && last_fired
+                                                    .map(|t| t.elapsed() >= Duration::from_secs(300))
+                                                    .unwrap_or(true)
+                                            {
+                                                last_fired = Some(Instant::now());
+                                                on_fast_init(silent, -55);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        })
+                        .ok();
+                }
+                return Ok(Self { child: Some(child) });
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                let _ = on_fast_init;
+                Err("BLE Fast Initiation scanning is not enabled on this OS".into())
+            }
+        }
+
+        pub fn stop(&mut self) {
+            #[cfg(target_os = "linux")]
+            if let Some(mut c) = self.child.take() {
+                let _ = c.kill();
+                let _ = c.wait();
+            }
+        }
+    }
+
+    pub struct PlatformBleNearbyScanner {
+        #[cfg(target_os = "linux")]
+        child: Option<std::process::Child>,
+    }
 
     impl PlatformBleNearbyScanner {
         pub fn start(
-            _on_peer: Arc<dyn Fn(BleDiscoveredPeer) + Send + Sync>,
+            on_peer: Arc<dyn Fn(BleDiscoveredPeer) + Send + Sync>,
         ) -> Result<Self, String> {
-            Err("BLE 0xFEF3 active scanning is not enabled on this OS".into())
+            #[cfg(target_os = "linux")]
+            {
+                use std::io::{BufRead, BufReader};
+                use std::process::{Command, Stdio};
+
+                let _ = Command::new("busctl")
+                    .args([
+                        "--system",
+                        "call",
+                        "org.bluez",
+                        "/org/bluez/hci0",
+                        "org.bluez.Adapter1",
+                        "StartDiscovery",
+                    ])
+                    .output();
+
+                let mut child = Command::new("busctl")
+                    .args([
+                        "--system",
+                        "monitor",
+                        "--match",
+                        "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'",
+                    ])
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .map_err(|e| format!("busctl monitor failed: {e}"))?;
+
+                if let Some(stdout) = child.stdout.take() {
+                    std::thread::Builder::new()
+                        .name("ble-nearby-linux".into())
+                        .spawn(move || {
+                            let reader = BufReader::new(stdout);
+                            let mut seen_fef3 = false;
+                            for line in reader.lines().map_while(Result::ok) {
+                                let lower = line.to_ascii_lowercase();
+                                if lower.contains("0000fef3-0000-1000-8000-00805f9b34fb") {
+                                    seen_fef3 = true;
+                                    continue;
+                                }
+                                if seen_fef3 {
+                                    seen_fef3 = false;
+                                    if let Some(payload) = parse_hex_bytes(&line) {
+                                        let mut section = Vec::with_capacity(2 + payload.len());
+                                        section.extend_from_slice(
+                                            &super::NEARBY_CONNECTIONS_BLE_UUID.to_le_bytes(),
+                                        );
+                                        section.extend_from_slice(&payload);
+                                        if let Some(peer) =
+                                            super::parse_nearby_ble_service_data(&section, -55)
+                                        {
+                                            on_peer(peer);
+                                        }
+                                    }
+                                }
+                            }
+                        })
+                        .ok();
+                }
+                return Ok(Self { child: Some(child) });
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                let _ = on_peer;
+                Err("BLE 0xFEF3 active scanning is not enabled on this OS".into())
+            }
         }
 
-        pub fn stop(&mut self) {}
+        pub fn stop(&mut self) {
+            #[cfg(target_os = "linux")]
+            {
+                if let Some(mut c) = self.child.take() {
+                    let _ = c.kill();
+                    let _ = c.wait();
+                }
+                let _ = std::process::Command::new("busctl")
+                    .args([
+                        "--system",
+                        "call",
+                        "org.bluez",
+                        "/org/bluez/hci0",
+                        "org.bluez.Adapter1",
+                        "StopDiscovery",
+                    ])
+                    .output();
+            }
+        }
     }
 }
 

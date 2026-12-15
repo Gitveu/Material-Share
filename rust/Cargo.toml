@@ -39,6 +39,9 @@ tracing = "0.1"
 once_cell = "1.21"
 subtle = "2.6"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = [
     "Devices_Bluetooth",

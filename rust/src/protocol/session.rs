@@ -1,7 +1,9 @@
 use std::{
     collections::{hash_map::Entry, HashMap},
     path::{Component, Path, PathBuf},
+    pin::Pin,
     sync::Arc,
+    task::{Context, Poll},
     time::Instant,
 };
 
@@ -39,6 +41,10 @@ use crate::{
         },
     },
     protocol::{
+        bwu::{
+            build_last_write_frame, build_safe_to_close_frame, connect_bwu_target,
+            parse_upgrade_path_info,
+        },
         endpoint_info::SharingAdvertisement,
         qr::QrCodeSession,
         transport::{
@@ -48,6 +54,63 @@ use crate::{
         },
     },
 };
+
+/// Async stream wrapper that supports live mid-session Bandwidth Upgrade (BWU) from a
+/// slower primary medium (e.g. Bluetooth RFCOMM) to a fast Wi-Fi LAN / Hotspot TCP socket.
+enum SessionStream<S> {
+    Primary(S),
+    Upgraded(TcpStream),
+}
+
+impl<S> SessionStream<S> {
+    fn is_upgraded(&self) -> bool {
+        matches!(self, Self::Upgraded(_))
+    }
+
+    fn upgrade_to(&mut self, tcp: TcpStream) {
+        *self = Self::Upgraded(tcp);
+    }
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for SessionStream<S> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        match &mut *self {
+            Self::Primary(s) => Pin::new(s).poll_read(cx, buf),
+            Self::Upgraded(s) => Pin::new(s).poll_read(cx, buf),
+        }
+    }
+}
+
+impl<S: AsyncWrite + Unpin> AsyncWrite for SessionStream<S> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        match &mut *self {
+            Self::Primary(s) => Pin::new(s).poll_write(cx, buf),
+            Self::Upgraded(s) => Pin::new(s).poll_write(cx, buf),
+        }
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        match &mut *self {
+            Self::Primary(s) => Pin::new(s).poll_flush(cx),
+            Self::Upgraded(s) => Pin::new(s).poll_flush(cx),
+        }
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        match &mut *self {
+            Self::Primary(s) => Pin::new(s).poll_shutdown(cx),
+            Self::Upgraded(s) => Pin::new(s).poll_shutdown(cx),
+        }
+    }
+}
 
 /// 64 KiB payload chunk size, matching `google/nearby` `kMediumDefaultMaxTransmitPacketSize`
 /// (`connections/implementation/flags/nearby_connections_feature_flags.h`).
@@ -234,6 +297,7 @@ fn build_bwu_failure_reply(bwu: Option<&BandwidthUpgradeNegotiationFrame>) -> Op
                 bandwidth_upgrade_negotiation: Some(BandwidthUpgradeNegotiationFrame {
                     event_type: Some(BandwidthUpgradeNegotiationFrame::EVENT_UPGRADE_FAILURE),
                     upgrade_path_info: bwu.upgrade_path_info.clone(),
+                    client_introduction: None,
                 }),
                 ..Default::default()
             }),
@@ -242,9 +306,76 @@ fn build_bwu_failure_reply(bwu: Option<&BandwidthUpgradeNegotiationFrame>) -> Op
     }
 }
 
-async fn read_sharing_frame<S: AsyncRead + AsyncWrite + Unpin>(
-    stream: &mut S,
+/// Attempts to perform a live Bandwidth Upgrade (`WIFI_LAN` or `WIFI_HOTSPOT` / `WIFI_DIRECT`)
+/// when the peer advertises `EVENT_UPGRADE_PATH_AVAILABLE`. Falls back cleanly to
+/// `EVENT_UPGRADE_FAILURE` if the upgrade path is unsupported or unreachable.
+async fn handle_bwu_frame<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut SessionStream<S>,
     ctx: &mut D2dConnectionContext,
+    local_endpoint_id: &str,
+    bwu: Option<&BandwidthUpgradeNegotiationFrame>,
+) -> Result<(), TransportError> {
+    if let Some(frame) = bwu {
+        if frame.event_type == Some(BandwidthUpgradeNegotiationFrame::EVENT_UPGRADE_PATH_AVAILABLE)
+            && !stream.is_upgraded()
+        {
+            if let Some(info) = frame.upgrade_path_info.as_ref() {
+                if let Some(target) = parse_upgrade_path_info(info) {
+                    let expect_ack = info.supports_client_introduction_ack.unwrap_or(false);
+                    match connect_bwu_target(&target, local_endpoint_id, expect_ack).await {
+                        Ok(upgraded_tcp) => {
+                            let last_write = build_last_write_frame();
+                            write_encrypted_offline_frame(stream, ctx, &last_write).await?;
+
+                            let drain_deadline = Duration::from_secs(3);
+                            let _ = timeout(drain_deadline, async {
+                                loop {
+                                    let Ok(msg) = read_encrypted_offline_frame(stream, ctx).await
+                                    else {
+                                        break;
+                                    };
+                                    let Some(v1) = msg.v1 else { continue };
+                                    if v1.r#type
+                                        == Some(OfflineV1Frame::TYPE_BANDWIDTH_UPGRADE_NEGOTIATION)
+                                        && v1
+                                            .bandwidth_upgrade_negotiation
+                                            .as_ref()
+                                            .and_then(|b| b.event_type)
+                                            == Some(
+                                                BandwidthUpgradeNegotiationFrame::EVENT_LAST_WRITE_TO_PRIOR_CHANNEL,
+                                            )
+                                    {
+                                        break;
+                                    }
+                                }
+                            })
+                            .await;
+
+                            let safe_close = build_safe_to_close_frame();
+                            let _ = write_encrypted_offline_frame(stream, ctx, &safe_close).await;
+                            stream.upgrade_to(upgraded_tcp);
+                            debug!("BWU: switched active session stream to upgraded TCP channel");
+                            return Ok(());
+                        }
+                        Err(e) => {
+                            warn!("BWU upgrade failed ({e}); falling back to current channel");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(reply) = build_bwu_failure_reply(bwu) {
+        write_encrypted_offline_frame(stream, ctx, &reply).await?;
+    }
+    Ok(())
+}
+
+async fn read_sharing_frame<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut SessionStream<S>,
+    ctx: &mut D2dConnectionContext,
+    local_endpoint_id: &str,
     stage: &str,
 ) -> Result<SharingV1Frame, TransportError> {
     let mut buffers: HashMap<i64, Vec<u8>> = HashMap::new();
@@ -260,11 +391,13 @@ async fn read_sharing_frame<S: AsyncRead + AsyncWrite + Unpin>(
                 }
             }
             Some(OfflineV1Frame::TYPE_BANDWIDTH_UPGRADE_NEGOTIATION) => {
-                if let Some(reply) =
-                    build_bwu_failure_reply(v1.bandwidth_upgrade_negotiation.as_ref())
-                {
-                    write_encrypted_offline_frame(stream, ctx, &reply).await?;
-                }
+                handle_bwu_frame(
+                    stream,
+                    ctx,
+                    local_endpoint_id,
+                    v1.bandwidth_upgrade_negotiation.as_ref(),
+                )
+                .await?;
             }
             Some(OfflineV1Frame::TYPE_DISCONNECTION) => {
                 return Err(TransportError::Protocol(format!(
@@ -445,7 +578,7 @@ pub async fn handle_incoming_session(
 /// (TCP Wi-Fi LAN or Bluetooth Classic RFCOMM).
 #[allow(clippy::too_many_arguments)]
 pub async fn handle_incoming_session_on_stream<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
-    mut stream: S,
+    stream: S,
     peer_ip_or_addr: Option<String>,
     peer_port: Option<u16>,
     medium: &str,
@@ -455,6 +588,7 @@ pub async fn handle_incoming_session_on_stream<S: AsyncRead + AsyncWrite + Unpin
     decision_rx: oneshot::Receiver<LocalDecision>,
     mut cancel_rx: oneshot::Receiver<()>,
 ) -> Result<TransferMetadata, TransportError> {
+    let mut stream = SessionStream::Primary(stream);
 
     // 1. Read ConnectionRequestFrame
     let req_frame = timeout(HANDSHAKE_TIMEOUT, read_offline_frame(&mut stream))
@@ -557,7 +691,12 @@ pub async fn handle_incoming_session_on_stream<S: AsyncRead + AsyncWrite + Unpin
 
     let remote_paired_frame = timeout(
         HANDSHAKE_TIMEOUT,
-        read_sharing_frame(&mut stream, &mut ctx, "PAIRED_KEY_ENCRYPTION"),
+        read_sharing_frame(
+            &mut stream,
+            &mut ctx,
+            &config.local_endpoint_id,
+            "PAIRED_KEY_ENCRYPTION",
+        ),
     )
     .await
     .map_err(|_| TransportError::Protocol("timeout waiting for PAIRED_KEY_ENCRYPTION".into()))??;
@@ -594,7 +733,12 @@ pub async fn handle_incoming_session_on_stream<S: AsyncRead + AsyncWrite + Unpin
 
     let _remote_pk_result = timeout(
         HANDSHAKE_TIMEOUT,
-        read_sharing_frame(&mut stream, &mut ctx, "PAIRED_KEY_RESULT"),
+        read_sharing_frame(
+            &mut stream,
+            &mut ctx,
+            &config.local_endpoint_id,
+            "PAIRED_KEY_RESULT",
+        ),
     )
     .await
     .map_err(|_| TransportError::Protocol("timeout waiting for PAIRED_KEY_RESULT".into()))??;
@@ -602,7 +746,12 @@ pub async fn handle_incoming_session_on_stream<S: AsyncRead + AsyncWrite + Unpin
     // 6. Read IntroductionFrame
     let intro_v1 = timeout(
         HANDSHAKE_TIMEOUT,
-        read_sharing_frame(&mut stream, &mut ctx, "INTRODUCTION"),
+        read_sharing_frame(
+            &mut stream,
+            &mut ctx,
+            &config.local_endpoint_id,
+            "INTRODUCTION",
+        ),
     )
     .await
     .map_err(|_| TransportError::Protocol("timeout waiting for INTRODUCTION".into()))??;
@@ -795,16 +944,13 @@ pub async fn handle_incoming_session_on_stream<S: AsyncRead + AsyncWrite + Unpin
                                         }
                                     }
                                     Some(OfflineV1Frame::TYPE_BANDWIDTH_UPGRADE_NEGOTIATION) => {
-                                        if let Some(reply) = build_bwu_failure_reply(
+                                        let _ = handle_bwu_frame(
+                                            &mut stream,
+                                            &mut ctx,
+                                            &config.local_endpoint_id,
                                             v1.bandwidth_upgrade_negotiation.as_ref(),
-                                        ) {
-                                            let _ = write_encrypted_offline_frame(
-                                                &mut stream,
-                                                &mut ctx,
-                                                &reply,
-                                            )
-                                            .await;
-                                        }
+                                        )
+                                        .await;
                                     }
                                     Some(OfflineV1Frame::TYPE_DISCONNECTION) => {
                                         chosen = Some(LocalDecision::Cancel);
@@ -925,11 +1071,13 @@ pub async fn handle_incoming_session_on_stream<S: AsyncRead + AsyncWrite + Unpin
                 }
             }
             Some(OfflineV1Frame::TYPE_BANDWIDTH_UPGRADE_NEGOTIATION) => {
-                if let Some(reply) =
-                    build_bwu_failure_reply(v1.bandwidth_upgrade_negotiation.as_ref())
-                {
-                    write_encrypted_offline_frame(&mut stream, &mut ctx, &reply).await?;
-                }
+                handle_bwu_frame(
+                    &mut stream,
+                    &mut ctx,
+                    &config.local_endpoint_id,
+                    v1.bandwidth_upgrade_negotiation.as_ref(),
+                )
+                .await?;
             }
             Some(OfflineV1Frame::TYPE_DISCONNECTION) => {
                 metadata.status = TransferStatus::IncompletePayloads;
@@ -1108,11 +1256,12 @@ pub async fn run_outgoing_session(
 /// Runs a complete outgoing Quick Share sender session over any connected async stream
 /// (TCP Wi-Fi LAN or Bluetooth Classic RFCOMM).
 pub async fn run_outgoing_session_on_stream<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
-    mut stream: S,
+    stream: S,
     config: OutgoingSessionConfig,
     event_tx: mpsc::UnboundedSender<SessionEvent>,
     mut cancel_rx: oneshot::Receiver<()>,
 ) -> Result<TransferMetadata, TransportError> {
+    let mut stream = SessionStream::Primary(stream);
     let total_bytes: u64 = config.attachments.iter().map(Attachment::size).sum();
     let mut metadata = TransferMetadata {
         share_target_id: config.target.id,
@@ -1261,7 +1410,12 @@ pub async fn run_outgoing_session_on_stream<S: AsyncRead + AsyncWrite + Unpin + 
 
     let remote_paired = timeout(
         HANDSHAKE_TIMEOUT,
-        read_sharing_frame(&mut stream, &mut ctx, "remote PAIRED_KEY_ENCRYPTION"),
+        read_sharing_frame(
+            &mut stream,
+            &mut ctx,
+            &config.local_endpoint_id,
+            "remote PAIRED_KEY_ENCRYPTION",
+        ),
     )
     .await
     .map_err(|_| TransportError::Protocol("timeout waiting for remote PAIRED_KEY_ENCRYPTION".into()))??;
@@ -1299,7 +1453,12 @@ pub async fn run_outgoing_session_on_stream<S: AsyncRead + AsyncWrite + Unpin + 
     .await?;
     let _remote_pk_res = timeout(
         HANDSHAKE_TIMEOUT,
-        read_sharing_frame(&mut stream, &mut ctx, "remote PAIRED_KEY_RESULT"),
+        read_sharing_frame(
+            &mut stream,
+            &mut ctx,
+            &config.local_endpoint_id,
+            "remote PAIRED_KEY_RESULT",
+        ),
     )
     .await
     .map_err(|_| TransportError::Protocol("timeout waiting for remote PAIRED_KEY_RESULT".into()))??;
@@ -1398,7 +1557,10 @@ pub async fn run_outgoing_session_on_stream<S: AsyncRead + AsyncWrite + Unpin + 
             let _ = event_tx.send(SessionEvent::TransferUpdate { target: config.target, metadata: metadata.clone() });
             return Ok(metadata);
         }
-        res = timeout(ACCEPT_TIMEOUT, read_sharing_frame(&mut stream, &mut ctx, "RESPONSE")) => {
+        res = timeout(
+            ACCEPT_TIMEOUT,
+            read_sharing_frame(&mut stream, &mut ctx, &config.local_endpoint_id, "RESPONSE"),
+        ) => {
             match res {
                 Ok(r) => r?,
                 Err(_) => {
@@ -1451,7 +1613,7 @@ pub async fn run_outgoing_session_on_stream<S: AsyncRead + AsyncWrite + Unpin + 
 
     let (mut reader, writer_half) = tokio::io::split(stream);
     let (encoder, mut decoder) = ctx.into_split();
-    let shared_writer: Arc<Mutex<(WriteHalf<S>, D2dEncoder)>> =
+    let shared_writer: Arc<Mutex<(WriteHalf<SessionStream<S>>, D2dEncoder)>> =
         Arc::new(Mutex::new((writer_half, encoder)));
     let (peer_tx, mut peer_rx) = mpsc::unbounded_channel::<PeerTransferSignal>();
 
@@ -2265,7 +2427,10 @@ mod tests {
             .unwrap();
 
             // PairedKeyEncryption + PairedKeyResult + Introduction
-            let _pk = read_sharing_frame(&mut stream, &mut ctx, "pk").await.unwrap();
+            let mut stream = SessionStream::Primary(stream);
+            let _pk = read_sharing_frame(&mut stream, &mut ctx, "MOCK", "pk")
+                .await
+                .unwrap();
             write_sharing_frame(
                 &mut stream,
                 &mut ctx,
@@ -2281,7 +2446,9 @@ mod tests {
             )
             .await
             .unwrap();
-            let _pkr = read_sharing_frame(&mut stream, &mut ctx, "pkr").await.unwrap();
+            let _pkr = read_sharing_frame(&mut stream, &mut ctx, "MOCK", "pkr")
+                .await
+                .unwrap();
             write_sharing_frame(
                 &mut stream,
                 &mut ctx,
@@ -2297,7 +2464,7 @@ mod tests {
             .await
             .unwrap();
 
-            let intro = read_sharing_frame(&mut stream, &mut ctx, "intro")
+            let intro = read_sharing_frame(&mut stream, &mut ctx, "MOCK", "intro")
                 .await
                 .unwrap();
             let intro_frame = intro.introduction.unwrap();
@@ -2334,7 +2501,11 @@ mod tests {
                             event_type: Some(
                                 BandwidthUpgradeNegotiationFrame::EVENT_UPGRADE_PATH_AVAILABLE,
                             ),
-                            upgrade_path_info: Some(UpgradePathInfo { medium: Some(8) }),
+                            upgrade_path_info: Some(UpgradePathInfo {
+                                medium: Some(8),
+                                ..Default::default()
+                            }),
+                            client_introduction: None,
                         }),
                         ..Default::default()
                     }),

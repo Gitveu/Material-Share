@@ -160,9 +160,70 @@ impl ControlMessage {
 }
 
 #[derive(Clone, PartialEq, Message)]
+pub struct WifiHotspotCredentials {
+    #[prost(string, optional, tag = "1")]
+    pub ssid: Option<String>,
+    #[prost(string, optional, tag = "2")]
+    pub password: Option<String>,
+    #[prost(int32, optional, tag = "3")]
+    pub port: Option<i32>,
+    #[prost(string, optional, tag = "4")]
+    pub gateway: Option<String>,
+    #[prost(int32, optional, tag = "5")]
+    pub frequency: Option<i32>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct WifiLanSocket {
+    #[prost(bytes = "vec", optional, tag = "1")]
+    pub ip_address: Option<Vec<u8>>,
+    #[prost(int32, optional, tag = "2")]
+    pub wifi_port: Option<i32>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct WifiDirectCredentials {
+    #[prost(string, optional, tag = "1")]
+    pub ssid: Option<String>,
+    #[prost(string, optional, tag = "2")]
+    pub password: Option<String>,
+    #[prost(int32, optional, tag = "3")]
+    pub port: Option<i32>,
+    #[prost(int32, optional, tag = "4")]
+    pub frequency: Option<i32>,
+    #[prost(string, optional, tag = "5")]
+    pub gateway: Option<String>,
+}
+
+#[derive(Clone, PartialEq, Message)]
 pub struct UpgradePathInfo {
     #[prost(int32, optional, tag = "1")]
     pub medium: Option<i32>,
+    #[prost(message, optional, tag = "2")]
+    pub wifi_hotspot_credentials: Option<WifiHotspotCredentials>,
+    #[prost(message, optional, tag = "4")]
+    pub wifi_lan_socket: Option<WifiLanSocket>,
+    #[prost(bool, optional, tag = "6")]
+    pub supports_disabling_encryption: Option<bool>,
+    #[prost(bool, optional, tag = "7")]
+    pub supports_client_introduction_ack: Option<bool>,
+    #[prost(message, optional, tag = "8")]
+    pub wifi_direct_credentials: Option<WifiDirectCredentials>,
+}
+
+impl UpgradePathInfo {
+    pub const MEDIUM_WIFI_HOTSPOT: i32 = 3;
+    pub const MEDIUM_WIFI_LAN: i32 = 5;
+    pub const MEDIUM_WIFI_DIRECT: i32 = 8;
+    pub const MEDIUM_WEB_RTC: i32 = 9;
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct ClientIntroduction {
+    #[prost(string, optional, tag = "1")]
+    pub endpoint_id: Option<String>,
+    #[prost(bool, optional, tag = "2")]
+    pub supports_disabling_encryption: Option<bool>,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -171,6 +232,8 @@ pub struct BandwidthUpgradeNegotiationFrame {
     pub event_type: Option<i32>,
     #[prost(message, optional, tag = "2")]
     pub upgrade_path_info: Option<UpgradePathInfo>,
+    #[prost(message, optional, tag = "3")]
+    pub client_introduction: Option<ClientIntroduction>,
 }
 
 impl BandwidthUpgradeNegotiationFrame {

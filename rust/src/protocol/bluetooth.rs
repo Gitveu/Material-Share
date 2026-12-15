@@ -137,70 +137,75 @@ mod platform {
         pub fn start(
             rt: Handle,
         ) -> Result<(Self, mpsc::UnboundedReceiver<IncomingBluetoothConnection>), String> {
-            let service_id = nearby_rfcomm_service_id()?;
-            let provider = RfcommServiceProvider::CreateAsync(&service_id)
-                .map_err(|e| format!("RfcommServiceProvider::CreateAsync: {e}"))?
-                .get()
-                .map_err(|e| format!("RfcommServiceProvider::CreateAsync::get: {e}"))?;
+            // Run WinRT `.get()` calls on a fresh MTA worker thread to avoid STA UI deadlocks.
+            std::thread::spawn(move || {
+                let service_id = nearby_rfcomm_service_id()?;
+                let provider = RfcommServiceProvider::CreateAsync(&service_id)
+                    .map_err(|e| format!("RfcommServiceProvider::CreateAsync: {e}"))?
+                    .get()
+                    .map_err(|e| format!("RfcommServiceProvider::CreateAsync::get: {e}"))?;
 
-            let listener = StreamSocketListener::new()
-                .map_err(|e| format!("StreamSocketListener::new: {e}"))?;
+                let listener = StreamSocketListener::new()
+                    .map_err(|e| format!("StreamSocketListener::new: {e}"))?;
 
-            let (tx, rx) = mpsc::unbounded_channel();
-            let handler = TypedEventHandler::<
-                StreamSocketListener,
-                StreamSocketListenerConnectionReceivedEventArgs,
-            >::new(move |_sender, args| {
-                let Some(args) = args.as_ref() else {
-                    return Ok(());
-                };
-                let Ok(socket) = args.Socket() else {
-                    return Ok(());
-                };
-                let peer_mac = socket
-                    .Information()
-                    .ok()
-                    .and_then(|info| info.RemoteHostName().ok())
-                    .and_then(|hn| hn.CanonicalName().ok())
-                    .map(|s| s.to_string());
-                match bridge_winrt_socket(socket, rt.clone()) {
-                    Ok(stream) => {
-                        let _ = tx.send(IncomingBluetoothConnection { stream, peer_mac });
+                let (tx, rx) = mpsc::unbounded_channel();
+                let handler = TypedEventHandler::<
+                    StreamSocketListener,
+                    StreamSocketListenerConnectionReceivedEventArgs,
+                >::new(move |_sender, args| {
+                    let Some(args) = args.as_ref() else {
+                        return Ok(());
+                    };
+                    let Ok(socket) = args.Socket() else {
+                        return Ok(());
+                    };
+                    let peer_mac = socket
+                        .Information()
+                        .ok()
+                        .and_then(|info| info.RemoteHostName().ok())
+                        .and_then(|hn| hn.CanonicalName().ok())
+                        .map(|s| s.to_string());
+                    match bridge_winrt_socket(socket, rt.clone()) {
+                        Ok(stream) => {
+                            let _ = tx.send(IncomingBluetoothConnection { stream, peer_mac });
+                        }
+                        Err(e) => {
+                            debug!("Failed to bridge incoming RFCOMM socket: {e}");
+                        }
                     }
-                    Err(e) => {
-                        debug!("Failed to bridge incoming RFCOMM socket: {e}");
-                    }
-                }
-                Ok(())
-            });
+                    Ok(())
+                });
 
-            let token = listener
-                .ConnectionReceived(&handler)
-                .map_err(|e| format!("Listener::ConnectionReceived: {e}"))?;
+                let token = listener
+                    .ConnectionReceived(&handler)
+                    .map_err(|e| format!("Listener::ConnectionReceived: {e}"))?;
 
-            let svc_name = provider
-                .ServiceId()
-                .and_then(|id| id.AsString())
-                .map_err(|e| format!("ServiceId::AsString: {e}"))?;
-            listener
-                .BindServiceNameAsync(&svc_name)
-                .map_err(|e| format!("BindServiceNameAsync: {e}"))?
-                .get()
-                .map_err(|e| format!("BindServiceNameAsync::get: {e}"))?;
+                let svc_name = provider
+                    .ServiceId()
+                    .and_then(|id| id.AsString())
+                    .map_err(|e| format!("ServiceId::AsString: {e}"))?;
+                listener
+                    .BindServiceNameAsync(&svc_name)
+                    .map_err(|e| format!("BindServiceNameAsync: {e}"))?
+                    .get()
+                    .map_err(|e| format!("BindServiceNameAsync::get: {e}"))?;
 
-            provider
-                .StartAdvertising(&listener)
-                .map_err(|e| format!("RfcommServiceProvider::StartAdvertising: {e}"))?;
+                provider
+                    .StartAdvertising(&listener)
+                    .map_err(|e| format!("RfcommServiceProvider::StartAdvertising: {e}"))?;
 
-            info!("Bluetooth Classic RFCOMM server listening (NEARBY_SHARING)");
-            Ok((
-                Self {
-                    provider,
-                    listener,
-                    token,
-                },
-                rx,
-            ))
+                info!("Bluetooth Classic RFCOMM server listening (NEARBY_SHARING)");
+                Ok((
+                    Self {
+                        provider,
+                        listener,
+                        token,
+                    },
+                    rx,
+                ))
+            })
+            .join()
+            .map_err(|_| "RFCOMM start worker panicked".to_string())?
         }
 
         pub fn stop(&mut self) {
@@ -263,7 +268,276 @@ mod platform {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
+mod platform {
+    use std::io::{Read, Write};
+    use std::os::fd::FromRawFd;
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+    use tokio::runtime::Handle;
+    use tokio::sync::mpsc;
+    use tracing::{debug, info};
+
+    use super::IncomingBluetoothConnection;
+    use crate::diagnostics::format_bt_mac;
+
+    const AF_BLUETOOTH: libc::c_int = 31;
+    const BTPROTO_RFCOMM: libc::c_int = 3;
+    const BRIDGE_BUF_SIZE: usize = 64 * 1024;
+    const DUPLEX_CAPACITY: usize = 256 * 1024;
+    const NEARBY_UUID_STR: &str = "cec61566-dc19-30a3-b66c-1de5cdc9a323";
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct SockAddrRc {
+        rc_family: libc::sa_family_t,
+        rc_bdaddr: [u8; 6],
+        rc_channel: u8,
+    }
+
+    fn bridge_fd(fd: libc::c_int, rt: Handle) -> Result<DuplexStream, String> {
+        let dup_fd = unsafe { libc::dup(fd) };
+        if dup_fd < 0 {
+            unsafe { libc::close(fd) };
+            return Err("dup(rfcomm fd) failed".into());
+        }
+        let mut reader_file = unsafe { std::fs::File::from_raw_fd(fd) };
+        let mut writer_file = unsafe { std::fs::File::from_raw_fd(dup_fd) };
+
+        let (app_side, bridge_side) = tokio::io::duplex(DUPLEX_CAPACITY);
+        let (mut bridge_read, mut bridge_write) = tokio::io::split(bridge_side);
+
+        let rt_in = rt.clone();
+        std::thread::Builder::new()
+            .name("bt-rfcomm-linux-in".into())
+            .spawn(move || {
+                let mut buf = vec![0u8; BRIDGE_BUF_SIZE];
+                loop {
+                    match reader_file.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            if rt_in.block_on(bridge_write.write_all(&buf[..n])).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+                let _ = rt_in.block_on(bridge_write.shutdown());
+            })
+            .map_err(|e| format!("spawn bt-rfcomm-linux-in: {e}"))?;
+
+        std::thread::Builder::new()
+            .name("bt-rfcomm-linux-out".into())
+            .spawn(move || {
+                let mut buf = vec![0u8; BRIDGE_BUF_SIZE];
+                loop {
+                    let n = match rt.block_on(bridge_read.read(&mut buf)) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => n,
+                    };
+                    if writer_file.write_all(&buf[..n]).is_err() {
+                        break;
+                    }
+                }
+            })
+            .map_err(|e| format!("spawn bt-rfcomm-linux-out: {e}"))?;
+
+        Ok(app_side)
+    }
+
+    pub struct BluetoothRfcommServer {
+        listen_fd: libc::c_int,
+        stop_flag: Arc<AtomicBool>,
+    }
+
+    impl BluetoothRfcommServer {
+        pub fn start(
+            rt: Handle,
+        ) -> Result<(Self, mpsc::UnboundedReceiver<IncomingBluetoothConnection>), String> {
+            let fd = unsafe { libc::socket(AF_BLUETOOTH, libc::SOCK_STREAM, BTPROTO_RFCOMM) };
+            if fd < 0 {
+                return Err(format!(
+                    "AF_BLUETOOTH RFCOMM socket failed: {}",
+                    std::io::Error::last_os_error()
+                ));
+            }
+
+            let addr = SockAddrRc {
+                rc_family: AF_BLUETOOTH as libc::sa_family_t,
+                rc_bdaddr: [0u8; 6],
+                rc_channel: 0, // kernel picks an available RFCOMM channel
+            };
+            let bind_res = unsafe {
+                libc::bind(
+                    fd,
+                    &addr as *const SockAddrRc as *const libc::sockaddr,
+                    std::mem::size_of::<SockAddrRc>() as libc::socklen_t,
+                )
+            };
+            if bind_res < 0 {
+                let err = std::io::Error::last_os_error();
+                unsafe { libc::close(fd) };
+                return Err(format!("RFCOMM bind failed: {err}"));
+            }
+
+            let mut bound = addr;
+            let mut len = std::mem::size_of::<SockAddrRc>() as libc::socklen_t;
+            unsafe {
+                libc::getsockname(
+                    fd,
+                    &mut bound as *mut SockAddrRc as *mut libc::sockaddr,
+                    &mut len,
+                );
+            }
+            if unsafe { libc::listen(fd, 8) } < 0 {
+                let err = std::io::Error::last_os_error();
+                unsafe { libc::close(fd) };
+                return Err(format!("RFCOMM listen failed: {err}"));
+            }
+
+            // Best-effort SDP registration via sdptool if available
+            let _ = std::process::Command::new("sdptool")
+                .args(["add", &format!("--channel={}", bound.rc_channel), "SP"])
+                .output();
+
+            let (tx, rx) = mpsc::unbounded_channel();
+            let stop_flag = Arc::new(AtomicBool::new(false));
+            let stop_clone = Arc::clone(&stop_flag);
+            std::thread::Builder::new()
+                .name("bt-rfcomm-linux-accept".into())
+                .spawn(move || {
+                    while !stop_clone.load(Ordering::Relaxed) {
+                        let mut peer = SockAddrRc {
+                            rc_family: 0,
+                            rc_bdaddr: [0u8; 6],
+                            rc_channel: 0,
+                        };
+                        let mut plen = std::mem::size_of::<SockAddrRc>() as libc::socklen_t;
+                        let client_fd = unsafe {
+                            libc::accept(
+                                fd,
+                                &mut peer as *mut SockAddrRc as *mut libc::sockaddr,
+                                &mut plen,
+                            )
+                        };
+                        if client_fd < 0 {
+                            if stop_clone.load(Ordering::Relaxed) {
+                                break;
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(200));
+                            continue;
+                        }
+                        let mut mac = peer.rc_bdaddr;
+                        mac.reverse();
+                        let peer_mac = Some(format_bt_mac(mac));
+                        match bridge_fd(client_fd, rt.clone()) {
+                            Ok(stream) => {
+                                let _ = tx.send(IncomingBluetoothConnection { stream, peer_mac });
+                            }
+                            Err(e) => {
+                                debug!("Failed to bridge incoming Linux RFCOMM socket: {e}");
+                            }
+                        }
+                    }
+                })
+                .map_err(|e| format!("spawn bt-rfcomm-linux-accept: {e}"))?;
+
+            info!(
+                "Linux Bluetooth Classic RFCOMM server listening on channel {}",
+                bound.rc_channel
+            );
+            Ok((
+                Self {
+                    listen_fd: fd,
+                    stop_flag,
+                },
+                rx,
+            ))
+        }
+
+        pub fn stop(&mut self) {
+            if !self.stop_flag.swap(true, Ordering::Relaxed) {
+                unsafe {
+                    libc::shutdown(self.listen_fd, libc::SHUT_RDWR);
+                    libc::close(self.listen_fd);
+                }
+            }
+        }
+    }
+
+    impl Drop for BluetoothRfcommServer {
+        fn drop(&mut self) {
+            self.stop();
+        }
+    }
+
+    fn resolve_peer_rfcomm_channel(mac: [u8; 6]) -> Option<u8> {
+        let mac_str = format_bt_mac(mac);
+        let out = std::process::Command::new("sdptool")
+            .args(["search", "--bdaddr", &mac_str, NEARBY_UUID_STR])
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        for line in text.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("Channel:") {
+                if let Ok(ch) = rest.trim().parse::<u8>() {
+                    if ch > 0 {
+                        return Some(ch);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    pub async fn connect_rfcomm(mac: [u8; 6]) -> Result<DuplexStream, String> {
+        let rt = Handle::current();
+        tokio::task::spawn_blocking(move || {
+            let channel = resolve_peer_rfcomm_channel(mac).ok_or_else(|| {
+                "Peer does not advertise Quick Share RFCOMM service (sdptool search)".to_string()
+            })?;
+            let fd = unsafe { libc::socket(AF_BLUETOOTH, libc::SOCK_STREAM, BTPROTO_RFCOMM) };
+            if fd < 0 {
+                return Err(format!(
+                    "AF_BLUETOOTH socket failed: {}",
+                    std::io::Error::last_os_error()
+                ));
+            }
+            let mut bdaddr = mac;
+            bdaddr.reverse(); // Linux BlueZ bdaddr_t is little-endian
+            let addr = SockAddrRc {
+                rc_family: AF_BLUETOOTH as libc::sa_family_t,
+                rc_bdaddr: bdaddr,
+                rc_channel: channel,
+            };
+            let res = unsafe {
+                libc::connect(
+                    fd,
+                    &addr as *const SockAddrRc as *const libc::sockaddr,
+                    std::mem::size_of::<SockAddrRc>() as libc::socklen_t,
+                )
+            };
+            if res < 0 {
+                let err = std::io::Error::last_os_error();
+                unsafe { libc::close(fd) };
+                return Err(format!("RFCOMM connect failed: {err}"));
+            }
+            bridge_fd(fd, rt)
+        })
+        .await
+        .map_err(|e| format!("RFCOMM connect task failed: {e}"))?
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
 mod platform {
     use tokio::io::DuplexStream;
     use tokio::runtime::Handle;

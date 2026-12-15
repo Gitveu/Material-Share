@@ -81,7 +81,7 @@ pub struct NearbyService {
     ble: Arc<Mutex<BleManager>>,
     next_target_id: Arc<AtomicI64>,
     server_task: Mutex<Option<JoinHandle<()>>>,
-    rfcomm_server: Mutex<Option<BluetoothRfcommServer>>,
+    rfcomm_server: Arc<Mutex<Option<BluetoothRfcommServer>>>,
     rfcomm_task: Mutex<Option<JoinHandle<()>>>,
     browser_task: Mutex<Option<JoinHandle<()>>>,
     event_bridge_tx: mpsc::UnboundedSender<SessionEvent>,
@@ -271,80 +271,93 @@ impl NearbyService {
             })
         };
 
-        // Start incoming Bluetooth Classic RFCOMM server (NEARBY_SHARING UUID) if supported
-        let (rfcomm_server, rfcomm_task) = match BluetoothRfcommServer::start(runtime.handle().clone())
-        {
-            Ok((srv, mut rx)) => {
-                let state_bt = Arc::clone(&state);
-                let bridge_bt = event_bridge_tx.clone();
-                let next_id_bt = Arc::clone(&next_target_id);
-                let task = runtime.spawn(async move {
-                    while let Some(conn) = rx.recv().await {
-                        let target_id = next_id_bt.fetch_add(1, Ordering::Relaxed);
-                        let (decision_tx, decision_rx) = oneshot::channel();
-                        let (cancel_tx, cancel_rx) = oneshot::channel();
-                        let cfg = {
-                            let mut st = state_bt.lock().unwrap();
-                            if st.settings.visibility == Visibility::NoOne
-                                && st.active_qr.is_none()
-                            {
-                                continue;
-                            }
-                            st.session_controls.insert(
-                                target_id,
-                                ActiveSessionControl {
-                                    decision_tx: Some(decision_tx),
-                                    cancel_tx: Some(cancel_tx),
-                                },
-                            );
-                            IncomingSessionConfig {
-                                local_endpoint_id: st.local_endpoint_id.clone(),
-                                local_device_name: st.settings.device_name.clone(),
-                                local_visibility: st.settings.visibility,
-                                save_dir: PathBuf::from(&st.settings.custom_save_path),
-                                organize_by_device: st.settings.organize_by_device,
-                                auto_accept_self_share: st.settings.auto_accept_self_share,
-                                private_certs: st.certs.private_certs.clone(),
-                                public_certs: st.certs.public_certs.clone(),
-                                active_qr: st
-                                    .active_qr
-                                    .as_ref()
-                                    .filter(|q| q.role == QrSessionRole::Receiver)
-                                    .cloned(),
-                            }
-                        };
-                        let tx = bridge_bt.clone();
-                        let state_cleanup = Arc::clone(&state_bt);
-                        tokio::spawn(async move {
-                            if let Err(e) = handle_incoming_session_on_stream(
-                                conn.stream,
-                                conn.peer_mac,
-                                None,
-                                "BLUETOOTH",
-                                target_id,
-                                cfg,
-                                tx,
-                                decision_rx,
-                                cancel_rx,
-                            )
-                            .await
-                            {
-                                warn!(
-                                    "incoming Bluetooth session {target_id} ended with error: {e}"
-                                );
-                                let mut st = state_cleanup.lock().unwrap();
-                                st.active_transfers.remove(&target_id);
-                                st.session_controls.remove(&target_id);
-                            }
-                        });
+        // Start incoming Bluetooth Classic RFCOMM server on a detached OS thread so neither
+        // FFI startup nor `tokio::Runtime::drop` can ever block on the OS Bluetooth stack.
+        let rfcomm_server: Arc<Mutex<Option<BluetoothRfcommServer>>> = Arc::new(Mutex::new(None));
+        let rfcomm_task = {
+            let rt_handle = runtime.handle().clone();
+            let state_bt = Arc::clone(&state);
+            let bridge_bt = event_bridge_tx.clone();
+            let next_id_bt = Arc::clone(&next_target_id);
+            let rfcomm_slot = Arc::clone(&rfcomm_server);
+            runtime.spawn(async move {
+                let (init_tx, init_rx) = oneshot::channel();
+                std::thread::Builder::new()
+                    .name("bt-rfcomm-init".into())
+                    .spawn(move || {
+                        let res = BluetoothRfcommServer::start(rt_handle);
+                        let _ = init_tx.send(res);
+                    })
+                    .ok();
+                let (srv, mut rx) = match init_rx.await {
+                    Ok(Ok(pair)) => pair,
+                    Ok(Err(e)) => {
+                        info!("Bluetooth Classic RFCOMM server unavailable: {e}");
+                        return;
                     }
-                });
-                (Some(srv), Some(task))
-            }
-            Err(e) => {
-                info!("Bluetooth Classic RFCOMM server unavailable: {e}");
-                (None, None)
-            }
+                    Err(_) => {
+                        return;
+                    }
+                };
+                *rfcomm_slot.lock().unwrap() = Some(srv);
+                while let Some(conn) = rx.recv().await {
+                    let target_id = next_id_bt.fetch_add(1, Ordering::Relaxed);
+                    let (decision_tx, decision_rx) = oneshot::channel();
+                    let (cancel_tx, cancel_rx) = oneshot::channel();
+                    let cfg = {
+                        let mut st = state_bt.lock().unwrap();
+                        if st.settings.visibility == Visibility::NoOne && st.active_qr.is_none() {
+                            continue;
+                        }
+                        st.session_controls.insert(
+                            target_id,
+                            ActiveSessionControl {
+                                decision_tx: Some(decision_tx),
+                                cancel_tx: Some(cancel_tx),
+                            },
+                        );
+                        IncomingSessionConfig {
+                            local_endpoint_id: st.local_endpoint_id.clone(),
+                            local_device_name: st.settings.device_name.clone(),
+                            local_visibility: st.settings.visibility,
+                            save_dir: PathBuf::from(&st.settings.custom_save_path),
+                            organize_by_device: st.settings.organize_by_device,
+                            auto_accept_self_share: st.settings.auto_accept_self_share,
+                            private_certs: st.certs.private_certs.clone(),
+                            public_certs: st.certs.public_certs.clone(),
+                            active_qr: st
+                                .active_qr
+                                .as_ref()
+                                .filter(|q| q.role == QrSessionRole::Receiver)
+                                .cloned(),
+                        }
+                    };
+                    let tx = bridge_bt.clone();
+                    let state_cleanup = Arc::clone(&state_bt);
+                    tokio::spawn(async move {
+                        if let Err(e) = handle_incoming_session_on_stream(
+                            conn.stream,
+                            conn.peer_mac,
+                            None,
+                            "BLUETOOTH",
+                            target_id,
+                            cfg,
+                            tx,
+                            decision_rx,
+                            cancel_rx,
+                        )
+                        .await
+                        {
+                            warn!(
+                                "incoming Bluetooth session {target_id} ended with error: {e}"
+                            );
+                            let mut st = state_cleanup.lock().unwrap();
+                            st.active_transfers.remove(&target_id);
+                            st.session_controls.remove(&target_id);
+                        }
+                    });
+                }
+            })
         };
 
         let svc = Self {
@@ -355,8 +368,8 @@ impl NearbyService {
             ble,
             next_target_id,
             server_task: Mutex::new(Some(server_task)),
-            rfcomm_server: Mutex::new(rfcomm_server),
-            rfcomm_task: Mutex::new(rfcomm_task),
+            rfcomm_server,
+            rfcomm_task: Mutex::new(Some(rfcomm_task)),
             browser_task: Mutex::new(None),
             event_bridge_tx,
         };
