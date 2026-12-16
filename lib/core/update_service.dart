@@ -8,11 +8,13 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'desktop_shell.dart';
+import 'linux_updater.dart';
+import 'macos_dmg_updater.dart';
 import 'models.dart';
 import 'release_signature.dart';
 
 /// Current Material Share version (kept in sync with `pubspec.yaml` and `material_share.iss`).
-const String currentAppVersion = '1.3.0';
+const String currentAppVersion = '1.3.1';
 
 class UpdateInfo {
   const UpdateInfo({
@@ -173,6 +175,7 @@ class UpdateService {
     bool? isLinux,
     bool? windowsInstalled,
     bool? macArm64,
+    LinuxInstallKind? linuxInstallKind,
   }) {
     final win = isWindows ?? Platform.isWindows;
     final mac = isMacOS ?? Platform.isMacOS;
@@ -215,10 +218,25 @@ class UpdateService {
             pick((n) => n.endsWith('.dmg'));
       }
     } else if (lin) {
-      chosen = pick((n) => n.endsWith('.tar.gz') && n.contains('linux')) ??
-          pick((n) => n.endsWith('.deb')) ??
-          pick((n) => n.endsWith('.pkg.tar.zst')) ??
-          pick((n) => n.endsWith('.tar.gz'));
+      switch (linuxInstallKind) {
+        case LinuxInstallKind.deb:
+          chosen = pick((n) => n.endsWith('.deb')) ??
+              pick((n) => n.endsWith('.tar.gz') && n.contains('linux'));
+        case LinuxInstallKind.pacman:
+          chosen = pick((n) => n.endsWith('.pkg.tar.zst')) ??
+              pick((n) => n.endsWith('.tar.gz') && n.contains('linux'));
+        case LinuxInstallKind.rpm:
+          chosen = pick((n) => n.endsWith('.rpm')) ??
+              pick((n) => n.endsWith('.tar.gz') && n.contains('linux'));
+        case LinuxInstallKind.readOnly:
+          chosen = null;
+        case LinuxInstallKind.portable:
+        case null:
+          chosen = pick((n) => n.endsWith('.tar.gz') && n.contains('linux')) ??
+              pick((n) => n.endsWith('.deb')) ??
+              pick((n) => n.endsWith('.pkg.tar.zst')) ??
+              pick((n) => n.endsWith('.tar.gz'));
+      }
     }
 
     if (chosen != null) {
@@ -321,9 +339,11 @@ class UpdateService {
           .whereType<Map<String, dynamic>>()
           .toList();
 
+      final linuxKind = Platform.isLinux ? await LinuxUpdater.detect() : null;
       final selected = selectPlatformAsset(
         rawAssets,
         fallbackHtmlUrl: htmlUrl,
+        linuxInstallKind: linuxKind,
       );
       final sumsAsset =
           ReleaseSignature.findAsset(rawAssets, ReleaseSignature.sumsName);
@@ -449,11 +469,34 @@ class UpdateService {
     }
 
     if (Platform.isMacOS) {
-      await Process.start('open', [destPath]);
+      if (fileName.toLowerCase().endsWith('.dmg')) {
+        final applied = await MacosDmgUpdater.applyDmgUpdate(
+          dmgPath: destPath,
+          beforeRestart: beforeRestart,
+        );
+        if (applied) return true;
+      }
+      await Process.start('/usr/bin/open', [destPath]);
       return false;
     }
 
     if (Platform.isLinux) {
+      final lower = fileName.toLowerCase();
+      if (lower.endsWith('.deb') ||
+          lower.endsWith('.pkg.tar.zst') ||
+          lower.endsWith('.rpm')) {
+        final applied = await LinuxUpdater.installPackage(
+          destPath,
+          beforeRestart: beforeRestart,
+        );
+        if (applied) return true;
+      } else if (lower.endsWith('.tar.gz')) {
+        final applied = await LinuxUpdater.applyPortable(
+          destPath,
+          beforeRestart: beforeRestart,
+        );
+        if (applied) return true;
+      }
       await DesktopShell.openPathInFileManager(updateDir.path);
       return false;
     }

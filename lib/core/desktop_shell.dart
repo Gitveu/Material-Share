@@ -883,7 +883,7 @@ if ($null -ne $profile) {
     } catch (_) {}
   }
 
-  static Future<void> quitApp() async {
+  static Future<void> cleanupForExit() async {
     _quitting = true;
     await setWakeLock(false);
     await stopDirectHotspot();
@@ -905,6 +905,10 @@ if ($null -ne $profile) {
       final window = _window ?? WindowManager.instance.getCurrent();
       window?.close();
     } catch (_) {}
+  }
+
+  static Future<void> quitApp() async {
+    await cleanupForExit();
     exit(0);
   }
 

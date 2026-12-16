@@ -197,6 +197,7 @@ class NearbyController extends ChangeNotifier {
             final m = TransferMetadata.fromJson(
               ev.raw['metadata'] as Map<String, dynamic>,
             );
+            _lastCompletedTransfer = null;
             _activeTransferTargets[t.id] = t;
             _activeTransfers[t.id] = m;
             if (m.status == TransferStatus.awaitingLocalConfirmation) {
@@ -291,6 +292,7 @@ class NearbyController extends ChangeNotifier {
                 _lastError = _tr.formatCoreError(m.errorMessage!);
               }
             } else {
+              _lastCompletedTransfer = null;
               _activeTransfers[t.id] = m;
             }
           case 'fast_initiation_detected':

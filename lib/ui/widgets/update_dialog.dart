@@ -1,5 +1,8 @@
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:markdown/markdown.dart' as md;
 import 'package:material_ui/material_ui.dart';
 import 'package:kequi/kequi.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_strings.dart';
 import '../../core/nearby_controller.dart';
@@ -120,6 +123,63 @@ class _UpdateDialogState extends State<UpdateDialog> {
     }
   }
 
+  Future<void> _openMarkdownLink(String? href) async {
+    if (href == null || href.isEmpty) return;
+    final uri = Uri.tryParse(href);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) return;
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  MarkdownStyleSheet _markdownStyleSheet(ThemeData theme, ColorScheme cs) {
+    final baseBody = theme.textTheme.bodyMedium?.copyWith(
+      height: 1.45,
+      color: cs.onSurface,
+    );
+    return MarkdownStyleSheet(
+      p: baseBody,
+      h1: theme.textTheme.titleMedium?.copyWith(
+        fontWeight: FontWeight.w700,
+        color: cs.onSurface,
+      ),
+      h2: theme.textTheme.titleSmall?.copyWith(
+        fontWeight: FontWeight.w700,
+        color: cs.onSurface,
+      ),
+      h3: baseBody?.copyWith(fontWeight: FontWeight.w700),
+      h4: baseBody?.copyWith(fontWeight: FontWeight.w600),
+      h5: baseBody?.copyWith(fontWeight: FontWeight.w600),
+      h6: baseBody?.copyWith(fontWeight: FontWeight.w600),
+      em: const TextStyle(fontStyle: FontStyle.italic),
+      strong: const TextStyle(fontWeight: FontWeight.w700),
+      del: const TextStyle(decoration: TextDecoration.lineThrough),
+      a: TextStyle(
+        color: cs.primary,
+        decoration: TextDecoration.underline,
+        decorationColor: cs.primary,
+      ),
+      code: theme.textTheme.bodySmall?.copyWith(
+        fontFamily: 'monospace',
+        color: cs.onSurface,
+        backgroundColor: cs.surfaceContainerHighest,
+      ),
+      codeblockPadding: const EdgeInsets.all(10),
+      codeblockDecoration: BoxDecoration(
+        color: cs.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      blockquote: baseBody?.copyWith(color: cs.onSurfaceVariant),
+      blockquotePadding: const EdgeInsets.only(left: 12),
+      blockquoteDecoration: BoxDecoration(
+        border: Border(left: BorderSide(color: cs.outlineVariant, width: 3)),
+      ),
+      horizontalRuleDecoration: BoxDecoration(
+        border: Border(top: BorderSide(color: cs.outlineVariant, width: 1)),
+      ),
+      listBullet: baseBody?.copyWith(color: cs.onSurfaceVariant),
+      blockSpacing: 8,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -195,12 +255,13 @@ class _UpdateDialogState extends State<UpdateDialog> {
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: SingleChildScrollView(
-                      child: SelectableText(
-                        notes,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          height: 1.45,
-                          color: cs.onSurface,
-                        ),
+                      child: MarkdownBody(
+                        data: notes,
+                        selectable: true,
+                        softLineBreak: true,
+                        extensionSet: md.ExtensionSet.gitHubWeb,
+                        styleSheet: _markdownStyleSheet(theme, cs),
+                        onTapLink: (_, href, _) => _openMarkdownLink(href),
                       ),
                     ),
                   ),

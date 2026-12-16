@@ -22,6 +22,16 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Material Share uses Bluetooth to discover nearby Quick Share devices and initiate transfers.</string>
+	<key>NSBluetoothPeripheralUsageDescription</key>
+	<string>Material Share uses Bluetooth to advertise this Mac to nearby Quick Share devices.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Material Share uses your local network to discover nearby Quick Share devices and transfer files over Wi-Fi or Ethernet.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_FC9F5ED42C8A._tcp</string>
+	</array>
 	<key>NSHumanReadableCopyright</key>
 	<string>$(PRODUCT_COPYRIGHT)</string>
 	<key>NSMainNibFile</key>

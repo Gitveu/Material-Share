@@ -1405,6 +1405,11 @@ pub async fn handle_incoming_session_on_stream<S: AsyncRead + AsyncWrite + Unpin
     metadata.is_final_status = true;
     metadata.attachments = attachments;
 
+    let _ = event_tx.send(SessionEvent::TransferUpdate {
+        target,
+        metadata: metadata.clone(),
+    });
+
     let _ = write_encrypted_offline_frame(
         &mut stream,
         &mut ctx,
@@ -1422,10 +1427,15 @@ pub async fn handle_incoming_session_on_stream<S: AsyncRead + AsyncWrite + Unpin
     )
     .await;
 
-    let _ = event_tx.send(SessionEvent::TransferUpdate {
-        target,
-        metadata: metadata.clone(),
-    });
+    // Wait briefly for the sender's DISCONNECTION / EOF so the OS closes TCP cleanly
+    // (FIN instead of RST) and Android Quick Share releases the endpoint immediately.
+    let _ = timeout(
+        Duration::from_millis(800),
+        read_encrypted_offline_frame(&mut stream, &mut ctx),
+    )
+    .await;
+    let _ = stream.shutdown().await;
+
     Ok(metadata)
 }
 
