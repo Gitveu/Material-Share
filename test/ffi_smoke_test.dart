@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nearby_share/core/models.dart';
 import 'package:nearby_share/core/nearby_ffi.dart';
+import 'package:nearby_share/core/update_service.dart';
 
 void main() {
   test('Live FFI smoke test against compiled Rust nearby_core library', () {
@@ -43,7 +44,7 @@ void main() {
 
     final dump = backend.dumpDiagnostics();
     expect(dump, contains('FFI Test PC'));
-    expect(dump, contains('Version: 1.3.0'));
+    expect(dump, contains('Version: $currentAppVersion'));
     expect(dump, contains('mDNS Backend:'));
 
     backend.close();

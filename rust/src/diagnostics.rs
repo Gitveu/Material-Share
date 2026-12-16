@@ -4,7 +4,7 @@ use chrono::Utc;
 
 use crate::models::{AppSettings, RadioStatus, SystemHealth};
 
-pub const APP_VERSION: &str = "1.3.0";
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const VIRTUAL_IFACE_SUBSTRINGS: &[&str] = &[
     "vmware",
