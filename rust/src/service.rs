@@ -855,7 +855,7 @@ impl NearbyService {
     }
 
     pub fn send_attachments(&self, req: SendRequest) -> Result<(), String> {
-        let attachments = collect_outgoing_attachments(&req)?;
+        let (attachments, snapshot_guards) = collect_outgoing_attachments(&req)?;
         if attachments.is_empty() {
             return Err("No attachments selected to send".into());
         }
@@ -906,6 +906,7 @@ impl NearbyService {
         let target_clone = cfg.target.clone();
         let state_err = Arc::clone(&self.state);
         self.runtime.spawn(async move {
+            let _snapshot_guards = snapshot_guards;
             let outcome = if cfg.target.medium == "BLUETOOTH" {
                 match cfg
                     .target
@@ -1488,8 +1489,11 @@ fn regenerate_private_certificates(
     }
 }
 
-fn collect_outgoing_attachments(req: &SendRequest) -> Result<Vec<Attachment>, String> {
+fn collect_outgoing_attachments(
+    req: &SendRequest,
+) -> Result<(Vec<Attachment>, Vec<crate::file_lock::TempSnapshotGuard>), String> {
     let mut out = Vec::new();
+    let mut guards = Vec::new();
     let mut next_id: i64 = 1;
 
     for raw_path in &req.file_paths {
@@ -1499,10 +1503,9 @@ fn collect_outgoing_attachments(req: &SendRequest) -> Result<Vec<Attachment>, St
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_else(|| "Folder".into());
-            collect_dir_files(path, &root_name, &mut next_id, &mut out)?;
+            collect_dir_files(path, &root_name, &mut next_id, &mut out, &mut guards)?;
         } else if path.is_file() {
-            let meta = std::fs::metadata(path)
-                .map_err(|e| format!("Cannot read file {}: {e}", path.display()))?;
+            let prepared = crate::file_lock::prepare_outgoing_file(path)?;
             let file_name = path
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
@@ -1511,13 +1514,16 @@ fn collect_outgoing_attachments(req: &SendRequest) -> Result<Vec<Attachment>, St
                 .first_or_octet_stream()
                 .essence_str()
                 .to_string();
+            if let Some(guard) = prepared.snapshot_guard {
+                guards.push(guard);
+            }
             out.push(Attachment::File {
                 id: next_id,
                 file_name,
                 file_type: FileType::from_mime(&mime),
                 mime_type: mime,
-                size: meta.len(),
-                file_path: Some(raw_path.clone()),
+                size: prepared.size,
+                file_path: Some(prepared.effective_path.to_string_lossy().to_string()),
                 parent_folder: None,
             });
             next_id += 1;
@@ -1550,7 +1556,7 @@ fn collect_outgoing_attachments(req: &SendRequest) -> Result<Vec<Attachment>, St
         });
     }
 
-    Ok(out)
+    Ok((out, guards))
 }
 
 fn collect_dir_files(
@@ -1558,6 +1564,7 @@ fn collect_dir_files(
     rel_folder: &str,
     next_id: &mut i64,
     out: &mut Vec<Attachment>,
+    guards: &mut Vec<crate::file_lock::TempSnapshotGuard>,
 ) -> Result<(), String> {
     let entries = std::fs::read_dir(dir)
         .map_err(|e| format!("Cannot read directory {}: {e}", dir.display()))?;
@@ -1568,21 +1575,28 @@ fn collect_dir_files(
                 "{rel_folder}/{}",
                 entry.file_name().to_string_lossy()
             );
-            collect_dir_files(&p, &sub, next_id, out)?;
+            collect_dir_files(&p, &sub, next_id, out, guards)?;
         } else if p.is_file() {
-            let meta = std::fs::metadata(&p).map_err(|e| e.to_string())?;
             let file_name = entry.file_name().to_string_lossy().to_string();
+            // Skip hidden Office temporary lock files (`~$Book1.xlsx`) when sending a folder
+            if file_name.starts_with("~$") {
+                continue;
+            }
+            let prepared = crate::file_lock::prepare_outgoing_file(&p)?;
             let mime = mime_guess::from_path(&p)
                 .first_or_octet_stream()
                 .essence_str()
                 .to_string();
+            if let Some(guard) = prepared.snapshot_guard {
+                guards.push(guard);
+            }
             out.push(Attachment::File {
                 id: *next_id,
                 file_name,
                 file_type: FileType::from_mime(&mime),
                 mime_type: mime,
-                size: meta.len(),
-                file_path: Some(p.to_string_lossy().to_string()),
+                size: prepared.size,
+                file_path: Some(prepared.effective_path.to_string_lossy().to_string()),
                 parent_folder: Some(rel_folder.to_string()),
             });
             *next_id += 1;

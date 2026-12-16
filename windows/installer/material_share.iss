@@ -2,7 +2,7 @@
 ; Build with: ISCC.exe windows\installer\material_share.iss
 
 #define MyAppName "Material Share"
-#define MyAppVersion "1.2.0"
+#define MyAppVersion "1.3.0"
 #define MyAppPublisher "Gitveu"
 #define MyAppURL "https://github.com/Gitveu/Material-Share"
 #define MyAppExeName "material_share.exe"

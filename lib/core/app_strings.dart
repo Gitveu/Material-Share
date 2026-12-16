@@ -529,6 +529,34 @@ class AppStrings {
   String diagnosticsError(Object err) =>
       isRu ? 'Ошибка сбора диагностики: $err' : 'Diagnostics error: $err';
 
+  /// Translates structured Rust core errors (e.g. `FILE_LOCKED|report.xlsx|Microsoft Excel`)
+  /// into clear localized messages for the user.
+  String formatCoreError(String raw) {
+    final lockedIdx = raw.indexOf('FILE_LOCKED|');
+    if (lockedIdx >= 0) {
+      final parts = raw.substring(lockedIdx).split('|');
+      final fileName = parts.length > 1 ? parts[1].trim() : '';
+      final apps = parts.length > 2 ? parts[2].trim() : '';
+      if (apps.isNotEmpty) {
+        return isRu
+            ? 'Файл «$fileName» открыт в $apps. Закройте его и попробуйте снова.'
+            : 'File "$fileName" is open in $apps. Close it and try again.';
+      }
+      return isRu
+          ? 'Файл «$fileName» занят другой программой. Закройте его и попробуйте снова.'
+          : 'File "$fileName" is locked by another app. Close it and try again.';
+    }
+    final changedIdx = raw.indexOf('FILE_CHANGED|');
+    if (changedIdx >= 0) {
+      final parts = raw.substring(changedIdx).split('|');
+      final fileName = parts.length > 1 ? parts[1].trim() : '';
+      return isRu
+          ? 'Файл «$fileName» был изменён во время отправки. Закройте его и попробуйте снова.'
+          : 'File "$fileName" was modified during transfer. Close it and try again.';
+    }
+    return raw;
+  }
+
   // ---- Additional UI labels ----
   String get onlyFor10Minutes => _t('Только на 10 минут', 'Only for 10 minutes');
   String fallbackVisibilityHint(VisibilityMode fallback) => isRu

@@ -288,7 +288,7 @@ class NearbyController extends ChangeNotifier {
                   },
                 );
               } else if (m.errorMessage != null) {
-                _lastError = m.errorMessage;
+                _lastError = _tr.formatCoreError(m.errorMessage!);
               }
             } else {
               _activeTransfers[t.id] = m;
@@ -367,7 +367,7 @@ class NearbyController extends ChangeNotifier {
   }
 
   void _setError(String message) {
-    _lastError = message;
+    _lastError = _tr.formatCoreError(message);
     notifyListeners();
   }
 

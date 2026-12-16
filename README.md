@@ -15,6 +15,7 @@ Cross-platform Google Quick Share / Nearby Sharing desktop client for Windows, m
 - QR code pairing (`https://near.by/qrcode?key=...`) with cryptographic verification.
 - Google account sign-in via OAuth 2.0 PKCE and HTTP/2 gRPC (`NearbyService`) for device publishing, shared credentials, and "Your devices" / contacts visibility.
 - Desktop integration: file-manager context menus (Windows Explorer, KDE Dolphin, GNOME Nautilus, macOS Finder Quick Action), `Ctrl+V`/`Cmd+V` clipboard paste, image preview & clipboard copy, taskbar progress, wake lock during transfers, per-device download folders, history search/filters/resend, and signed in-app updates.
+- Open-file lock protection: shared-read opening, automatic point-in-time snapshotting for files open in editors (e.g. Excel/Word), preflight lock detection via Windows Restart Manager / Unix `lsof` with the blocking app name, and clean remote cancel on mid-transfer lock/size changes.
 - UI languages: System, English, and Russian.
 
 ## Installation

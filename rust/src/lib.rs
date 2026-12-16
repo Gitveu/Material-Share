@@ -1,6 +1,7 @@
 pub mod cloud;
 pub mod crypto;
 pub mod diagnostics;
+pub mod file_lock;
 pub mod models;
 pub mod proto;
 pub mod protocol;

@@ -1901,13 +1901,26 @@ pub async fn run_outgoing_session_on_stream<S: AsyncRead + AsyncWrite + Unpin + 
                     reader_task.abort();
                     TransportError::Protocol("missing file_path for outgoing file".into())
                 })?;
-                let mut file = match File::open(path).await {
-                    Ok(f) => f,
+                let path_ref = Path::new(path);
+                let mut file = match crate::file_lock::open_shared_read(path_ref) {
+                    Ok(std_f) => File::from_std(std_f),
                     Err(e) => {
+                        {
+                            let mut guard = shared_writer.lock().await;
+                            let (ref mut w, ref mut enc) = *guard;
+                            let _ = send_cancel_control_enc(w, enc, pid).await;
+                        }
                         reader_task.abort();
+                        if crate::file_lock::is_lock_error(&e) {
+                            let apps = crate::file_lock::find_locking_processes(path_ref);
+                            return Err(TransportError::Protocol(
+                                crate::file_lock::format_file_locked_error(path_ref, &apps),
+                            ));
+                        }
                         return Err(e.into());
                     }
                 };
+                let expected_size = *size as i64;
                 let mut offset: i64 = 0;
                 let mut chunk_index: i32 = 0;
                 let mut buf = vec![0u8; CHUNK_SIZE];
@@ -1931,13 +1944,42 @@ pub async fn run_outgoing_session_on_stream<S: AsyncRead + AsyncWrite + Unpin + 
                         handle_peer_mid_transfer!(sig, offset);
                     }
 
-                    let n = match file.read(&mut buf).await {
-                        Ok(n) => n,
-                        Err(e) => {
-                            reader_task.abort();
-                            return Err(e.into());
+                    let remaining = (expected_size - offset).max(0) as usize;
+                    let n = if remaining == 0 {
+                        0
+                    } else {
+                        let to_read = remaining.min(buf.len());
+                        match file.read(&mut buf[..to_read]).await {
+                            Ok(n) => n,
+                            Err(e) => {
+                                {
+                                    let mut guard = shared_writer.lock().await;
+                                    let (ref mut w, ref mut enc) = *guard;
+                                    let _ = send_cancel_control_enc(w, enc, pid).await;
+                                }
+                                reader_task.abort();
+                                if crate::file_lock::is_lock_error(&e) {
+                                    let apps = crate::file_lock::find_locking_processes(path_ref);
+                                    return Err(TransportError::Protocol(
+                                        crate::file_lock::format_file_locked_error(path_ref, &apps),
+                                    ));
+                                }
+                                return Err(e.into());
+                            }
                         }
                     };
+                    if n == 0 && offset < expected_size {
+                        {
+                            let mut guard = shared_writer.lock().await;
+                            let (ref mut w, ref mut enc) = *guard;
+                            let _ = send_cancel_control_enc(w, enc, pid).await;
+                        }
+                        reader_task.abort();
+                        let apps = crate::file_lock::find_locking_processes(path_ref);
+                        return Err(TransportError::Protocol(
+                            crate::file_lock::format_file_changed_error(path_ref, &apps),
+                        ));
+                    }
                     if n == 0 {
                         let end_frame = OfflineFrame {
                             version: Some(OfflineFrame::VERSION_V1),
