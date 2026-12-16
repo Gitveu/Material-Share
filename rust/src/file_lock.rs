@@ -470,7 +470,7 @@ mod tests {
     #[test]
     fn format_locked_error_encodes_name_and_apps() {
         let err = format_file_locked_error(
-            Path::new("C:\\Docs\\budget.xlsx"),
+            Path::new("docs/budget.xlsx"),
             &["Microsoft Excel".into()],
         );
         assert_eq!(err, "FILE_LOCKED|budget.xlsx|Microsoft Excel");
