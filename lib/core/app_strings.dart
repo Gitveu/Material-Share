@@ -55,6 +55,7 @@ class AppStrings {
   String get copied => _t('Скопировано', 'Copied');
   String get openFolder => _t('Открыть папку', 'Open folder');
   String get openLink => _t('Открыть ссылку', 'Open link');
+  String get showAction => _t('Показать', 'Show');
   String get open => _t('Открыть', 'Open');
   String get retry => _t('Повторить', 'Retry');
   String get clear => _t('Очистить', 'Clear');
@@ -497,6 +498,10 @@ class AppStrings {
       isRu ? '$count влож.' : '$count item${count == 1 ? '' : 's'}';
   String receivedFromPeer(String deviceName) =>
       isRu ? 'Получено от $deviceName' : 'Received from $deviceName';
+  String receivingFromPeer(String deviceName) =>
+      isRu ? 'Получение от $deviceName' : 'Receiving from $deviceName';
+  String transferFailedFromPeer(String deviceName) =>
+      isRu ? 'Ошибка передачи ($deviceName)' : 'Transfer failed ($deviceName)';
   String sentToPeer(String deviceName) =>
       isRu ? 'Отправлено на $deviceName' : 'Sent to $deviceName';
   String get fastInitTitle =>

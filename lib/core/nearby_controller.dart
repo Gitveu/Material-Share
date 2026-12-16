@@ -221,6 +221,7 @@ class NearbyController extends ChangeNotifier {
             final m = TransferMetadata.fromJson(
               ev.raw['metadata'] as Map<String, dynamic>,
             );
+            final wasActive = _activeTransfers.containsKey(t.id);
             _activeTransferTargets[t.id] = t;
             if (m.isFinalStatus) {
               _activeTransfers.remove(t.id);
@@ -278,6 +279,22 @@ class NearbyController extends ChangeNotifier {
                   body: m.attachments.isNotEmpty
                       ? m.attachments.first.displayName
                       : _tr.formatBytes(m.totalBytes),
+                  actionLabel: t.isIncoming &&
+                          destDir != null &&
+                          destDir.isNotEmpty
+                      ? _tr.openFolder
+                      : (t.isIncoming && firstUrl != null
+                          ? _tr.openLink
+                          : _tr.showAction),
+                  onAction: () {
+                    if (t.isIncoming && destDir != null && destDir.isNotEmpty) {
+                      DesktopShell.openPathInFileManager(destDir);
+                    } else if (t.isIncoming && firstUrl != null) {
+                      DesktopShell.openUrl(firstUrl);
+                    } else {
+                      DesktopShell.showAndFocus();
+                    }
+                  },
                   onClick: () {
                     if (t.isIncoming && destDir != null && destDir.isNotEmpty) {
                       DesktopShell.openPathInFileManager(destDir);
@@ -288,12 +305,46 @@ class NearbyController extends ChangeNotifier {
                     }
                   },
                 );
-              } else if (m.errorMessage != null) {
-                _lastError = _tr.formatCoreError(m.errorMessage!);
+              } else {
+                final errText = m.errorMessage != null
+                    ? _tr.formatCoreError(m.errorMessage!)
+                    : _tr.transferStatusLabel(m.status);
+                if (m.errorMessage != null) {
+                  _lastError = errText;
+                }
+                if (!_windowVisible) {
+                  DesktopShell.notify(
+                    title: _tr.transferFailedFromPeer(t.deviceName),
+                    body: errText,
+                    actionLabel: _tr.showAction,
+                    onAction: DesktopShell.showAndFocus,
+                    onClick: DesktopShell.showAndFocus,
+                  );
+                }
               }
             } else {
               _lastCompletedTransfer = null;
               _activeTransfers[t.id] = m;
+              if (!wasActive && t.isIncoming && !_windowVisible) {
+                if (_settings.playSounds) {
+                  unawaited(DesktopShell.playSound(incoming: true));
+                }
+                final summary = m.attachments.isNotEmpty
+                    ? (m.attachments.length == 1
+                        ? m.attachments.first.displayName
+                        : '${m.attachments.first.displayName} (+${m.attachments.length - 1})')
+                    : _tr.attachmentsCountShort(m.attachments.length);
+                final body = m.totalBytes > 0
+                    ? '$summary · ${_tr.formatBytes(m.totalBytes)}'
+                    : summary;
+                DesktopShell.notify(
+                  title: _tr.receivingFromPeer(t.deviceName),
+                  body: body,
+                  actionLabel: _tr.showAction,
+                  onAction: DesktopShell.showAndFocus,
+                  onClick: DesktopShell.showAndFocus,
+                );
+              }
             }
           case 'fast_initiation_detected':
             final silent = ev.raw['silent'] as bool? ?? false;

@@ -45,6 +45,9 @@ class DesktopShell {
   static const _windowsChannel = MethodChannel(
     'dev.materialshare/windows_shell',
   );
+  static const _macosNotifChannel = MethodChannel(
+    'dev.materialshare.app/notifications',
+  );
 
   static Window? _window;
   static tray.TrayIcon? _trayIcon;
@@ -55,6 +58,7 @@ class DesktopShell {
   static bool _notificationsInitialized = false;
   static int _nextNotificationId = 1;
   static final Map<int, VoidCallback> _notificationCallbacks = {};
+  static final Map<int, VoidCallback> _notificationActionCallbacks = {};
   static int _lastTaskbarPercent = -2;
   static DateTime _lastTaskbarUpdate = DateTime.fromMillisecondsSinceEpoch(0);
   static bool _wakeLockActive = false;
@@ -204,15 +208,18 @@ class DesktopShell {
         window.minimumSize = const Size(720, 520).toNative();
         window.center();
         window.addListener((event) {
-          if (event is WindowCloseRequestedEvent &&
-              !_quitting &&
-              _minimizeToTray) {
-            event.request.cancel();
-            window.hide();
-            _onWindowVisibilityChanged?.call(false);
-            Timer(const Duration(milliseconds: 250), () {
-              unawaited(trimMemory());
-            });
+          if (event is WindowCloseRequestedEvent && !_quitting) {
+            if (_minimizeToTray) {
+              event.request.cancel();
+              window.hide();
+              _onWindowVisibilityChanged?.call(false);
+              Timer(const Duration(milliseconds: 250), () {
+                unawaited(trimMemory());
+              });
+            } else {
+              event.request.cancel();
+              unawaited(quitApp());
+            }
           }
         });
         if (startMinimized) {
@@ -227,32 +234,50 @@ class DesktopShell {
     }
 
     try {
-      const initSettings = InitializationSettings(
-        macOS: DarwinInitializationSettings(
-          requestAlertPermission: true,
-          requestSoundPermission: true,
-          requestBadgePermission: false,
-        ),
-        linux: LinuxInitializationSettings(
-          defaultActionName: 'Open Material Share',
-        ),
-        windows: WindowsInitializationSettings(
-          appName: 'Material Share',
-          appUserModelId: 'Gitveu.MaterialShare.Desktop',
-          guid: '7a1e6b24-8e6a-47f2-9d1c-4c129d3b82a4',
-        ),
-      );
-      await _notifications.initialize(
-        settings: initSettings,
-        onDidReceiveNotificationResponse: (response) {
-          final id = response.id;
-          if (id != null) {
-            final cb = _notificationCallbacks.remove(id);
-            cb?.call();
+      if (Platform.isMacOS) {
+        _macosNotifChannel.setMethodCallHandler((call) async {
+          if (call.method != 'onAction') return;
+          final args = call.arguments as Map?;
+          final id = (args?['id'] as num?)?.toInt();
+          final kind = args?['kind'] as String?;
+          if (id == null) return;
+          final clickCb = _notificationCallbacks.remove(id);
+          final actionCb = _notificationActionCallbacks.remove(id);
+          if (kind == 'button') {
+            (actionCb ?? clickCb)?.call();
+          } else {
+            clickCb?.call();
           }
-        },
-      );
-      _notificationsInitialized = true;
+        });
+        _notificationsInitialized = true;
+        Future<void>.delayed(const Duration(seconds: 1), () async {
+          try {
+            await _macosNotifChannel.invokeMethod<bool>('requestPermissions');
+          } catch (_) {}
+        });
+      } else {
+        const initSettings = InitializationSettings(
+          linux: LinuxInitializationSettings(
+            defaultActionName: 'Open Material Share',
+          ),
+          windows: WindowsInitializationSettings(
+            appName: 'Material Share',
+            appUserModelId: 'Gitveu.MaterialShare.Desktop',
+            guid: '7a1e6b24-8e6a-47f2-9d1c-4c129d3b82a4',
+          ),
+        );
+        await _notifications.initialize(
+          settings: initSettings,
+          onDidReceiveNotificationResponse: (response) {
+            final id = response.id;
+            if (id != null) {
+              final cb = _notificationCallbacks.remove(id);
+              cb?.call();
+            }
+          },
+        );
+        _notificationsInitialized = true;
+      }
     } catch (_) {}
   }
 
@@ -1375,18 +1400,38 @@ if ($null -ne $profile) {
     required String title,
     required String body,
     VoidCallback? onClick,
+    String? actionLabel,
+    VoidCallback? onAction,
   }) async {
-    if (!_isDesktop || !_windowInitialized || !_notificationsInitialized) return;
-    try {
-      final id = _nextNotificationId++;
-      if (onClick != null) {
-        if (_notificationCallbacks.length > 32) {
-          _notificationCallbacks.remove(_notificationCallbacks.keys.first);
-        }
-        _notificationCallbacks[id] = onClick;
+    if (!_isDesktop || !_windowInitialized) return;
+    final id = _nextNotificationId++;
+    if (onClick != null) {
+      if (_notificationCallbacks.length > 32) {
+        _notificationCallbacks.remove(_notificationCallbacks.keys.first);
       }
+      _notificationCallbacks[id] = onClick;
+    }
+    if (onAction != null) {
+      if (_notificationActionCallbacks.length > 32) {
+        _notificationActionCallbacks
+            .remove(_notificationActionCallbacks.keys.first);
+      }
+      _notificationActionCallbacks[id] = onAction;
+    }
+
+    if (Platform.isMacOS) {
+      await _notifyMacosNative(
+        id: id,
+        title: title,
+        body: body,
+        actionLabel: actionLabel,
+      );
+      return;
+    }
+
+    if (!_notificationsInitialized) return;
+    try {
       const details = NotificationDetails(
-        macOS: DarwinNotificationDetails(),
         linux: LinuxNotificationDetails(),
         windows: WindowsNotificationDetails(),
       );
@@ -1396,7 +1441,30 @@ if ($null -ne $profile) {
         body: body,
         notificationDetails: details,
       );
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DesktopShell.notify failed: $e');
+    }
+  }
+
+  static Future<void> _notifyMacosNative({
+    required int id,
+    required String title,
+    required String body,
+    String? actionLabel,
+  }) async {
+    try {
+      final ok = await _macosNotifChannel.invokeMethod<bool>('show', {
+        'id': id,
+        'title': title,
+        'body': body,
+        'actionLabel': ?actionLabel,
+      });
+      if (ok != true) {
+        debugPrint('DesktopShell._notifyMacosNative returned $ok');
+      }
+    } catch (e) {
+      debugPrint('DesktopShell._notifyMacosNative failed: $e');
+    }
   }
 
   /// Detects the active Linux desktop environment (`KDE`, `GNOME`, `Hyprland`, or `Unsupported`).

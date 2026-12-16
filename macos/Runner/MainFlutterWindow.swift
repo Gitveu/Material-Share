@@ -10,6 +10,12 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 
+    if let delegate = NSApp.delegate as? AppDelegate {
+      delegate.configureNotificationsChannel(
+        messenger: flutterViewController.engine.binaryMessenger
+      )
+    }
+
     super.awakeFromNib()
   }
 }

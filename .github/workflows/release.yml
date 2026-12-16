@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 jobs:
   build-windows:
@@ -128,6 +129,29 @@ jobs:
             dist/MaterialShare-macOS-arm64.dmg
             dist/MaterialShare-macOS-x86_64.dmg
           if-no-files-found: error
+
+  retry-macos-queue:
+    name: Retry macOS if runner queue timed out
+    needs: [build-macos]
+    if: failure() && fromJSON(github.run_attempt) < 5
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Re-run failed jobs when macOS runner was not acquired
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jobs_json="$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs")"
+          mac_steps="$(printf '%s' "$jobs_json" | jq -r '.jobs[] | select(.name == "macOS (arm64 + x86_64 DMGs)") | (.steps | length)')"
+          mac_concl="$(printf '%s' "$jobs_json" | jq -r '.jobs[] | select(.name == "macOS (arm64 + x86_64 DMGs)") | .conclusion')"
+          echo "macOS conclusion=$mac_concl steps=$mac_steps attempt=${{ github.run_attempt }}"
+          if [ "$mac_concl" = "failure" ] && [ "${mac_steps:-0}" = "0" ]; then
+            echo "macOS runner was not acquired; waiting 20s and triggering rerun-failed-jobs..."
+            sleep 20
+            gh api -X POST "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/rerun-failed-jobs"
+          fi
 
   build-linux:
     name: Linux (.deb + Arch + tar.gz)
