@@ -123,6 +123,8 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for SessionStream<S> {
 /// (`connections/implementation/flags/nearby_connections_feature_flags.h`).
 const CHUNK_SIZE: usize = 64 * 1024;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
+const TRANSFER_STALL_TIMEOUT: Duration = Duration::from_secs(30);
+const MIN_FREE_DISK_HEADROOM_BYTES: u64 = 64 * 1024 * 1024;
 const ACCEPT_TIMEOUT: Duration = Duration::from_secs(120);
 /// Matches `OutgoingShareSession::DelayComplete`: wait for receiver to finish saving and disconnect.
 const OUTGOING_DISCONNECT_WAIT: Duration = Duration::from_secs(30);
@@ -211,7 +213,37 @@ pub fn sanitize_relative_path(parent_folder: Option<&str>, file_name: &str) -> P
     rel
 }
 
+fn is_windows_reserved_name(stem: &str) -> bool {
+    let upper = stem.to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
 fn sanitize_filename_segment(seg: &str) -> String {
+    const MAX_SEGMENT_CHARS: usize = 180;
     let filtered: String = seg
         .chars()
         .map(|c| match c {
@@ -220,7 +252,34 @@ fn sanitize_filename_segment(seg: &str) -> String {
             c => c,
         })
         .collect();
-    filtered.trim().trim_matches('.').to_string()
+    let mut cleaned = filtered.trim().trim_end_matches(['.', ' ']).trim_start_matches('.').to_string();
+    if cleaned.is_empty() {
+        return String::new();
+    }
+
+    // Prefix Windows reserved device names (e.g. CON, NUL, COM1.txt)
+    let stem = cleaned.split('.').next().unwrap_or("");
+    if is_windows_reserved_name(stem) {
+        cleaned = format!("_{cleaned}");
+    }
+
+    // Limit segment length while preserving file extension (avoids Windows MAX_PATH failures)
+    if cleaned.chars().count() > MAX_SEGMENT_CHARS {
+        if let Some(dot_idx) = cleaned.rfind('.') {
+            let ext = &cleaned[dot_idx..];
+            let ext_chars = ext.chars().count();
+            if ext_chars > 1 && ext_chars <= 24 {
+                let keep_stem = MAX_SEGMENT_CHARS.saturating_sub(ext_chars);
+                let stem_trunc: String = cleaned[..dot_idx].chars().take(keep_stem).collect();
+                cleaned = format!("{}{}", stem_trunc.trim_end_matches(['.', ' ']), ext);
+            } else {
+                cleaned = cleaned.chars().take(MAX_SEGMENT_CHARS).collect();
+            }
+        } else {
+            cleaned = cleaned.chars().take(MAX_SEGMENT_CHARS).collect();
+        }
+    }
+    cleaned
 }
 
 pub fn sanitize_device_folder_name(device_name: &str) -> String {
@@ -945,6 +1004,48 @@ pub async fn handle_incoming_session_on_stream<S: AsyncRead + AsyncWrite + Unpin
     };
     let _ = tokio::fs::create_dir_all(&effective_save_dir).await;
 
+    // Pre-flight disk space check before accepting files (prevents filling disk at 50%).
+    if total_bytes > 0 {
+        if let Some(avail) = crate::file_lock::available_disk_space(&effective_save_dir) {
+            if avail < total_bytes.saturating_add(MIN_FREE_DISK_HEADROOM_BYTES) {
+                let _ = write_sharing_frame(
+                    &mut stream,
+                    &mut ctx,
+                    SharingV1Frame {
+                        r#type: Some(SharingV1Frame::TYPE_RESPONSE),
+                        connection_response: Some(SharingConnectionResponseFrame {
+                            status: Some(SharingConnectionResponseFrame::STATUS_NOT_ENOUGH_SPACE),
+                        }),
+                        ..Default::default()
+                    },
+                )
+                .await;
+                let failed = TransferMetadata {
+                    share_target_id: target_id,
+                    status: TransferStatus::NotEnoughSpace,
+                    progress: 0.0,
+                    token: None,
+                    is_original: true,
+                    is_final_status: true,
+                    is_self_share: for_self_share,
+                    transferred_bytes: 0,
+                    total_bytes,
+                    transfer_speed: 0,
+                    estimated_time_remaining: 0,
+                    destination_directory: Some(effective_save_dir.to_string_lossy().to_string()),
+                    binding_id: None,
+                    error_message: Some(format!("DISK_FULL|{total_bytes}|{avail}")),
+                    attachments,
+                };
+                let _ = event_tx.send(SessionEvent::TransferUpdate {
+                    target,
+                    metadata: failed.clone(),
+                });
+                return Ok(failed);
+            }
+        }
+    }
+
     let mut metadata = TransferMetadata {
         share_target_id: target_id,
         status: if auto_accept {
@@ -1144,7 +1245,22 @@ pub async fn handle_incoming_session_on_stream<S: AsyncRead + AsyncWrite + Unpin
                 let _ = event_tx.send(SessionEvent::TransferUpdate { target, metadata: metadata.clone() });
                 return Ok(metadata);
             }
-            frame = read_encrypted_offline_frame(&mut stream, &mut ctx) => frame?,
+            frame = timeout(
+                TRANSFER_STALL_TIMEOUT,
+                read_encrypted_offline_frame(&mut stream, &mut ctx),
+            ) => match frame {
+                Ok(res) => res?,
+                Err(_) => {
+                    metadata.status = TransferStatus::TimedOut;
+                    metadata.is_final_status = true;
+                    metadata.error_message = Some("TRANSFER_STALLED".into());
+                    let _ = event_tx.send(SessionEvent::TransferUpdate {
+                        target,
+                        metadata: metadata.clone(),
+                    });
+                    return Ok(metadata);
+                }
+            },
         };
 
         let Some(v1) = offline.v1 else { continue };
@@ -2060,7 +2176,15 @@ pub async fn run_outgoing_session_on_stream<S: AsyncRead + AsyncWrite + Unpin + 
                     let write_res = {
                         let mut guard = shared_writer.lock().await;
                         let (ref mut w, ref mut enc) = *guard;
-                        write_encrypted_offline_frame_enc(w, enc, &chunk_frame).await
+                        match timeout(
+                            TRANSFER_STALL_TIMEOUT,
+                            write_encrypted_offline_frame_enc(w, enc, &chunk_frame),
+                        )
+                        .await
+                        {
+                            Ok(res) => res,
+                            Err(_) => Err(TransportError::Protocol("TRANSFER_STALLED".into())),
+                        }
                     };
                     if let Err(e) = write_res {
                         if let Ok(Some(sig)) =
@@ -2356,6 +2480,19 @@ mod tests {
     fn sanitize_blocks_path_traversal() {
         let p = sanitize_relative_path(Some("../../etc"), "../evil:name?.txt");
         assert_eq!(p, PathBuf::from("etc").join("evil_name_.txt"));
+
+        // Windows reserved names & trailing dots/spaces
+        let reserved = sanitize_relative_path(None, "CON.txt");
+        assert_eq!(reserved, PathBuf::from("_CON.txt"));
+        let trailing = sanitize_relative_path(None, "photo:2026*.jpg.. ");
+        assert_eq!(trailing, PathBuf::from("photo_2026_.jpg"));
+
+        // Very long filename preserves extension and stays within safe MAX_PATH segment limit
+        let long_name = format!("{}.xlsx", "a".repeat(260));
+        let cleaned = sanitize_relative_path(None, &long_name);
+        let cleaned_str = cleaned.to_string_lossy();
+        assert!(cleaned_str.len() <= 180);
+        assert!(cleaned_str.ends_with(".xlsx"));
     }
 
     #[tokio::test]

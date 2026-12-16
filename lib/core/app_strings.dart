@@ -554,6 +554,20 @@ class AppStrings {
           ? 'Файл «$fileName» был изменён во время отправки. Закройте его и попробуйте снова.'
           : 'File "$fileName" was modified during transfer. Close it and try again.';
     }
+    final diskIdx = raw.indexOf('DISK_FULL|');
+    if (diskIdx >= 0) {
+      final parts = raw.substring(diskIdx).split('|');
+      final needed = int.tryParse(parts.length > 1 ? parts[1].trim() : '') ?? 0;
+      final avail = int.tryParse(parts.length > 2 ? parts[2].trim() : '') ?? 0;
+      return isRu
+          ? 'Недостаточно места на диске: требуется ${formatBytes(needed)}, свободно ${formatBytes(avail)}.'
+          : 'Not enough disk space: ${formatBytes(needed)} needed, ${formatBytes(avail)} available.';
+    }
+    if (raw.contains('TRANSFER_STALLED')) {
+      return isRu
+          ? 'Передача прервана: устройство перестало отвечать.'
+          : 'Transfer interrupted: peer stopped responding.';
+    }
     return raw;
   }
 

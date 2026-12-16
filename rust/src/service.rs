@@ -1578,8 +1578,13 @@ fn collect_dir_files(
             collect_dir_files(&p, &sub, next_id, out, guards)?;
         } else if p.is_file() {
             let file_name = entry.file_name().to_string_lossy().to_string();
-            // Skip hidden Office temporary lock files (`~$Book1.xlsx`) when sending a folder
-            if file_name.starts_with("~$") {
+            // Skip hidden Office lock files and OS metadata junk when sending a folder
+            let lower = file_name.to_ascii_lowercase();
+            if file_name.starts_with("~$")
+                || lower == "desktop.ini"
+                || lower == "thumbs.db"
+                || lower == ".ds_store"
+            {
                 continue;
             }
             let prepared = crate::file_lock::prepare_outgoing_file(&p)?;

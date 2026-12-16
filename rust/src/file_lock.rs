@@ -58,6 +58,62 @@ pub fn is_lock_error(err: &io::Error) -> bool {
     matches!(err.kind(), io::ErrorKind::PermissionDenied)
 }
 
+/// Returns available free bytes on the filesystem containing `dir` (or its existing ancestor).
+pub fn available_disk_space(dir: &Path) -> Option<u64> {
+    let mut probe = dir.to_path_buf();
+    while !probe.exists() {
+        if !probe.pop() {
+            return None;
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetDiskFreeSpaceExW(
+                lp_directory_name: *const u16,
+                lp_free_bytes_available_to_caller: *mut u64,
+                lp_total_number_of_bytes: *mut u64,
+                lp_total_number_of_free_bytes: *mut u64,
+            ) -> i32;
+        }
+        let wide: Vec<u16> = probe
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let mut avail: u64 = 0;
+        let mut total: u64 = 0;
+        let mut free: u64 = 0;
+        let ok = unsafe {
+            GetDiskFreeSpaceExW(wide.as_ptr(), &mut avail, &mut total, &mut free)
+        };
+        if ok != 0 {
+            Some(avail)
+        } else {
+            None
+        }
+    }
+    #[cfg(unix)]
+    {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+        let c_path = CString::new(probe.as_os_str().as_bytes()).ok()?;
+        let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+        let rc = unsafe { libc::statvfs(c_path.as_ptr(), &mut stat) };
+        if rc == 0 {
+            Some((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
+        } else {
+            None
+        }
+    }
+    #[cfg(not(any(target_os = "windows", unix)))]
+    {
+        None
+    }
+}
+
 /// Formats a structured error string (`FILE_LOCKED|<file_name>|<apps>`) that the Flutter UI
 /// parses and renders in the user's selected language (RU/EN).
 pub fn format_file_locked_error(path: &Path, locking_apps: &[String]) -> String {
@@ -418,6 +474,13 @@ mod tests {
             &["Microsoft Excel".into()],
         );
         assert_eq!(err, "FILE_LOCKED|budget.xlsx|Microsoft Excel");
+    }
+
+    #[test]
+    fn available_disk_space_returns_positive_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let avail = available_disk_space(dir.path()).expect("disk space available");
+        assert!(avail > 0);
     }
 
     #[cfg(target_os = "windows")]
