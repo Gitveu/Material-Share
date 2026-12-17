@@ -133,7 +133,7 @@ jobs:
   retry-macos-queue:
     name: Retry macOS if runner queue timed out
     needs: [build-macos]
-    if: failure() && fromJSON(github.run_attempt) < 5
+    if: (failure() || cancelled()) && fromJSON(github.run_attempt) < 5
     runs-on: ubuntu-24.04
     permissions:
       actions: write
@@ -147,7 +147,7 @@ jobs:
           mac_steps="$(printf '%s' "$jobs_json" | jq -r '.jobs[] | select(.name == "macOS (arm64 + x86_64 DMGs)") | (.steps | length)')"
           mac_concl="$(printf '%s' "$jobs_json" | jq -r '.jobs[] | select(.name == "macOS (arm64 + x86_64 DMGs)") | .conclusion')"
           echo "macOS conclusion=$mac_concl steps=$mac_steps attempt=${{ github.run_attempt }}"
-          if [ "$mac_concl" = "failure" ] && [ "${mac_steps:-0}" = "0" ]; then
+          if [ "$mac_concl" != "success" ] && [ "${mac_steps:-0}" = "0" ]; then
             echo "macOS runner was not acquired; waiting 20s and triggering rerun-failed-jobs..."
             sleep 20
             gh api -X POST "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/rerun-failed-jobs"
